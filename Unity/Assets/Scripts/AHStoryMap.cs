@@ -413,6 +413,11 @@ namespace AsciiHero
             foreach (var g in passages) { PassageLook(mats, g); yield return null; }
             tLog += Lap("проходы");
             Decor(mats); tLog += Lap("убранство");
+            if (outdoor && AreaOf("meadow") > 1)
+            {
+                yield return WoodlandBackdrop(mats);
+                tLog += Lap("окраина");
+            }
         }
 
         // ================= the walls: the surface of one field over the whole place =================
@@ -894,12 +899,97 @@ namespace AsciiHero
             return thin;
         }
         static Vector2[] Local(List<Vector2> m) { var r = new Vector2[m.Count]; for (int i = 0; i < m.Count; i++) r[i] = new Vector2(-m[i].x, m[i].y); return r; }
-        bool OtherPlace(Vector2 m)
-        {   // the footprint of another place of the map (the inn's house, the mountain over a cave)
-            long k = Key(Mathf.FloorToInt(m.x / map.tile), Mathf.FloorToInt(m.y / map.tile));
-            foreach (var t in map.tiles) if (Key(t.i, t.j) == k) { foreach (var my in myTiles) if (my.i == t.i && my.j == t.j) return false; return true; }
-            return false;
+        // Render-only terrain under the authored map rim. Walk, pathfinding and
+        // passage triggers continue to use the original story grid.
+        System.Collections.IEnumerator WoodlandBackdrop(Mats mats)
+        {
+            const float chunkSize = 8f, extension = 12f, groundY = -.018f;
+            float xMin = gx0 - extension, xMax = gx0 + gw*CELL + extension;
+            float yMin = gy0 - extension, yMax = gy0 + gh*CELL + extension;
+            var ownTiles = new HashSet<long>();
+            var otherTiles = new HashSet<long>();
+            foreach (var tile in myTiles) ownTiles.Add(Key(tile.i, tile.j));
+            foreach (var tile in map.tiles)
+            {
+                long key = Key(tile.i, tile.j);
+                if (!ownTiles.Contains(key)) otherTiles.Add(key);
+            }
+
+            // Use a separate random sequence so scenery at the edge does not
+            // change when the interior spawns are adjusted.
+            var random = new System.Random(42371);
+            float Rand() => (float)random.NextDouble();
+            bool Reserved(Vector2 m)
+            {
+                if (otherTiles.Contains(Key(Mathf.FloorToInt(m.x/map.tile), Mathf.FloorToInt(m.y/map.tile)))) return true;
+                foreach (var passage in passages)
+                    if ((m-passage.P(region)).sqrMagnitude < 3.8f*3.8f) return true;
+                return RoadD(m) < 1.65f;
+            }
+            float WoodlandDepth(Vector2 m)
+            {
+                if (LabAt(m.x, m.y) != 1 || BiomeAt(m) != null) return -1;
+                return -SdfAt(m.x, m.y);
+            }
+            string[] trees = { "pine1", "pine2", "pine5", "oak1", "oak3", "birch3", "birch5" };
+            Material SeeWood(string key) => key == "BARK" || key == "BIRCH" || key == "DARK" ? NatureLib.SeeThrough(mats[key]) : null;
+            int built = 0;
+            for (float y = yMin; y < yMax; y += chunkSize)
+                for (float x = xMin; x < xMax; x += chunkSize)
+                {
+                    float right = Mathf.Min(x+chunkSize, xMax), far = Mathf.Min(y+chunkSize, yMax);
+                    var middle = new Vector2((x+right)*.5f, (y+far)*.5f);
+                    if (SdfAt(middle.x, middle.y) > chunkSize*.82f) continue;
+                    var chunk = new GameObject("WoodlandBackdrop").transform;
+                    chunk.SetParent(root.transform, false);
+                    var floor = new MB();
+                    Quad(floor, L3(new Vector2(x,y),groundY), L3(new Vector2(right,y),groundY),
+                        L3(new Vector2(right,far),groundY), L3(new Vector2(x,far),groundY), Vector3.up);
+                    var mesh = new Mesh { name = "Woodland ground" };
+                    mesh.SetVertices(floor.v);
+                    mesh.SetTriangles(floor.t,0);
+                    mesh.RecalculateNormals();
+                    mesh.RecalculateBounds();
+                    MeshGen.AddGlyphUV(mesh,false);
+                    MeshGen.Obj(mesh,mats["GROUND"],chunk,Vector3.zero,Quaternion.identity,false,"Ground");
+
+                    var grass = new List<Vector3>();
+                    var seeds = new List<float>();
+                    int candidates = Mathf.RoundToInt((right-x)*(far-y)*36);
+                    for (int i = 0; i < candidates; i++)
+                    {
+                        var m = new Vector2(Mathf.Lerp(x,right,Rand()), Mathf.Lerp(y,far,Rand()));
+                        float distance = WoodlandDepth(m);
+                        if (distance <= 0 || distance > 13 || Reserved(m)) continue;
+                        if (Rand() > Mathf.Lerp(1,.19f,Mathf.InverseLerp(1.5f,10f,distance))) continue;
+                        grass.Add(L3(m,groundY));
+                        seeds.Add(Rand());
+                    }
+                    if (grass.Count > 0)
+                        GlyphLayer.MakeGrass(grass,seeds,chunk,new Color(.14f,.43f,.22f),new Color(.42f,.69f,.31f),1.27f);
+
+                    // Jitter the positions in two overlapping layers. Low bushes
+                    // close the gaps between the trunks nearest the playable edge.
+                    const float spacing = 2f;
+                    for (float z = y; z+spacing <= far+.001f; z += spacing)
+                        for (float xx = x; xx+spacing <= right+.001f; xx += spacing)
+                        {
+                            var m = new Vector2(xx+.25f+1.5f*Rand(), z+.25f+1.5f*Rand());
+                            float depth = WoodlandDepth(m);
+                            if (depth < .32f || depth > 15 || Reserved(m)) continue;
+                            if (depth < 2.1f)
+                                NatureLib.Place(Rand()<.5f ? "bush1" : "bush2",mats,chunk,L3(m,groundY),
+                                    Rand()*360,Mathf.Lerp(.95f,1.4f,Rand()),null,false);
+                            if (depth < .75f || Rand() > Mathf.Lerp(.87f,.44f,Mathf.InverseLerp(5f,14f,depth))) continue;
+                            float size = Mathf.Lerp(.88f,1.22f,Rand());
+                            NatureLib.Place(trees[random.Next(trees.Length)],mats,chunk,L3(m,groundY),
+                                Rand()*360,size,SeeWood,depth < 4.5f);
+                            if (depth < 5f) occluders.Add(new Vector4(-m.x,m.y,1.5f*size,5.5f*size));
+                        }
+                    if (++built % 4 == 0) yield return null;
+                }
         }
+
         void Outdoor(Mats mats)
         {
             var T = root.transform;
@@ -932,20 +1022,6 @@ namespace AsciiHero
             }
             bool Open(Vector2 m, float r) { return Walk(m) && BiomeAt(m) == "meadow" && RoadD(m) > 1.6f + r && Free(m, r); }
             Vector2 p;
-            // ---- the forest round the meadow (outside its edge, not over another place) ----
-            var forestAt = new List<Vector2>();
-            int nf = Mathf.RoundToInt(gw * gh * CELL * CELL / 5f);
-            for (int k = 0; k < nf * 4 && forestAt.Count < 520; k++)
-            {
-                var m = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL));
-                float sd = SdfAt(m.x, m.y); if (sd > -0.9f || sd < -9f || LabAt(m.x, m.y) != 1 || OtherPlace(m)) continue;
-                bool near = false; foreach (var q in forestAt) if ((q - m).sqrMagnitude < 2.4f * 2.4f) { near = true; break; } if (near) continue;
-                foreach (var g in passages) if ((g.P(region) - m).sqrMagnitude < 8f * 8f) near = true; if (near) continue;
-                forestAt.Add(m);
-                float r = Rr(0, 1);
-                if (r < 0.62f) { string nm = r < 0.2f ? (Rr(0, 1) < 0.5f ? "oak1" : "oak3") : r < 0.4f ? "birch" + (Rr(0, 1) < 0.5f ? "3" : "5") : "pine" + (new[] { "1", "2", "3", "5" })[rnd.Next(4)]; try { NatureLib.Place(nm, mats, T, L3(m, -0.02f), Rr(0, 360), Rr(0.8f, 1.2f), seeMat); occluders.Add(new Vector4(-m.x, m.y, 1.8f, 5.5f)); } catch (Exception) { } }
-                else try { NatureLib.Place(Rr(0, 1) < 0.5f ? "bush1" : Rr(0, 1) < 0.5f ? "bush2" : "bushberry", mats, T, L3(m), Rr(0, 360), Rr(0.8f, 1.3f)); } catch (Exception) { }
-            }
             float area = AreaOf("meadow");
             // ---- lone trees on the meadow, haystacks, a cart ----
             for (int k = 0, n = Mathf.Max(2, Mathf.RoundToInt(area / 260)); k < n; k++)
