@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace AsciiHero
 {
-    public partial class MotionActor
+    public class MotionActor
     {
         const float LN2 = 0.69314718f;
         static float Damp(float h) { return 4f * LN2 / (h + 1e-5f); }
@@ -918,7 +918,7 @@ namespace AsciiHero
         }
         /// sitting or getting up: the hero cannot walk yet
         public bool IdleBusy => idleA != null && idleA.kind == "sit";
-        public void StartLeap() { leapT = 0; if (DirectedSword) CancelSwordSequence(); }
+        public void StartLeap() { leapT = 0; }
         static float LookYaw(float t, float T, float amp)
         {   // left, hold, right, hold, back
             float[] kt = { 0, 0.16f, 0.36f, 0.56f, 0.76f, 1 }, kv = { 0, amp, amp, -amp, -amp, 0 };
@@ -1022,12 +1022,6 @@ namespace AsciiHero
             atkW = 0; grdW = 0; stW = 0; ovW = 0; spinYaw = 0; bashW = 0;
             int nb = MotionDB.nb; if (atkQ == null) { atkQ = new Quaternion[nb]; atkQ2 = new Quaternion[nb]; }
             IdleUpdate(dt);
-            if (DirectedSword)
-            {
-                AdvanceSword(dt);
-                ovW = Mathf.Max(idleW, swordPoseWeight);
-                return;
-            }
             // stance: with a weapon in both hands the body takes the guard the cuts start from (hilt low in front, point forward)
             if (stance > 0.01f && TwoHanded && limbs[2]) { Vector3 s0 = Vector3.zero; SamplePose(ATTACKS[1].a + STANCE_FRAME, atkQ, ref s0, null); Lay(atkQ, s0, stance, true); stW = stance; }
             if (guard > 0.01f && ch.cfg.weapon != "shield" && limbs[2])
@@ -1127,21 +1121,20 @@ namespace AsciiHero
         /// dummies (by index) the current cut has already hit
         public readonly HashSet<int> atkHits = new HashSet<int>();
         /// the edge is travelling: this is when the cut can land
-        public bool Cutting => DirectedSword ? swordContact : Attacking && atkT > Clip.cut0 && atkT < Clip.cut1;
-        public float Reach => DirectedSword ? (swordStrike.heavy ? 1.75f : 1.55f) : !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
-        public bool Around => !DirectedSword && Attacking && Clip.around;
+        public bool Cutting => Attacking && atkT > Clip.cut0 && atkT < Clip.cut1;
+        public float Reach => !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
+        public bool Around => Attacking && Clip.around;
         public float Guard => guard;
         /// points the blade passed through this frame (tip and mid-blade): the game turns them into a streak in the air
         public readonly List<Vector3> trail = new List<Vector3>();
         int atkType, lastAtk; float atkT = 9, atkDur; float guard; public bool guardHeld;
-        public bool Attacking => DirectedSword ? swordActive : atkType != 0 && atkT < atkDur;
+        public bool Attacking => atkType != 0 && atkT < atkDur;
         /// the cut of the blow has passed (what is left is the recovery)
-        public bool CutDone => DirectedSword ? swordActive && swordTime >= swordStrike.contactEnd : Attacking && atkT > Clip.cut1;
+        public bool CutDone => Attacking && atkT > Clip.cut1;
         /// starts an attack if none is running (the cooldown is the animation itself); pressed during one, the next is chained on.
         /// Standing: any attack of the weapon but the last one. Running with a blade: sword arm behind -> an overhead cut, in front -> a drawn one.
         public bool StartAttack()
         {
-            if (DirectedSword) return RequestSwordAttack(false);
             if (Attacking) { atkQueued = true; return false; }
             if (IdleBusy) { PokeIdle(); return false; }       // sitting: he gets up first
             if (!limbs[2]) return false;
@@ -1229,12 +1222,6 @@ namespace AsciiHero
             { AimW("upperarm01.L", "lowerarm01.L", gq * V(-0.28f, -0.72f, 0.63f), 0.85f * st); AimW("lowerarm01.L", "wrist.L", gq * V(0.3f, 0.2f, 0.93f), 0.85f * st); }
             // guard
             guard += ((guardHeld && !IdleBusy ? 1f : 0f) - guard) * (1 - Mathf.Exp(-dt * LN2 / 0.06f));
-            if (DirectedSword)
-            {
-                ApplySwordPose(gq);
-                PlantSwordFeet(dt);
-                return;
-            }
             float gw = guard; bool shield = Wc == "shield";
             if (gw > 0.01f)
             {
@@ -1290,20 +1277,12 @@ namespace AsciiHero
             if (tw != null && atkT > C.cut0 - 0.05f && atkT < C.cut1 + 0.03f) { trail.Add(tw.TransformPoint(0, tipY, 0)); trail.Add(tw.TransformPoint(0, tipY * 0.55f, 0)); }
         }
         // two-bone arm IK: brings the hand of arm s to target (world), blended by w; the elbow keeps bending the way it bends
-        void ArmIK(string s, Vector3 target, float w, Vector3? preferredElbow = null)
+        void ArmIK(string s, Vector3 target, float w)
         {
             Transform up = H.Bone("upperarm01." + s), lo = H.Bone("lowerarm01." + s), wr = H.Bone("wrist." + s); if (up == null || lo == null || wr == null || w <= 0.001f) return;
             Vector3 sp = up.position, ep = lo.position, wp = wr.position; float l1 = (ep - sp).magnitude, l2 = (wp - ep).magnitude;
             Vector3 tgt = Vector3.Lerp(wp, target, w), toT = tgt - sp; float d = Mathf.Clamp(toT.magnitude, Mathf.Abs(l1 - l2) + 0.01f, (l1 + l2) * 0.999f); toT.Normalize();
-            Vector3 kd = ep - sp, perp = Vector3.ProjectOnPlane(kd, toT);
-            if (preferredElbow.HasValue)
-            {
-                var pole = Vector3.ProjectOnPlane(preferredElbow.Value, toT);
-                if (pole.sqrMagnitude > 1e-8f) perp = Vector3.Lerp(perp.normalized, pole.normalized, w);
-            }
-            if (perp.sqrMagnitude < 1e-8f) perp = Vector3.ProjectOnPlane(Vector3.down, toT);
-            if (perp.sqrMagnitude < 1e-8f) perp = Vector3.ProjectOnPlane(Vector3.right, toT);
-            perp.Normalize();
+            Vector3 kd = ep - sp, perp = kd - toT * Vector3.Dot(kd, toT); if (perp.sqrMagnitude < 1e-8f) perp = Vector3.down; perp.Normalize();
             float an = Mathf.Acos(Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1f, 1f));
             Vector3 ne = sp + toT * (Mathf.Cos(an) * l1) + perp * (Mathf.Sin(an) * l1);
             up.rotation = Quaternion.FromToRotation(kd.normalized, (ne - sp).normalized) * up.rotation;

@@ -82,8 +82,16 @@ namespace AsciiHero
                 var g = new StoryPassage { from = ab[0], to = ab[1], pA = edges[best].Key, nA = edges[best].Value, pB = edges[best].Key, nB = -edges[best].Value };
                 string Look(string mine, string other) { return mine == "inn" ? "inn" : mine == "cave" ? (other == "out" ? "hole" : "hole") : other == "inn" ? "house" : other == "cave" ? "mouth" : "door"; }
                 g.styleA = Look(ka, kb); g.styleB = Look(kb, ka);
-                if (ka == "inn") { g.pA = innDoor; g.nA = innOut; }
-                if (kb == "inn") { g.pB = innDoor; g.nB = innOut; }
+                if (ka == "inn")
+                {
+                    g.pA = kb == "out" ? Tavern.StoryDoor : innDoor;
+                    g.nA = kb == "out" ? Tavern.StoryDoorOut : innOut;
+                }
+                if (kb == "inn")
+                {
+                    g.pB = ka == "out" ? Tavern.StoryDoor : innDoor;
+                    g.nB = ka == "out" ? Tavern.StoryDoorOut : innOut;
+                }
                 sPass.Add(g);
             }
             // a round arena belongs to the place whose tiles it touches (its centre may lie where no tile is)
@@ -198,6 +206,7 @@ namespace AsciiHero
             foreach (var l in outdoor) l.SetActive(false);
             foreach (var l in sLocs) l.SetActive(l == L);
             loc = L; sBiome = null;
+            L.yardSound = Sound;
             worldLightsRoot.SetActive(true); editorRoot.SetActive(false);
             pos = at; heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
@@ -1129,8 +1138,7 @@ namespace AsciiHero
             f.biteT -= dt; if (f.biteT > 0) return; f.biteT = -1;
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
             var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
-            if (player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f
-                && player.TrySwordBlock(MotionActor.SwordSide.High, false)) { Sound("clash", 0.5f, f.p); f.stagger = 0.4f; return; }
+            if (player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f) { Sound("clash", 0.5f, f.p); f.stagger = 0.4f; return; }
             Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
@@ -1144,8 +1152,7 @@ namespace AsciiHero
             f.swingHit = true;
             if (dashT < DASH_T + 0.15f) return;           // under the dash
             var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
-            bool blocked = player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f
-                && player.TrySwordBlock(f.act.IncomingSwordSide);
+            bool blocked = player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f;
             int dmg = f.kind == "zombie" ? 10 : 8;
             if (blocked)
             {
@@ -1176,13 +1183,10 @@ namespace AsciiHero
                     f.guardT = 0; f.act.guardHeld = false;
                     if (f.parryRiposte || !f.Boss) { f.cd = 0; f.combo = 1; f.act.StartAttack(); f.swingHit = false; }      // parried: answered at once
                     else f.cd = 0.3f;                                                                                       // only blocked
-                    player.SwordContact(true);
                     player.combatT = Mathf.Max(player.combatT, 1);
-                    if (player.DirectedSword) break;
                     continue;
                 }
-                player.SwordContact(false);
-                int dmg = Mathf.RoundToInt((cfg.weapon == "none" ? 6 : 10)*player.SwordDamageScale);
+                int dmg = cfg.weapon == "none" ? 6 : 10;
                 f.hp -= dmg; f.stagger = f.Boss ? 0.12f : 0.35f; Sound("hit_flesh", 0.7f, f.p);
                 if (f.Boss) mind.Hit();
                 if (!f.noticed) Notice(f);

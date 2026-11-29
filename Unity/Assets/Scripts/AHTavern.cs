@@ -197,6 +197,9 @@ namespace AsciiHero
     public class Tavern : Location
     {
         public Vector3 bartender;
+        public const float StorySize = 2f;
+        public static readonly Vector2 StoryDoor = new Vector2(0, 3.54f*StorySize);
+        public static readonly Vector2 StoryDoorOut = Vector2.up;
         class Wall { public GameObject tall, low; public Vector3 n; }
         readonly Dictionary<string, Wall> walls = new Dictionary<string, Wall>();
         class Flick { public Light l; public float baseI; public int kind; }
@@ -287,14 +290,31 @@ namespace AsciiHero
         // box UVs are 0..1 per face; tile planks a little
         static Mesh BoxUV(float w, float h, float d) { return MeshGen.Box(w, h, d); }
 
-        public static Tavern Build(Mats mats)
+        public static Tavern Build(Mats mats, bool storyCourtyard = false)
         {
             var T = new Tavern { mats = mats };
-            T.Construct();
+            T.Construct(storyCourtyard);
+            if (storyCourtyard) T.EnlargeStoryInn();
             return T;
         }
 
-        void Construct()
+        void EnlargeStoryInn()
+        {
+            root.transform.localScale = Vector3.one*StorySize;
+            bounds = new Rect(bounds.position*StorySize, bounds.size*StorySize);
+            spawn *= StorySize;
+            bartender *= StorySize;
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                var c = colliders[i];
+                colliders[i] = c.circle
+                    ? Collider2.Circle(c.x*StorySize,c.z*StorySize,c.r*StorySize)
+                    : Collider2.Box(c.minx*StorySize,c.maxx*StorySize,c.minz*StorySize,c.maxz*StorySize);
+            }
+            foreach (var light in lights) light.l.range *= StorySize;
+        }
+
+        void Construct(bool storyCourtyard)
         {
             root = new GameObject("Tavern"); cur = root.transform;
             var planksTex = PlanksTexture(); var stoneTex = StoneTexture();
@@ -351,11 +371,20 @@ namespace AsciiHero
                 B(0.08f, 1.12f, 0.1f, m("BEAM"), x - 0.53f, 1.12f, -RZ + 0.05f); B(0.08f, 1.12f, 0.1f, m("BEAM"), x + 0.53f, 1.12f, -RZ + 0.05f);
                 B(0.05f, 1.1f, 0.08f, m("BEAM"), x, 1.12f, -RZ + 0.06f); B(1.0f, 0.05f, 0.08f, m("BEAM"), x, 1.65f, -RZ + 0.06f);
             }
-            // door
-            B(1.0f, 2.05f, 0.08f, m("WOOD"), -3.7f, 0, -RZ + 0.06f);
-            for (int k = 0; k < 3; k++) B(1.0f, 0.07f, 0.1f, m("STEEL"), -3.7f, 0.35f + k * 0.65f, -RZ + 0.09f);
-            M(MeshGen.Torus(0.06f, 0.012f, 12, 6), m("GOLD"), -3.35f, 1.0f, -RZ + 0.13f);
-            B(1.2f, 0.14f, 0.14f, m("BEAM"), -3.7f, 2.05f, -RZ + 0.07f);
+            // The courtyard inn has the same entry axis on both sides of the portal.
+            float doorX = storyCourtyard ? 0 : -3.7f;
+            float doorZ = storyCourtyard ? RZ : -RZ;
+            float inward = storyCourtyard ? -1 : 1;
+            void DoorPanel(Transform wall)
+            {
+                cur = wall;
+                B(1f,2.05f,.08f,m("WOOD"),doorX,0,doorZ+inward*.06f);
+                for (int k = 0; k < 3; k++) B(1f,.07f,.1f,m("STEEL"),doorX,.35f+k*.65f,doorZ+inward*.09f);
+                M(MeshGen.Torus(.06f,.012f,12,6),m("GOLD"),doorX+.35f,1f,doorZ+inward*.13f);
+                B(1.2f,.14f,.14f,m("BEAM"),doorX,2.05f,doorZ+inward*.07f);
+            }
+            DoorPanel(storyCourtyard ? WS.tall.transform : WN.tall.transform);
+            if (storyCourtyard) DoorPanel(WS.low.transform);
 
             cur = root.transform;
             // ---- bar counter ----
