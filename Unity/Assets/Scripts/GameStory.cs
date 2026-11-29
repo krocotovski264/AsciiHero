@@ -209,14 +209,15 @@ namespace AsciiHero
             camTgt = pos + Vector3.up * .6f;
             worldViewAngle = IdleViewAngle; sceneCam.fieldOfView = worldViewAngle; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
             SetShadowDistance(26);
-            L.focus = pos - L.origin; L.CullNow(); visT = 0;
             StoryLight(true);
+            L.focus = pos - L.origin; L.CullNow(); visT = 0;
             ShowToast(L.TitleAt(pos));
         }
         /// the light follows the ground under the hero: dark caves (his own glow), the night meadow, the warm inn
         // ---- the clock: the game starts in the evening of the first day of summer ----
         float gameClock = Sky.DAY_S * 0.585f;
         public int GameDay => Mathf.FloorToInt(gameClock / Sky.DAY_S);
+        bool MeadowNight => skyS.tod >= 2; // The sky labels evening and night as phases 2 and 3.
         void StoryClock(float dt)
         {
             gameClock += dt;
@@ -235,6 +236,7 @@ namespace AsciiHero
             StoryClock(Time.deltaTime);
             if (L.outdoor)
             {
+                L.SetMeadowNight(MeadowNight);
                 StoryWeather(Time.deltaTime, true);
                 skyS.Update(Time.deltaTime);
                 Color atn = skyS.ambTint * skyS.ambK;

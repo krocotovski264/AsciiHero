@@ -1081,13 +1081,7 @@ namespace AsciiHero
                 var holder = new GameObject("Grass"); holder.transform.SetParent(T, false);
                 GlyphLayer.MakeGrass(kv.Value.Key, kv.Value.Value, holder.transform, new Color(0.16f, 0.50f, 0.24f), new Color(0.50f, 0.78f, 0.36f), 1.35f);
             }
-            BuildButterflies(mats);
-            // ---- fireflies over the meadow ----
-            {
-                var pts = new List<Vector3>(); var sd = new List<Vector2>();
-                for (int i = 0; i < 200 && pts.Count < 80; i++) { var m = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL)); if (!Walk(m)) continue; pts.Add(MeadowPoint(m, Rr(0.4f, 1.6f))); sd.Add(new Vector2(0, Rr(0, 1))); }
-                if (pts.Count > 0) GlyphLayer.MakeMotes(T, Vector3.zero, Quaternion.identity, Vector3.one, pts, sd, 1, new Color(0.85f, 1f, 0.45f) * 1.3f, new Vector4(0.045f, 0, 0, 0.55f));
-            }
+            BuildMeadowInsects(mats);
         }
         bool SpotWhere(System.Func<Vector2, bool> ok, out Vector2 p)
         {

@@ -13,11 +13,50 @@ namespace AsciiHero
         }
 
         readonly List<Butterfly> butterflies = new List<Butterfly>();
+        GameObject meadowButterflies, meadowFireflies;
 
-        void BuildButterflies(Mats mats)
+        internal bool HasMeadowInsects => meadowButterflies != null;
+
+        void BuildMeadowInsects(Mats mats)
         {
-            var holder = new GameObject("Meadow butterflies").transform;
-            holder.SetParent(root.transform,false);
+            // Cull the parent as scenery. Time of day controls the two children independently.
+            var meadowInsects = new GameObject("Meadow insects").transform;
+            meadowInsects.SetParent(root.transform, false);
+            meadowButterflies = new GameObject("Meadow butterflies");
+            meadowButterflies.transform.SetParent(meadowInsects, false);
+            BuildButterflies(mats, meadowButterflies.transform);
+
+            var points = new List<Vector3>();
+            var seeds = new List<Vector2>();
+            var random = new System.Random(76481);
+            float Rand() => (float)random.NextDouble();
+            for (int i = 0; i < 650 && points.Count < 100; i++)
+            {
+                var m = new Vector2(Mathf.Lerp(gx0,gx0+gw*CELL,Rand()),
+                    Mathf.Lerp(gy0,gy0+gh*CELL,Rand()));
+                if (!Walk(m) || BiomeAt(m) != "meadow" || WallDist(m) < .8f ||
+                    ClearedMeadow(m) || InTavernYard(L3(m))) continue;
+                points.Add(MeadowPoint(m,Mathf.Lerp(.45f,1.55f,Rand())));
+                seeds.Add(new Vector2(0,Rand()));
+            }
+            if (points.Count > 0)
+            {
+                meadowFireflies = GlyphLayer.MakeMotes(meadowInsects,Vector3.zero,Quaternion.identity,
+                    Vector3.one,points,seeds,1,new Color(.85f,1f,.45f)*1.3f,new Vector4(.055f,0,0,.5f));
+                if (meadowFireflies != null) meadowFireflies.SetActive(false);
+            }
+        }
+
+        internal void SetMeadowNight(bool night)
+        {
+            if (meadowButterflies == null) return;
+            if (meadowButterflies.activeSelf == night) meadowButterflies.SetActive(!night);
+            if (meadowFireflies != null && meadowFireflies.activeSelf != night)
+                meadowFireflies.SetActive(night);
+        }
+
+        void BuildButterflies(Mats mats, Transform holder)
+        {
             var random = new System.Random(76342);
             float Rand(float a,float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
 
@@ -69,6 +108,7 @@ namespace AsciiHero
 
         void UpdateButterflies(float t)
         {
+            if (meadowButterflies == null || !meadowButterflies.activeInHierarchy) return;
             foreach (var b in butterflies)
             {
                 var center = L3(b.center);

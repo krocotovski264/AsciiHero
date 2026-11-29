@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.49 · Unity";
+        public const string VERSION = "beta 0.1.50 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2724,7 +2724,10 @@ namespace AsciiHero
                 sfx.Bed("amb_rain_heavy", Mathf.Clamp01((rain - 0.6f) / 0.4f) * 0.6f * muff);
                 bool green = kind == "field" || kind == "forest" || kind == "bright" || kind == "autumn" || kind == "swamp";
                 if (!cav && green) sfx.Bed("amb_birds", day * dry * (1 - skyS.Winter) * 0.3f);
-                if (!cav && (green || kind == "grim")) sfx.Bed("amb_crickets", (1 - day) * dry * (1 - skyS.Winter) * 0.22f);
+                if (story && loc is StoryLocation meadow && meadow.HasMeadowInsects && MeadowNight)
+                    sfx.Bed("amb_crickets", Mathf.Lerp(.13f,.24f,dry));
+                else if (!cav && (green || kind == "grim"))
+                    sfx.Bed("amb_crickets", (1 - day) * dry * (1 - skyS.Winter) * 0.22f);
                 if (cav || kind == "grim" || kind == "toxic" || kind == "swamp" || kind == "wastes") sfx.Bed("amb_eerie", cav ? 0.12f : 0.22f * (1 - 0.5f * day));
                 // running water nearby: how far the nearest deep water is (looked around the hero now and then)
                 waterNearT -= dt;
