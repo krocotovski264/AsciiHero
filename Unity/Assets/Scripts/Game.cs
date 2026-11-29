@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.46 · Unity";
+        public const string VERSION = "beta 0.1.47 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -128,7 +128,8 @@ namespace AsciiHero
         // The game camera holds its height above the terrain. Motion changes only the lens.
         const float GLYPH_FAR = 14f;      // (m from the camera: farther scenery gets fewer, larger characters - see AsciiGlyph)
         const float ISO_LOD = 2.5f / 1.5f;
-        const float WorldViewDistance = 7.6f * ISO_LOD * .5f;
+        const float WorldViewDistance = 7.6f * ISO_LOD;
+        const float WorldZoomResponse = 1.5f;
         const float IdleViewAngle = 30f, WalkViewAngle = 35f;
         static readonly float RunViewAngle = 2f*Mathf.Atan(2f*Mathf.Tan(IdleViewAngle*.5f*Mathf.Deg2Rad))*Mathf.Rad2Deg;
         static readonly Vector3 WorldViewOffset = new Vector3(0,Mathf.Sin(.96f),Mathf.Cos(.96f))*WorldViewDistance;
@@ -1985,11 +1986,11 @@ namespace AsciiHero
                 bartender.Locomotion(dt, null, 0, null, new Vector2(bp.x, bp.z), null); bartender.heading = 0; bartender.noLock = true;
                 bartender.Animate(tNow, dt);
             }
-            // Match the old widest view at a run while keeping the camera at the same height.
+            // Widen the view as the hero speeds up while keeping the camera at the same height.
             float walk = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.65f,moveSpeed));
             float run = mag > 1f ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.25f,player.maxSpeed*.8f,moveSpeed)) : 0;
             float targetAngle = perfRun ? RunViewAngle : Mathf.Lerp(Mathf.Lerp(IdleViewAngle,WalkViewAngle,walk),RunViewAngle,run);
-            worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*4.5f));
+            worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*WorldZoomResponse));
             Shader.SetGlobalFloat("_AsciiLod",1f);
             Vector3 off = WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
