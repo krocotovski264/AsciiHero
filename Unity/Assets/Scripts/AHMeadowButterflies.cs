@@ -1,0 +1,91 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace AsciiHero
+{
+    public partial class StoryLocation
+    {
+        sealed class Butterfly
+        {
+            public Transform root, left, right;
+            public Vector2 center;
+            public float phase, radius, height, speed;
+        }
+
+        readonly List<Butterfly> butterflies = new List<Butterfly>();
+
+        void BuildButterflies(Mats mats)
+        {
+            var holder = new GameObject("Meadow butterflies").transform;
+            holder.SetParent(root.transform,false);
+            var random = new System.Random(76342);
+            float Rand(float a,float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
+
+            var wing = new Mesh { name = "Butterfly wing" };
+            wing.vertices = new[] {
+                Vector3.zero,new Vector3(.098f,0,.094f),new Vector3(.175f,0,.044f),
+                new Vector3(.139f,0,-.031f),new Vector3(.097f,0,-.085f),new Vector3(.025f,0,-.068f)
+            };
+            wing.triangles = new[] { 0,2,1,0,3,2,0,4,3,0,5,4,0,1,2,0,2,3,0,3,4,0,4,5 };
+            wing.RecalculateNormals();
+            wing.normals = new[] { Vector3.up,Vector3.up,Vector3.up,Vector3.up,Vector3.up,Vector3.up };
+            MeshGen.AddGlyphUV(wing,false);
+            var body = MeshGen.Box(.026f,.026f,.145f);
+            MeshGen.AddGlyphUV(body,false);
+            uint[] colors = { 0xf1a350,0xb19aef,0xf6e6aa,0x76c9ec };
+            var wings = new Material[colors.Length];
+            for (int i = 0; i < colors.Length; i++) wings[i] = mats.Tint("LINEN",colors[i]);
+            var dark = mats.Tint("LINEN",0x372b30);
+
+            int count = Mathf.Clamp(Mathf.RoundToInt(AreaOf("meadow")/140f),8,28);
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 center = Vector2.zero;
+                bool found = false;
+                for (int attempt = 0; attempt < 100; attempt++)
+                {
+                    center = new Vector2(Rand(gx0,gx0+gw*CELL),Rand(gy0,gy0+gh*CELL));
+                    if (!Walk(center) || BiomeAt(center) != "meadow" || !Free(center,.55f) ||
+                        RoadD(center) < 2f || ClearedMeadow(center) || WallDist(center) < 1.9f) continue;
+                    found = true;
+                    break;
+                }
+                if (!found) break;
+
+                var parent = new GameObject("Butterfly").transform;
+                parent.SetParent(holder,false);
+                parent.localPosition = MeadowPoint(center,1);
+                var mat = wings[i%wings.Length];
+                var right = MeshGen.Obj(wing,mat,parent,Vector3.zero,Quaternion.identity,false,"Right wing").transform;
+                var left = MeshGen.Obj(wing,mat,parent,Vector3.zero,Quaternion.identity,false,"Left wing").transform;
+                left.localScale = new Vector3(-1,1,1);
+                MeshGen.Obj(body,dark,parent,Vector3.zero,Quaternion.identity,false,"Body");
+                butterflies.Add(new Butterfly {
+                    root=parent,left=left,right=right,center=center,phase=Rand(0,6.28f),
+                    radius=Rand(.45f,1.25f),height=Rand(.62f,1.35f),speed=Rand(.75f,1.35f)
+                });
+            }
+        }
+
+        void UpdateButterflies(float t)
+        {
+            foreach (var b in butterflies)
+            {
+                var center = L3(b.center);
+                bool near = (new Vector2(center.x-focus.x,center.z-focus.z)).sqrMagnitude < 20*20;
+                if (b.root.gameObject.activeSelf != near) b.root.gameObject.SetActive(near);
+                if (!near) continue;
+
+                float phase = t*b.speed+b.phase;
+                var offset = new Vector2(Mathf.Sin(phase),Mathf.Sin(phase*1.56f)) * b.radius;
+                float height = b.height+.23f*Mathf.Sin(phase*2.23f)+.09f*Mathf.Sin(phase*5.2f);
+                b.root.localPosition = MeadowPoint(b.center+offset,height);
+                var tangent = new Vector3(-Mathf.Cos(phase),0,1.56f*Mathf.Cos(phase*1.56f));
+                if (tangent.sqrMagnitude > .001f) b.root.localRotation = Quaternion.LookRotation(tangent);
+                float flap = 25f+53f*Mathf.Sin(t*57f*b.speed+b.phase);
+                b.right.localRotation = Quaternion.Euler(0,0,flap);
+                b.left.localRotation = Quaternion.Euler(0,0,-flap);
+            }
+        }
+    }
+}

@@ -19,6 +19,11 @@ namespace AsciiHero
             tavernYards.Add(new TavernYard(yard,mats,colliders));
         }
 
+        internal void VisitYardAnimals(Action<Vector3> visit)
+        {
+            foreach (var yard in tavernYards) yard.VisitAnimals(visit);
+        }
+
         bool InTavernYard(Vector3 local)
         {
             foreach (var yard in tavernYards)
@@ -194,6 +199,12 @@ namespace AsciiHero
                 birds.Add(new Fowl { rig=bird,p=p,target=BirdTarget(),duck=duck,
                     pace=Rand(.43f,.72f),phase=Rand(0,6),voice=Rand(4,20) });
             }
+        }
+
+        internal void VisitAnimals(Action<Vector3> visit)
+        {
+            if (dog != null) visit(dog.root.position);
+            foreach (var bird in birds) visit(bird.rig.root.position);
         }
 
         Vector2 BirdTarget() => new Vector2(Rand(range.xMin,range.xMax),Rand(range.yMin,range.yMax));

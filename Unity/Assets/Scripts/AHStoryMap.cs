@@ -1081,6 +1081,7 @@ namespace AsciiHero
                 var holder = new GameObject("Grass"); holder.transform.SetParent(T, false);
                 GlyphLayer.MakeGrass(kv.Value.Key, kv.Value.Value, holder.transform, new Color(0.16f, 0.50f, 0.24f), new Color(0.50f, 0.78f, 0.36f), 1.35f);
             }
+            BuildButterflies(mats);
             // ---- fireflies over the meadow ----
             {
                 var pts = new List<Vector3>(); var sd = new List<Vector2>();
@@ -1229,6 +1230,7 @@ namespace AsciiHero
         {
             if (inn != null) { inn.focus = focus; inn.Update(t); return; }
             foreach (var yard in tavernYards) yard.Update(t, focus, yardSound);
+            UpdateButterflies(t);
             // the glowing mushrooms breathe; a drop reaches a puddle: a ring where it falls
             if (mpbC == null) mpbC = new MaterialPropertyBlock();
             foreach (var g in glowsC)

@@ -127,6 +127,7 @@ namespace AsciiHero
                 else { l.ambSky = Mats.Hex(0x40506a) * 0.16f; l.ambEq = Mats.Hex(0x303840) * 0.14f; l.ambGround = Mats.Hex(0x181410) * 0.12f; l.moonK = 0; l.heroLightK = 1.05f; l.exposure = 1.3f; }
                 if (kind == "inn") { l.ambSky = Mats.Hex(0x50465a) * 0.45f; l.ambEq = Mats.Hex(0x342b32) * 0.45f; l.ambGround = Mats.Hex(0x18100a) * 0.45f; l.heroLightK = 1f; }
                 yield return null;
+                l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
                 CollectGlows(l.root);
                 var LL = l; l.addRipple = (x, z, a) => AddRipple(x + LL.origin.x, z + LL.origin.z, a);
@@ -1487,49 +1488,52 @@ namespace AsciiHero
             if (skullAscii != null && skullAscii.final != null && keyMat != null) { keyMat.SetFloat("_KeyAlpha", alpha); Graphics.DrawTexture(r, skullAscii.final, keyMat); }
 
         }
-        // ---- the pocket map of a story place: its ground by biome, its walls, its ways out, chests ----
         Location mapFor;
+
         void StoryMapCheck()
         {
-            var L = story ? loc as StoryLocation : null;
-            if (L == mapFor) return;
-            if (mapTex != null) Destroy(mapTex); mapTex = null; mapFor = L;
-            if (L == null) return;          // (the test world builds its own)
-            mapWorld = L.WorldRect;
-            int W = Mathf.Max(4, Mathf.CeilToInt(mapWorld.width * MAP_PPM)), H = Mathf.Max(4, Mathf.CeilToInt(mapWorld.height * MAP_PPM));
-            var px = new Color32[W * H]; var walk = new bool[W * H]; var bio = new string[W * H];
-            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++)
-                {
-                    var w = new Vector3(mapWorld.x + (i + 0.5f) / MAP_PPM, 0, mapWorld.y + (j + 0.5f) / MAP_PPM); var m = L.ToMap(w);
-                    walk[j * W + i] = L.Walk(m); bio[j * W + i] = L.BiomeAt(m);
-                }
-            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++)
-                {
-                    int ix = j * W + i; Color32 c;
-                    if (walk[ix])
-                    {
-                        string b = bio[ix]; float n = Mathf.PerlinNoise(i * 0.18f, j * 0.18f);
-                        c = C32(b == "meadow" ? 0x1c3319u : b == "tavern" ? 0x5e5044u : 0x3a3836u); c.a = (byte)((b == "meadow" && n > 0.42f ? 2 : 1) * 16);
-                    }
-                    else
-                    {
-                        bool edge = false;
-                        for (int dj = -2; dj <= 2 && !edge; dj++) for (int di = -2; di <= 2; di++) { int a = i + di, bb = j + dj; if (a >= 0 && bb >= 0 && a < W && bb < H && walk[bb * W + a]) { edge = true; break; } }
-                        if (!edge) continue;
-                        c = C32(0x6a6670u); c.a = 9 * 16;
-                    }
-                    px[ix] = c;
-                }
-            void Spot(Vector3 w, float r, uint col, int cls)
-            {
-                int ci = Mathf.FloorToInt((w.x - mapWorld.x) * MAP_PPM), cj = Mathf.FloorToInt((w.z - mapWorld.y) * MAP_PPM), R = Mathf.CeilToInt(r * MAP_PPM);
-                for (int j = cj - R; j <= cj + R; j++) for (int i = ci - R; i <= ci + R; i++) { if (i < 0 || j < 0 || i >= W || j >= H || (i - ci) * (i - ci) + (j - cj) * (j - cj) > R * R) continue; var c = C32(col); c.a = (byte)(cls * 16); px[j * W + i] = c; }
-            }
-            foreach (var g in L.passages) Spot(L.ToWorld(g.P(L.region)), 1.1f, 0xe8b443u, 11);
-            foreach (var c in chests) if (c.L == L) Spot(c.p, 0.5f, 0xb08860u, 8);
-            mapTex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "StoryMap" };
-            mapTex.SetPixels32(px); mapTex.Apply(false, true);
+            var location = story ? loc as StoryLocation : null;
+            if (location == mapFor) return;
+            if (mapTex != null) Destroy(mapTex);
+            mapTex = location == null ? null : location.DrawLocationMap(out mapWorld);
+            mapFor = location;
+            mapFollow = true;
         }
+
+        void DrawStoryMapMarkers(Rect rect,bool big,Vector2 viewCenter,float viewMpp)
+        {
+            var location = mapFor as StoryLocation;
+            if (location == null) return;
+
+            void Marker(Vector3 point, Color color, float size)
+            {
+                var p = new Vector2(rect.center.x-(point.x-viewCenter.x)/viewMpp,
+                    rect.center.y+(point.z-viewCenter.y)/viewMpp);
+                if (!rect.Contains(p)) return;
+                if (!big)
+                {
+                    var oval = p-rect.center;
+                    if (new Vector2(oval.x/rect.width,oval.y/rect.height).sqrMagnitude > .19f) return;
+                }
+                float radius = size*k;
+                Fill(new Rect(p.x-radius,p.y-radius,2*radius,2*radius),color);
+            }
+
+            foreach (var passage in location.passages)
+                Marker(location.ToWorld(passage.P(location.region)),Mats.Hex(0xf2c36b),2.7f);
+            foreach (var chest in chests)
+                if (chest.L == location && !chest.open) Marker(chest.p,Mats.Hex(0xe7a76d),1.9f);
+            foreach (var person in folk)
+                if (person.L == location) Marker(person.p,Mats.Hex(0xadd6dd),1.6f);
+            foreach (var foe in foes)
+                if (foe.L == location && !foe.Dead && !foe.gone) Marker(foe.p,Mats.Hex(0xcc777a),1.6f);
+            foreach (var pile in location.piles)
+                if (pile.Count > 0) Marker(pile.pos,Mats.Hex(0xc9c6ce),1.45f);
+            if (skullL == location && !sHasSkull && skullGo != null)
+                Marker(skullGo.transform.position,Mats.Hex(0xc9c6ce),1.6f);
+            location.VisitYardAnimals(p => Marker(p,Mats.Hex(0xddcaab),1.25f));
+        }
+
         // ---- a knight who died here: the plate armour of the game lying as it fell on his bones. Each piece of the
         // armour is the hero's own (baked from a knight in the pose of the fall); under it the skeleton - long bones
         // between the joints, ribs, a pelvis, the skull in the helmet. A piece taken (for the limb it covers) shows

@@ -22,7 +22,7 @@ Shader "Hidden/AsciiHero/Map"
             float4 _MRect;      // the map's rectangle on the screen: w, h (px); cell w, h (px)
             float4 _MView;      // the world point at its middle (x, z); metres per pixel; alpha
             float4 _MWorld;     // the texture's world rectangle: x0, z0, width, height (m)
-            float _MRound, _MTime;      // 1: fade out towards an oval edge (the small map)
+            float _MRound, _MTime, _MDetail;      // 1: fade out towards an oval edge (the small map)
             float H2(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
             float4 frag (v2f_img i) : SV_Target
             {
@@ -31,10 +31,12 @@ Shader "Hidden/AsciiHero/Map"
                 // screen right = world -x, screen down = world +z
                 float2 w = float2(_MView.x - cc.x * _MView.z, _MView.y + cc.y * _MView.z);
                 float2 uv = (w - _MWorld.xy) / _MWorld.zw;
-                if (any(uv < 0.0) || any(uv > 1.0)) return 0;
+                float2 precise = (_MView.xy + float2(-1, 1) * (px - _MRect.xy * 0.5) * _MView.z - _MWorld.xy) / _MWorld.zw;
+                if (_MDetail > 0.5 && (any(precise < 0.0) || any(precise > 1.0))) return 0;
+                if (_MDetail < 0.5 && (any(uv < 0.0) || any(uv > 1.0))) return 0;
                 float4 m = tex2Dlod(_MainTex, float4(uv, 0, 0));
                 int cls = (int)(m.a * 16.0 + 0.5);
-                if (cls == 0) return 0;
+                if (_MDetail < 0.5 && cls == 0) return 0;
                 float h = H2(floor(w * 2.0));
                 // the character of the class: row, column of the atlas
                 float row = 2, col = 1;
@@ -56,6 +58,14 @@ Shader "Hidden/AsciiHero/Map"
                 if (cls == 3) ink *= 0.75 + 0.25 * sin(_MTime * 2.0 + w.x * 1.3 + w.y * 0.7);      // the water ripples
                 float3 c = m.rgb * (0.8 + 0.35 * h);
                 float a = ink * _MView.w;
+                if (_MDetail > 0.5)
+                {
+                    float4 detail = tex2Dlod(_MainTex, float4(precise, 0, 0));
+                    if (detail.a < 0.02) return 0;
+                    float textureInk = abs(m.a - detail.a) < 0.025 ? ink : 0;
+                    c = detail.rgb * (0.78 + 0.24 * textureInk);
+                    a = 0.94 * _MView.w;
+                }
                 if (_MRound > 0.5) { float2 e = (px / _MRect.xy - 0.5) * 2.0; a *= 1.0 - smoothstep(0.75, 1.0, length(e)); }
                 return float4(c, a);
             }

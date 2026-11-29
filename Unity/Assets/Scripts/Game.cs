@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.48 · Unity";
+        public const string VERSION = "beta 0.1.49 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1491,7 +1491,12 @@ namespace AsciiHero
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, ftBuf) > 0 && ftBuf[0].cpuFrameTime > 0) { fFtFrame = true; fMain += ftBuf[0].cpuMainThreadFrameTime; fGpu += ftBuf[0].gpuFrameTime; fFt++; }
         }
-        void OnDestroy() { if (ascii != null) ascii.Dispose(); }
+        void OnDestroy()
+        {
+            if (ascii != null) ascii.Dispose();
+            if (mapTex != null) Destroy(mapTex);
+            if (mapMat != null) Destroy(mapMat);
+        }
         void ShowToast(string t) { toast = t; toastT = 2.6f; }
 
         // ---------- per frame ----------
@@ -2909,7 +2914,7 @@ namespace AsciiHero
         // ---- the map: the world rasterised once (3 points a metre) into a texture of colours and classes, drawn in
         // characters by Hidden/AsciiHero/Map; it can be dragged and pinched (zoomed); the hero is an arrow ----
         Texture2D mapTex; Rect mapWorld; const float MAP_PPM = 4f; Material mapMat;
-        Vector2 mapCenter; float mapMpp = -1; bool mapFollow = true;
+        Vector2 mapCenter; float mapMpp = -1; bool mapFollow = true, mapFitPending;
         static Color32 C32(uint c) { return new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255); }
         static string KindOf(Location l) { var m = l as Mockup; return m != null ? m.kind : l.id; }
         static uint GroundCol(string id)
@@ -3015,6 +3020,13 @@ namespace AsciiHero
             if (mapTex == null) { try { BuildMapTex(); } catch (System.Exception e) { Debug.LogException(e); return; } }
             if (mapMat == null) { var sh = Shader.Find("Hidden/AsciiHero/Map"); if (sh != null) mapMat = new Material(sh); if (mapMat == null) return; }
             if (mapMpp < 0) mapMpp = 0.07f;
+            if (big && mapFitPending)
+            {
+                if (pocketExp >= 1f) mapFitPending = false;
+                mapCenter = mapWorld.center;
+                mapMpp = Mathf.Max(mapWorld.width/r.width,mapWorld.height/r.height)*1.04f;
+                mapFollow = false;
+            }
             // drag to move it, pinch to zoom; it follows the hero until it is moved
             int nIn = 0; Pointer pa = null, pb = null;
             foreach (var pt in InputHub.active.Values) if (pt.owner == "ui" && r.Contains(pt.start)) { nIn++; if (pa == null) pa = pt; else if (pb == null) pb = pt; }
@@ -3025,17 +3037,22 @@ namespace AsciiHero
                 float d1 = (pa.pos - pb.pos).magnitude, d0 = ((pa.pos - pa.Delta) - (pb.pos - pb.Delta)).magnitude;
                 if (d0 > 10 && d1 > 10) mapMpp = Mathf.Clamp(mapMpp * d0 / d1, 0.025f, 0.35f);
             }
-            if (mapFollow) mapCenter = new Vector2(pos.x, pos.z);
+            var heroCenter = new Vector2(pos.x,pos.z);
+            if (mapFollow) mapCenter = heroCenter;
             mapCenter.x = Mathf.Clamp(mapCenter.x, mapWorld.xMin, mapWorld.xMax); mapCenter.y = Mathf.Clamp(mapCenter.y, mapWorld.yMin, mapWorld.yMax);
+            Vector2 viewCenter = !big && mapFor != null ? heroCenter : mapCenter;
+            float viewMpp = !big && mapFor != null ? .07f : mapMpp;
             float cw = Mathf.Max(3, 5.2f * k), ch = cw * 1.6f;           // (three times the characters of a 9-point cell)
             mapMat.SetVector("_MRect", new Vector4(r.width, r.height, cw, ch));
-            mapMat.SetVector("_MView", new Vector4(mapCenter.x, mapCenter.y, mapMpp, GUI.color.a * uiAlpha));
+            mapMat.SetVector("_MView", new Vector4(viewCenter.x, viewCenter.y, viewMpp, GUI.color.a * uiAlpha));
             mapMat.SetVector("_MWorld", new Vector4(mapWorld.x, mapWorld.y, mapWorld.width, mapWorld.height));
             mapMat.SetFloat("_MRound", big ? 0 : 1); mapMat.SetFloat("_MTime", Time.unscaledTime);
+            mapMat.SetFloat("_MDetail",mapFor != null ? 1 : 0);
             Graphics.DrawTexture(r, mapTex, mapMat);
+            DrawStoryMapMarkers(r,big,viewCenter,viewMpp);
             // the hero: an arrow the way he looks (in the tavern: at the inn's door)
             Vector3 hp = loc == tavern ? new Vector3(Field.INN.x, 0, 0) : pos;
-            var sp = new Vector2(r.center.x - (hp.x - mapCenter.x) / mapMpp, r.center.y + (hp.z - mapCenter.y) / mapMpp);
+            var sp = new Vector2(r.center.x - (hp.x - viewCenter.x) / viewMpp, r.center.y + (hp.z - viewCenter.y) / viewMpp);
             if (r.Contains(sp))
             {
                 float hd = player != null ? player.heading : 0; var sv = new Vector2(-Mathf.Sin(hd), Mathf.Cos(hd));
@@ -3050,6 +3067,8 @@ namespace AsciiHero
             {   // the key, under the map
                 string key = "<color=#3a8a3c>&</color> деревья  <color=#4a8a34>*</color> кусты  <color=#9a98a0>o</color> камни  <color=#6a6670>M</color> скалы  <color=#b08860>#</color> дома  <color=#e8b443>H</color> трактир  <color=#4a7ad0>~</color> вода  <color=#8a6a48>:</color> тропы  <color=#c08aff>*</color> кристаллы  <color=#ffffff>></color> ты" +
                              "   ·   двигай пальцем, разводи двумя";
+                if (mapFor != null)
+                    key = "<color=#54854a>■</color> лес  <color=#b99967>■</color> дороги  <color=#d6a168>■</color> постройки  <color=#5c9aab>■</color> вода  <color=#f2c36b>▪</color> переходы  <color=#e7a76d>▪</color> предметы  <color=#cc777a>▪</color> враги  <color=#ffffff>></color> ты   ·   двигай пальцем, разводи двумя";
                 var ks = sRich(); var old2 = ks.alignment; ks.alignment = TextAnchor.UpperCenter; ks.wordWrap = true;
                 GUI.Label(new Rect(r.x, r.yMax + 2 * k, r.width, 34 * k), key, ks); ks.alignment = old2; ks.wordWrap = false;
             }
@@ -3166,7 +3185,7 @@ namespace AsciiHero
                     else if (pocketPage == 1)
                     {   // the map, small: a tap opens it wide
                         DrawMap(pg, false, live);
-                        if (Tapped(gr) && live) { pocketBig = 1; mapMpp = 0.09f; }
+                        if (Tapped(gr) && live) { pocketBig = 1; mapFitPending = story; mapMpp = 0.09f; }
                     }
                     else DrawNoteList(pg, live);
                     // which page: three dots over the right cloud
