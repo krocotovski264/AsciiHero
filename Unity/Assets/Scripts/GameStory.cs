@@ -84,6 +84,8 @@ namespace AsciiHero
                 g.styleA = Look(ka, kb); g.styleB = Look(kb, ka);
                 if (ka == "inn") { g.pA = innDoor; g.nA = innOut; }
                 if (kb == "inn") { g.pB = innDoor; g.nB = innOut; }
+                if (g.styleA == "house" && ka == "out") g.pA = TavernYard.AlignDoorToEdge(g.pA,g.nA,edges,smap.tile);
+                if (g.styleB == "house" && kb == "out") g.pB = TavernYard.AlignDoorToEdge(g.pB,g.nB,edges,smap.tile);
                 sPass.Add(g);
             }
             // a round arena belongs to the place whose tiles it touches (its centre may lie where no tile is)

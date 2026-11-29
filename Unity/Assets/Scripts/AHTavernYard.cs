@@ -33,6 +33,26 @@ namespace AsciiHero
         static readonly Rect footprint = Rect.MinMaxRect(leftFence-.08f,rearFence-.1f,rightFence+.08f,0f);
         static readonly Rect range = Rect.MinMaxRect(9.1f,-10.3f,14.4f,-4.35f);
 
+        internal static Vector2 AlignDoorToEdge(Vector2 door, Vector2 outward,
+            List<KeyValuePair<Vector2,Vector2>> edges, float tile)
+        {
+            // Positive yard X points left when viewed from the meadow.
+            var left = new Vector2(outward.y,-outward.x);
+            float limit = Vector2.Dot(door,left);
+            foreach (var edge in edges)
+            {
+                if (Mathf.Abs(Vector2.Dot(edge.Key-door,outward)) > .01f) continue;
+                limit = Mathf.Max(limit,Vector2.Dot(edge.Key,left)+tile*.5f);
+            }
+
+            var aligned = door+left*(limit-Vector2.Dot(door,left)-footprint.xMax);
+            foreach (var edge in edges)
+                if (Mathf.Abs(Vector2.Dot(edge.Key-aligned,outward)) < .01f &&
+                    Mathf.Abs(Vector2.Dot(edge.Key-aligned,left)) < tile*.5f)
+                    return aligned;
+            return door;
+        }
+
         internal static float LevelGroundDistance(float x, float z)
         {
             var offset = new Vector2(Mathf.Max(0,Mathf.Max(footprint.xMin-x,x-footprint.xMax)),

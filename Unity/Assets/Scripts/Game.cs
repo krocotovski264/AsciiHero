@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.47 · Unity";
+        public const string VERSION = "beta 0.1.48 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -130,8 +130,7 @@ namespace AsciiHero
         const float ISO_LOD = 2.5f / 1.5f;
         const float WorldViewDistance = 7.6f * ISO_LOD;
         const float WorldZoomResponse = 1.5f;
-        const float IdleViewAngle = 30f, WalkViewAngle = 35f;
-        static readonly float RunViewAngle = 2f*Mathf.Atan(2f*Mathf.Tan(IdleViewAngle*.5f*Mathf.Deg2Rad))*Mathf.Rad2Deg;
+        const float IdleViewAngle = 30f, WalkViewAngle = 35f, RunViewAngle = 40f;
         static readonly Vector3 WorldViewOffset = new Vector3(0,Mathf.Sin(.96f),Mathf.Cos(.96f))*WorldViewDistance;
         float worldViewAngle = IdleViewAngle;
         Vector3 pos, camTgt; bool lockOn; float labelT; string animLabel = "idle";
