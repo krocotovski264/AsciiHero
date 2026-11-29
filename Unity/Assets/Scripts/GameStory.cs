@@ -82,16 +82,8 @@ namespace AsciiHero
                 var g = new StoryPassage { from = ab[0], to = ab[1], pA = edges[best].Key, nA = edges[best].Value, pB = edges[best].Key, nB = -edges[best].Value };
                 string Look(string mine, string other) { return mine == "inn" ? "inn" : mine == "cave" ? (other == "out" ? "hole" : "hole") : other == "inn" ? "house" : other == "cave" ? "mouth" : "door"; }
                 g.styleA = Look(ka, kb); g.styleB = Look(kb, ka);
-                if (ka == "inn")
-                {
-                    g.pA = kb == "out" ? Tavern.StoryDoor : innDoor;
-                    g.nA = kb == "out" ? Tavern.StoryDoorOut : innOut;
-                }
-                if (kb == "inn")
-                {
-                    g.pB = ka == "out" ? Tavern.StoryDoor : innDoor;
-                    g.nB = ka == "out" ? Tavern.StoryDoorOut : innOut;
-                }
+                if (ka == "inn") { g.pA = innDoor; g.nA = innOut; }
+                if (kb == "inn") { g.pB = innDoor; g.nB = innOut; }
                 sPass.Add(g);
             }
             // a round arena belongs to the place whose tiles it touches (its centre may lie where no tile is)
@@ -208,6 +200,7 @@ namespace AsciiHero
             loc = L; sBiome = null;
             L.yardSound = Sound;
             worldLightsRoot.SetActive(true); editorRoot.SetActive(false);
+            if (L.inn != null && !L.WorldRect.Contains(new Vector2(at.x,at.z))) at = L.SpawnW;
             pos = at; heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
             camTgt = new Vector3(pos.x, 0.6f, pos.z);
@@ -329,6 +322,7 @@ namespace AsciiHero
                     if (e.type == "enemy")
                     {
                         string kind = e.name.Contains("Босс") ? "boss" : e.name.Contains("зомби") ? "zombie" : "rat";
+                        if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
                         foes.Add(MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f));
                     }
                     else if (e.type == "npc" && e.name.Contains("Череп"))
@@ -1274,10 +1268,18 @@ namespace AsciiHero
             inventory.Add("Череп Ёрика"); ShowToast("Череп Ёрика теперь с тобой"); Sound("cloth", 0.5f, pos);
         }
 
+        MeadowSign shownMeadowSign;
+
         /// the trigger points of the map: a scene plays when the hero comes near (once)
         void StoryTriggers()
         {
             var L = loc as StoryLocation; if (L == null) return;
+            var sign = L.ClosestMeadowSign(pos);
+            if (sign != shownMeadowSign)
+            {
+                shownMeadowSign = sign;
+                if (sign != null) ShowToast(sign.Label(sceneCam));
+            }
             var m = L.ToMap(pos);
             foreach (var e in smap.ents)
             {

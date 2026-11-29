@@ -293,7 +293,7 @@ namespace AsciiHero
         {
             var L = new StoryLocation { map = map, region = region, rnd = new System.Random(seed), id = "story:" + region, useVis = false, gridCollide = false };
             L.root = new GameObject("Story_" + region);
-            L.inn = Tavern.Build(mats, allPassages.Exists(p => p.Has(region) && p.Style(p.Other(region)) == "house")); L.inn.root.transform.SetParent(L.root.transform, false);
+            L.inn = Tavern.Build(mats); L.inn.root.transform.SetParent(L.root.transform, false);
             L.colliders.AddRange(L.inn.colliders); L.bounds = L.inn.bounds; L.spawn = L.inn.spawn;
             foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             var b = L.bounds; L.gx0 = -b.xMax - 1; L.gy0 = b.yMin - 1; L.gw = Mathf.CeilToInt((b.width + 2) / CELL); L.gh = Mathf.CeilToInt((b.height + 2) / CELL);
@@ -583,6 +583,7 @@ namespace AsciiHero
             Debug.Log(region + ": скала " + verts + " вершин, " + tris + " треугольников");
         }
 
+        const float ExteriorInnScale = 2f;
         void PassageLook(Mats mats, StoryPassage g)
         {
             var T = root.transform; var gp = g.P(region); var nOut = g.N(region); string st = g.Style(region);
@@ -601,8 +602,8 @@ namespace AsciiHero
             else if (st == "house")
             {   // the inn from outside (the test world's), its door at the way in
                 var D = L3(-nOut) - L3(Vector2.zero);           // from the inn out into the meadow
-                var c = L3(gp) - D * (2.7f*Tavern.StorySize); float yaw = Mathf.Atan2(D.x, D.z) * Mathf.Rad2Deg;
-                NatureLib.Place("inn", mats, T, c, yaw, Tavern.StorySize);
+                var c = L3(gp) - D * (2.7f*ExteriorInnScale); float yaw = Mathf.Atan2(D.x, D.z) * Mathf.Rad2Deg;
+                NatureLib.Place("inn", mats, T, c, yaw, ExteriorInnScale);
                 BuildTavernYard(mats,gp,yaw);
                 var lg = new GameObject("InnLamp"); lg.transform.SetParent(T, false); lg.transform.localPosition = L3(gp, 2.3f) + D * 0.3f + Vector3.Cross(Vector3.up, D) * 0.6f;
                 var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = new Color(1f, 0.7f, 0.4f); l.intensity = 1.2f; l.range = 4.5f; l.shadows = LightShadows.None;
@@ -1022,6 +1023,7 @@ namespace AsciiHero
                     Forest.PathStrip(T, mats["ROAD"], Local(line), 0.55f, 0.007f, "Path", mats["GROUND"]);
                 }
             }
+            if (hasHub) BuildMeadowLandmarks(mats,hub);
             bool Open(Vector2 m, float r) { return Walk(m) && BiomeAt(m) == "meadow" && RoadD(m) > 1.6f + r && Free(m, r); }
             Vector2 p;
             float area = AreaOf("meadow");
@@ -1058,7 +1060,7 @@ namespace AsciiHero
             for (int k = 0; k < ng; k++)
             {
                 var m = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL));
-                if (!Walk(m) || BiomeAt(m) != "meadow" || InTavernYard(L3(m)) || !RoadsideGrass(m)) continue;
+                if (!Walk(m) || BiomeAt(m) != "meadow" || InTavernYard(L3(m)) || ClearedMeadow(m) || !RoadsideGrass(m)) continue;
                 bool blocked = false; foreach (var c in colliders) if (c.circle && (new Vector2(-m.x - c.x, m.y - c.z)).magnitude < c.r * 0.8f) { blocked = true; break; } if (blocked) continue;
                 long key = Key(Mathf.FloorToInt(m.x / 10), Mathf.FloorToInt(m.y / 10));
                 KeyValuePair<List<Vector3>, List<float>> l; if (!blocksG.TryGetValue(key, out l)) { l = new KeyValuePair<List<Vector3>, List<float>>(new List<Vector3>(), new List<float>()); blocksG[key] = l; }

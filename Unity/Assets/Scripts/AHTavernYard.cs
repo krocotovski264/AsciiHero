@@ -29,9 +29,9 @@ namespace AsciiHero
 
     sealed class TavernYard
     {
-        static readonly Rect footprint = Rect.MinMaxRect(-7.6f,-12.7f,7.6f,9.6f);
+        static readonly Rect footprint = Rect.MinMaxRect(-7.52f,-16.1f,7.52f,0f);
         // The birds stay in the quieter side of the yard, away from the open gate.
-        static readonly Rect range = Rect.MinMaxRect(-6.6f,2.9f,-2.1f,8.6f);
+        static readonly Rect range = Rect.MinMaxRect(5.55f,-13.7f,7.05f,-.65f);
         readonly Transform root;
         readonly List<Fowl> birds = new List<Fowl>();
         readonly System.Random random = new System.Random(19327);
@@ -63,11 +63,6 @@ namespace AsciiHero
                 colliders.Add(Collider2.Box(Mathf.Min(p.x,q.x)-thickness,Mathf.Max(p.x,q.x)+thickness,
                     Mathf.Min(p.z,q.z)-thickness,Mathf.Max(p.z,q.z)+thickness));
             }
-            void Circle(Vector2 p, float radius)
-            {
-                var at = Loc(p);
-                colliders.Add(Collider2.Circle(at.x,at.z,radius));
-            }
             void Fence(Vector2 a, Vector2 b)
             {
                 var d = b-a;
@@ -81,17 +76,19 @@ namespace AsciiHero
                 }
                 Block(a,b,.055f);
             }
-            void Prop(string name, float x, float z, float scale, float radius, float yaw = 0)
+            void Prop(string name, float x, float z, float scale, float yaw = 0)
             {
                 NatureLib.Place(name,mats,root,new Vector3(x,0,z),yaw,scale);
-                if (radius > 0) Circle(new Vector2(x,z),radius);
             }
 
-            Fence(new Vector2(-7.55f,-12.5f),new Vector2(-7.55f,9.4f));
-            Fence(new Vector2(7.55f,-12.5f),new Vector2(7.55f,9.4f));
-            Fence(new Vector2(-7.55f,-12.5f),new Vector2(7.55f,-12.5f));
-            Fence(new Vector2(-7.55f,9.4f),new Vector2(-1.65f,9.4f));
-            Fence(new Vector2(1.65f,9.4f),new Vector2(7.55f,9.4f));
+            // The front rails sit on the playable rim. At the west corner
+            // they turn back along the lot, matching the marked L in the reference.
+            const float fenceX = 7.5f, back = -16f;
+            Fence(new Vector2(-fenceX,back),new Vector2(-fenceX,0));
+            Fence(new Vector2(fenceX,back),new Vector2(fenceX,0));
+            Fence(new Vector2(-fenceX,back),new Vector2(fenceX,back));
+            Fence(new Vector2(-fenceX,0),new Vector2(-1.55f,0));
+            Fence(new Vector2(1.55f,0),new Vector2(fenceX,0));
 
             var ground = new Mesh { name = "Courtyard foundation" };
             ground.vertices = new[]
@@ -105,23 +102,23 @@ namespace AsciiHero
             MeshGen.AddGlyphUV(ground,false);
             MeshGen.Obj(ground,mats["GROUND"],root,Vector3.zero,Quaternion.identity,false,"Courtyard foundation");
 
-            var path = new[] { new Vector2(0,.05f), new Vector2(-.22f,4f), new Vector2(.12f,7f), new Vector2(0,9.5f) };
-            Forest.PathStrip(root,mats["ROAD"],path,1.25f,.012f,"Courtyard walkway",mats["GROUND"]);
-            Prop("cart",-5.7f,.75f,.95f,1.05f,19);
-            Prop("hay",-6.5f,1.65f,.85f,.54f,28);
-            Prop("bench",2.5f,2.15f,.95f,.42f,95);
-            Prop("well",3.1f,4.35f,.87f,.68f,-32);
-            Prop("crate",6.75f,1.85f,.88f,.43f,21);
-            Prop("crate",6.5f,2.65f,.67f,.36f,45);
-            Prop("barrel",-2.5f,.85f,.85f,.34f);
-            Prop("barrel",-3.15f,.83f,1,.38f);
-            Prop("bags",2.8f,.5f,.85f,.38f);
-            Prop("bush1",-7.1f,8.9f,1.15f,0);
-            Prop("bush2",7.1f,8.8f,1.14f,0);
-            Prop("bush1",7.2f,3.35f,.92f,0);
-            Prop("fern1",-7f,4.75f,.83f,0);
+            var path = new[] { new Vector2(0,-.35f), new Vector2(0,1.4f), new Vector2(.12f,2.3f) };
+            Forest.PathStrip(root,mats["ROAD"],path,1.07f,.012f,"Tavern threshold",mats["GROUND"]);
+            Prop("cart",-4.8f,-13.6f,.95f,19);
+            Prop("hay",-6.6f,-12.7f,.85f,28);
+            Prop("bench",2.5f,-13.6f,.95f,95);
+            Prop("well",.2f,-13.3f,.87f,-32);
+            Prop("crate",3.85f,-12.9f,.88f,21);
+            Prop("crate",4.5f,-13.2f,.67f,45);
+            Prop("barrel",-6.6f,-1.45f,.85f);
+            Prop("barrel",-6.7f,-2.3f,1);
+            Prop("bags",-6.6f,-3.1f,.85f);
+            Prop("bush1",-7.1f,-14.8f,1.15f);
+            Prop("bush2",7.0f,-15.5f,1.14f);
+            Prop("bush1",-7.2f,-4f,.92f);
+            Prop("fern1",6.8f,-3.7f,.72f);
 
-            var pool = new Vector2(4.75f,7.2f);
+            var pool = new Vector2(-3.4f,-14.45f);
             var ellipse = MeshGen.Cylinder(1.31f,1.31f,.025f,32);
             MeshGen.AddGlyphUV(ellipse,false);
             var water = mats.Tint("STEEL",0x366d7b);
@@ -131,22 +128,22 @@ namespace AsciiHero
             {
                 float angle = i*2*Mathf.PI/17;
                 Prop(i%2 == 0 ? "rock1" : "rock3",pool.x+1.53f*Mathf.Cos(angle),
-                    pool.y+1.30f*Mathf.Sin(angle),Rand(.46f,.64f),0,Rand(0,360));
+                    pool.y+1.30f*Mathf.Sin(angle),Rand(.46f,.64f),Rand(0,360));
             }
-            Circle(pool,1.53f);
+
 
             var kennel = new GameObject("Dog shelter").transform;
             kennel.SetParent(root,false);
-            kennel.localPosition = new Vector3(5.4f,0,1.0f);
+            kennel.localPosition = new Vector3(5.4f,0,-14.75f);
             AnimalModel.Place("kennel",mats,kennel,Vector3.zero);
             dog = AnimalModel.Place("dog",mats,kennel,new Vector3(0,.025f,.25f));
             // Leave the muzzle and front paws close to the opening while the body is under the roof.
-            Circle(new Vector2(5.4f,1.0f),.81f);
+
 
             for (int i = 0; i < 7; i++)
             {
                 bool duck = i >= 4;
-                var p = new Vector2(-6.35f+(i%3)*1.4f,3.8f+(i/3)*1.48f);
+                var p = new Vector2(5.65f+(i%3)*.52f,-1.6f-i*1.48f);
                 var bird = AnimalModel.Place(duck ? "duck" : "hen",mats,root,new Vector3(p.x,0,p.y));
                 if (bird == null) continue;
                 birds.Add(new Fowl { rig=bird,p=p,target=BirdTarget(),duck=duck,
