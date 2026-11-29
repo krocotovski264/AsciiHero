@@ -196,6 +196,9 @@ namespace AsciiHero
 
     public class Tavern : Location
     {
+        const float RoomDepth = 4f;
+        internal static readonly Vector2 ExitPoint = new Vector2(0, RoomDepth - .4f);
+        internal static readonly Vector2 ExitNormal = Vector2.up;
         public Vector3 bartender;
         class Wall { public GameObject tall, low; public Vector3 n; }
         readonly Dictionary<string, Wall> walls = new Dictionary<string, Wall>();
@@ -306,7 +309,7 @@ namespace AsciiHero
             // the walls' own plaster and beams (flagged: walls and floors get no outline)
             var wallP = new Material(m("PLASTER")); wallP.SetFloat("_AsciiFlat", 1); var wallB = new Material(m("BEAM")); wallB.SetFloat("_AsciiFlat", 1);
 
-            const float RX = 5, RZ = 4, RH = 3.2f;
+            const float RX = 5, RZ = RoomDepth, RH = 3.2f;
             M(FlatQuad(RX * 2, RZ * 2), floorM, 0, 0, 0, 0, 0, 0, false);
 
             Wall MkWall(string key, Vector3 outwardWeb)
@@ -323,9 +326,24 @@ namespace AsciiHero
                 cur = W.tall.transform;
                 if (horiz)
                 {
-                    B(RX * 2 + 0.5f, RH, 0.25f, wallP, 0, 0, c);
-                    foreach (float x in new[] { -5f, -2.5f, 0f, 2.5f, 5f }) B(0.22f, RH, 0.12f, wallB, x, 0, c - sg * 0.15f);
-                    B(RX * 2, 0.2f, 0.14f, wallB, 0, 2.3f, c - sg * 0.15f); B(RX * 2, 0.18f, 0.14f, wallB, 0, 0, c - sg * 0.15f);
+                    if (W == WS)
+                    {
+                        foreach (float side in new[] { -1f, 1f })
+                        {
+                            float center = side * (RX + .25f + .64f) * .5f;
+                            B(RX + .25f - .64f, RH, .25f, wallP, center, 0, c);
+                            B(RX - .64f, .18f, .14f, wallB, side*(RX + .64f)*.5f, 0, c - .15f);
+                        }
+                        B(1.28f, RH - 2.18f, .25f, wallP, 0, 2.18f, c);
+                    }
+                    else
+                    {
+                        B(RX * 2 + .5f, RH, .25f, wallP, 0, 0, c);
+                        B(RX * 2, .18f, .14f, wallB, 0, 0, c + .15f);
+                        B(.22f, RH, .12f, wallB, 0, 0, c + .15f);
+                    }
+                    foreach (float x in new[] { -5f, -2.5f, 2.5f, 5f }) B(.22f, RH, .12f, wallB, x, 0, c - sg * .15f);
+                    B(RX * 2, .2f, .14f, wallB, 0, 2.3f, c - sg * .15f);
                 }
                 else
                 {
@@ -334,7 +352,16 @@ namespace AsciiHero
                     B(0.14f, 0.2f, RZ * 2, wallB, c - sg * 0.15f, 2.3f, 0);
                 }
                 cur = W.low.transform;
-                if (horiz) { B(RX * 2 + 0.5f, 0.42f, 0.25f, wallP, 0, 0, c); B(RX * 2 + 0.5f, 0.08f, 0.32f, wallB, 0, 0.42f, c); }
+                if (W == WS)
+                {
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        float center = side * (RX + .25f + .64f) * .5f;
+                        B(RX + .25f - .64f, .42f, .25f, wallP, center, 0, c);
+                        B(RX + .25f - .64f, .08f, .32f, wallB, center, .42f, c);
+                    }
+                }
+                else if (horiz) { B(RX * 2 + 0.5f, 0.42f, 0.25f, wallP, 0, 0, c); B(RX * 2 + 0.5f, 0.08f, 0.32f, wallB, 0, 0.42f, c); }
                 else { B(0.25f, 0.42f, RZ * 2 + 0.5f, wallP, c, 0, 0); B(0.32f, 0.08f, RZ * 2 + 0.5f, wallB, c, 0.42f, 0); }
                 cur = root.transform;
             }
@@ -351,13 +378,14 @@ namespace AsciiHero
                 B(0.08f, 1.12f, 0.1f, m("BEAM"), x - 0.53f, 1.12f, -RZ + 0.05f); B(0.08f, 1.12f, 0.1f, m("BEAM"), x + 0.53f, 1.12f, -RZ + 0.05f);
                 B(0.05f, 1.1f, 0.08f, m("BEAM"), x, 1.12f, -RZ + 0.06f); B(1.0f, 0.05f, 0.08f, m("BEAM"), x, 1.65f, -RZ + 0.06f);
             }
-            // door
-            B(1.0f, 2.05f, 0.08f, m("WOOD"), -3.7f, 0, -RZ + 0.06f);
-            for (int k = 0; k < 3; k++) B(1.0f, 0.07f, 0.1f, m("STEEL"), -3.7f, 0.35f + k * 0.65f, -RZ + 0.09f);
-            M(MeshGen.Torus(0.06f, 0.012f, 12, 6), m("GOLD"), -3.35f, 1.0f, -RZ + 0.13f);
-            B(1.2f, 0.14f, 0.14f, m("BEAM"), -3.7f, 2.05f, -RZ + 0.07f);
-
             cur = root.transform;
+            // Keep the exit visible when the foreground wall is cut away.
+            B(1.08f, 2.08f, .09f, m("WOOD"), 0, 0, RZ + .035f);
+            for (int k = 0; k < 3; k++) B(1.06f, .07f, .09f, m("STEEL"), 0, .35f + k*.65f, RZ - .005f);
+            M(MeshGen.Torus(.06f, .012f, 12, 6), m("GOLD"), -.36f, 1f, RZ - .07f);
+            foreach (float side in new[] { -.59f, .59f }) B(.14f, 2.18f, .27f, wallB, side, 0, RZ + .03f);
+            B(1.32f, .14f, .27f, wallB, 0, 2.08f, RZ + .03f);
+
             // ---- bar counter ----
             float bx = 1.3f, bz = -2.35f, bw = 4.4f;
             B(bw, 1.0f, 0.6f, plank, bx, 0, bz);

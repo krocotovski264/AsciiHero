@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.44 · Unity";
+        public const string VERSION = "beta 0.1.45 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -925,8 +925,8 @@ namespace AsciiHero
         {
             if (doorCd > 0) { doorCd -= dt; return; }
             if (loc == field && pos.x > Field.DOOR_X - 0.1f && Mathf.Abs(pos.z) < 1.1f)
-            { doorCd = 1.5f; Reprint(() => { EnterWorld(0, new Vector3(3.7f, 0, -2.6f)); player.heading = 0; ShowToast("Трактир «Пьяный дракон»"); }); }
-            else if (loc == tavern && (new Vector2(pos.x - 3.7f, pos.z + 3.6f)).magnitude < 0.75f)
+            { doorCd = 1.5f; Reprint(() => { EnterWorld(0, new Vector3(0, 0, Tavern.ExitPoint.y - 1.3f)); player.heading = Mathf.PI; ShowToast("Трактир «Пьяный дракон»"); }); }
+            else if (loc == tavern && (new Vector2(pos.x, pos.z) - Tavern.ExitPoint).magnitude < 0.75f)
             { doorCd = 1.5f; Reprint(() => { EnterWorld(1, new Vector3(Field.DOOR_X - 1.4f, 0, 0)); player.heading = -Mathf.PI / 2; ShowToast("Поляна"); }); }
         }
         void SetupWorld()
@@ -1832,6 +1832,9 @@ namespace AsciiHero
             foreach (var r in flyingKnight) if (r != null) r.forceRenderingOff = !flying;
         }
 
+        Vector3 Grounded(Vector2 point) => loc is StoryLocation L
+            ? L.OnGround(point.x, point.y) : new Vector3(point.x, 0, point.y);
+
         void UpdateDash(float dt)
         {
             dashCd = Mathf.Max(0, dashCd - dt);
@@ -1845,7 +1848,7 @@ namespace AsciiHero
                 float kk = Mathf.Min(dt, DASH_T - dashT) / DASH_T;
                 var dp = new Vector2(pos.x + dashDir.x * dashLen * kk, pos.z + dashDir.z * dashLen * kk);      // no collision on the way
                 player.Teleport(dp.x - pos.x, dp.y - pos.z, player.heading);
-                pos = new Vector3(dp.x, 0, dp.y);
+                pos = Grounded(dp);
             }
             dashT += dt;
             Vector3 back = dashFrom - pos; dashShifted = true;
@@ -1927,7 +1930,7 @@ namespace AsciiHero
             var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)));
             dd += player.TakeAttackDrift();          // (the steps of a cut)
             var np = NoDeeper(WCollide(new Vector2(pos.x + dd.x, pos.z + dd.y), 0.27f));
-            pos = new Vector3(np.x, 0, np.y);
+            pos = Grounded(np);
             UpdateDash(dt);
             if (player.trail.Count > 0) { foreach (var q in player.trail) SpawnPuff(q, 0.03f, Vector3.zero, 0.3f); player.trail.Clear(); }
             // in the lake the hero sinks a little (up to 18 cm in the middle; the feet and shins are under the surface)
@@ -1994,7 +1997,7 @@ namespace AsciiHero
                 pushPts[1] = fR != null && limbs[4] ? new Vector4(fR.position.x, fR.position.y, fR.position.z, 0.24f) : FAR;
                 pushPts[2] = rt != null ? new Vector4(rt.position.x, rt.position.y - 0.55f, rt.position.z, 0.3f) : FAR;
                 Vector3 tip = hero.weapon != null ? hero.weapon.TransformPoint(0, 0.7f, 0) : Vector3.down * 99;
-                pushPts[3] = tip.y < 0.5f ? new Vector4(tip.x, tip.y, tip.z, 0.16f) : FAR;
+                pushPts[3] = tip.y < pos.y + 0.5f ? new Vector4(tip.x, tip.y, tip.z, 0.16f) : FAR;
                 Shader.SetGlobalVectorArray("_AsciiPush", pushPts);
             }
             labelT -= dt; if (labelT <= 0) { labelT = 0.25f; animLabel = player.label; }
@@ -2009,9 +2012,9 @@ namespace AsciiHero
             worldZoom += (worldZoomT - worldZoom) * Mathf.Min(1, dt * 12);
             Shader.SetGlobalFloat("_AsciiLod", 1f);      // every character at every zoom (thinning them out when zoomed out read as characters vanishing)
             Vector3 off = Mirror(new Vector3(Mathf.Sin(isoYaw) * Mathf.Cos(isoPitch), Mathf.Sin(isoPitch), Mathf.Cos(isoYaw) * Mathf.Cos(isoPitch)) * (ISO_DIST / worldZoom));
-            { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
+            { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
             loc.focus = pos - loc.origin; loc.Cutaway(off);
-            camTgt = Vector3.Lerp(camTgt, new Vector3(pos.x, 0.6f, pos.z), Mathf.Min(1, dt * 5));
+            camTgt = Vector3.Lerp(camTgt, pos + Vector3.up * .6f, Mathf.Min(1, dt * 5));
             sceneCam.transform.position = camTgt + off; sceneCam.transform.LookAt(camTgt);
             sceneCam.fieldOfView = 30 * (1 - 0.014f * heart);
         }
@@ -3332,7 +3335,7 @@ namespace AsciiHero
             EnterWorld(d.loc == "tavern" ? 0 : d.loc == "cave" ? 2 : d.loc == "forest" ? 3 : 1);
             pos = new Vector3(d.x, 0, d.z); heroTrail = pos; player.heading = d.heading; player.ResetSim();
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, d.heading * Mathf.Rad2Deg, 0);
-            camTgt = new Vector3(pos.x, 0.6f, pos.z);
+            camTgt = pos + Vector3.up * .6f;
             ShowToast("Загружено: " + SlotName(i));
         }
         /// the newest of the saves (the autosave or a slot), -2 if there is none

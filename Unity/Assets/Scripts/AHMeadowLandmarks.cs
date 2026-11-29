@@ -63,7 +63,7 @@ namespace AsciiHero
             {
                 var group = new GameObject(title).transform;
                 group.SetParent(root.transform,false);
-                group.localPosition = L3(at);
+                group.localPosition = MeadowPoint(at);
                 return group;
             }
             void Prop(Transform parent, string name, Vector2 offset, float size = 1,
@@ -72,13 +72,16 @@ namespace AsciiHero
                 var local = parent.localPosition+L3(offset,height);
                 var m = new Vector2(-local.x,local.z);
                 if (!Walk(m)) return;
-                NatureLib.Place(name,mats,parent,L3(offset,height),yaw,size);
+                var item = NatureLib.Place(name,mats,parent,MeadowPoint(m,height)-parent.localPosition,yaw,size);
+                if (name == "cart" || name == "bench" || name == "fence" || name == "wall")
+                    item.transform.localRotation = Quaternion.FromToRotation(Vector3.up,MeadowNormal(m))*item.transform.localRotation;
                 if (radius > 0) colliders.Add(Collider2.Circle(local.x,local.z,radius));
                 if (name.StartsWith("oak")) occluders.Add(new Vector4(local.x,local.z,1.7f,4.5f));
             }
             void MeshyProp(Transform parent, string name, Vector2 offset, float yaw = 0)
             {
-                var item = AnimalModel.Place(name,mats,parent,L3(offset));
+                var local = parent.localPosition+L3(offset);
+                var item = AnimalModel.Place(name,mats,parent,MeadowPoint(new Vector2(-local.x,local.z))-parent.localPosition);
                 if (item != null) item.root.localRotation = Quaternion.Euler(0,yaw,0);
             }
             void Clear(Vector2 at, float x, float z)
@@ -87,7 +90,8 @@ namespace AsciiHero
             {
                 var node = new GameObject("Lantern").transform;
                 node.SetParent(parent,false);
-                node.localPosition = L3(offset,height);
+                var local = parent.localPosition+L3(offset);
+                node.localPosition = MeadowPoint(new Vector2(-local.x,local.z),height)-parent.localPosition;
                 GlyphLayer.MakeFire(node,Vector3.zero,.034f,.036f,.16f,.04f,12,.58f);
                 var bulb = node.gameObject.AddComponent<Light>();
                 bulb.type = LightType.Point; bulb.color = new Color(1f,.61f,.31f);
@@ -131,8 +135,8 @@ namespace AsciiHero
             // Low raised rows, a gap in the old fence and a short way out of the plot.
             for (int row = -2; row <= 2; row++)
             {
-                var line = new[] { new Vector2(row*1.02f,-2.6f),new Vector2(row*1.02f,2.45f) };
-                Forest.PathStrip(crop,mats["MUD"],line,.34f,.009f,"Cultivated row",mats["GROUND"]);
+                var line = new[] { new Vector2(-row*1.02f,-2.6f),new Vector2(-row*1.02f,2.45f) };
+                MeadowPath(crop,mats["MUD"],line,.34f,.009f,"Cultivated row",mats["GROUND"]);
                 for (int i = 0; i < 7; i++)
                     Prop(crop,row < 0 ? "carrot" : row == 2 ? "pumpkin3" : "lettuce",
                         new Vector2(row*1.02f+Rand(-.10f,.10f),-2.34f+i*.7f),Rand(.65f,1.05f),Rand(0,360));
@@ -152,10 +156,13 @@ namespace AsciiHero
             var cartAt = Verge(new Vector2(-31f,56f));
             var cart = Scene("Abandoned wagon",cartAt);
             Prop(cart,"cart",Vector2.zero,.92f,27,.86f);
+            var cartYaw = Quaternion.Euler(0,27,0);
             foreach (float x in new[] { -.56f, .56f })
             {
-                var track = new[] { new Vector2(x+1.1f,-2.5f),new Vector2(x+.55f,-1.4f),new Vector2(x,-.36f) };
-                Forest.PathStrip(cart,mats["MUD"],track,.11f,.012f,"Wagon rut",mats["GROUND"]);
+                var start = cartYaw*new Vector3(x,0,-3.1f);
+                var end = cartYaw*new Vector3(x,0,-.3f);
+                var track = new[] { new Vector2(start.x,start.z),new Vector2(end.x,end.z) };
+                MeadowPath(cart,mats["MUD"],track,.11f,.012f,"Wagon rut",mats["GROUND"]);
             }
             MeshyProp(cart,"wheel",new Vector2(-.63f,.84f),74);
             Prop(cart,"crate",new Vector2(.8f,.65f),.66f,31,.29f);
@@ -224,7 +231,7 @@ namespace AsciiHero
                 colliders.Add(Collider2.Circle(-at.x,at.y,.19f));
                 if (lit) Lantern(post,new Vector2(.19f,0),1.32f);
                 meadowSigns.Add(new MeadowSign {
-                    position=L3(at),
+                    position=MeadowPoint(at),
                     names=new[] { "Трактир", "Часовня", "Старый сад" },
                     destinations=new[] { L3(innDoor),L3(chapelAt),L3(orchardAt) }
                 });
@@ -247,7 +254,7 @@ namespace AsciiHero
                     }
                 var line = PathPoints(start,end);
                 if (line.Count < 2) return;
-                Forest.PathStrip(root.transform,mats["ROAD"],Local(line),.37f,.010f,"Meadow footpath",mats["GROUND"]);
+                MeadowPath(root.transform,mats["ROAD"],Local(line),.37f,.010f,"Meadow footpath",mats["GROUND"]);
                 roads.Add(line.ToArray()); roadWidths.Add(.37f);
             }
             BranchTo(cropAt+new Vector2(0,3.1f));

@@ -170,7 +170,7 @@ namespace AsciiHero
         // ---- map <-> location coordinates ----
         public static Vector3 L3(Vector2 m, float y = 0) { return new Vector3(-m.x, y, m.y); }
         public Vector2 ToMap(Vector3 world) { return new Vector2(-(world.x - origin.x), world.z - origin.z); }
-        public Vector3 ToWorld(Vector2 m, float y = 0) { return L3(m, y) + origin; }
+        public Vector3 ToWorld(Vector2 m, float y = 0) { return MeadowPoint(m,y) + origin; }
 
         public bool Walk(Vector2 m)
         {
@@ -376,11 +376,16 @@ namespace AsciiHero
         {
             var T = root.transform; float tp = Time.realtimeSinceStartup;
             System.Func<string, string> Lap = nm => { float n = Time.realtimeSinceStartup; string r = nm + " " + ((n - tp) * 1000).ToString("0") + "; "; tp = n; return r; };
-            // floors: tiles as they are, a round arena as rings of small cells where no tile is
+            // Use finer triangles outdoors and keep the floor outlines from the map.
+            int reliefLevels = outdoor ? Mathf.Max(0,Mathf.CeilToInt(Mathf.Log(map.tile/.63f,2))) : 0;
             foreach (var t in myTiles)
             {
                 var poly = map.Poly(t); var mb = Block(FloorMat(t.b), poly[0]);
-                for (int k = 1; k + 1 < poly.Count; k++) TriUp(mb, L3(poly[0]), L3(poly[k + 1]), L3(poly[k]));
+                for (int k = 1; k + 1 < poly.Count; k++)
+                {
+                    if (outdoor) ReliefTriangle(mb,poly[0],poly[k+1],poly[k],reliefLevels);
+                    else TriUp(mb,L3(poly[0]),L3(poly[k+1]),L3(poly[k]));
+                }
             }
             foreach (var c in myCircles)
             {
@@ -395,8 +400,8 @@ namespace AsciiHero
                         if (TileBiomeAt(mid) != null) continue;
                         Vector2 P(float a, float rr) { return c.c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rr; }
                         var mb = Block(FloorMat(c.b), mid);
-                        TriUp(mb, L3(P(a0, r0)), L3(P(a1, r1)), L3(P(a0, r1)));
-                        if (r0 > 0) TriUp(mb, L3(P(a0, r0)), L3(P(a1, r0)), L3(P(a1, r1)));
+                        TriUp(mb, MeadowPoint(P(a0, r0)), MeadowPoint(P(a1, r1)), MeadowPoint(P(a0, r1)));
+                        if (r0 > 0) TriUp(mb, MeadowPoint(P(a0, r0)), MeadowPoint(P(a1, r0)), MeadowPoint(P(a1, r1)));
                     }
                 }
             }
@@ -404,7 +409,8 @@ namespace AsciiHero
             {
                 string matName = kv.Key.Split(':')[0];
                 var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(kv.Value.v); m.SetTriangles(kv.Value.t, 0);
-                m.RecalculateNormals(); m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
+                if (outdoor) MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
+                m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
                 MeshGen.Obj(m, mats[matName], T, Vector3.zero, Quaternion.identity, false, "Ground");
             }
             tLog += Lap("пол"); yield return null;
@@ -905,7 +911,7 @@ namespace AsciiHero
         // passage triggers continue to use the original story grid.
         System.Collections.IEnumerator WoodlandBackdrop(Mats mats)
         {
-            const float chunkSize = 8f, extension = 12f, groundY = -.018f;
+            const float chunkSize = 8f, extension = 12f, groundY = -.055f;
             float xMin = gx0 - extension, xMax = gx0 + gw*CELL + extension;
             float yMin = gy0 - extension, yMax = gy0 + gh*CELL + extension;
             var ownTiles = new HashSet<long>();
@@ -946,12 +952,16 @@ namespace AsciiHero
                     var chunk = new GameObject("WoodlandBackdrop").transform;
                     chunk.SetParent(root.transform, false);
                     var floor = new MB();
-                    Quad(floor, L3(new Vector2(x,y),groundY), L3(new Vector2(right,y),groundY),
-                        L3(new Vector2(right,far),groundY), L3(new Vector2(x,far),groundY), Vector3.up);
+                    var a = new Vector2(x,y);
+                    var b = new Vector2(right,y);
+                    var c = new Vector2(right,far);
+                    var d = new Vector2(x,far);
+                    ReliefTriangle(floor,a,b,c,4,groundY);
+                    ReliefTriangle(floor,a,c,d,4,groundY);
                     var mesh = new Mesh { name = "Woodland ground" };
                     mesh.SetVertices(floor.v);
                     mesh.SetTriangles(floor.t,0);
-                    mesh.RecalculateNormals();
+                    MeadowNormals(mesh,floor.v);
                     mesh.RecalculateBounds();
                     MeshGen.AddGlyphUV(mesh,false);
                     MeshGen.Obj(mesh,mats["GROUND"],chunk,Vector3.zero,Quaternion.identity,false,"Ground");
@@ -965,7 +975,7 @@ namespace AsciiHero
                         float distance = WoodlandDepth(m);
                         if (distance <= 0 || distance > 13 || Reserved(m)) continue;
                         if (Rand() > Mathf.Lerp(1,.19f,Mathf.InverseLerp(1.5f,10f,distance))) continue;
-                        grass.Add(L3(m,groundY));
+                        grass.Add(MeadowPoint(m,groundY));
                         seeds.Add(Rand());
                     }
                     if (grass.Count > 0)
@@ -981,11 +991,11 @@ namespace AsciiHero
                             float depth = WoodlandDepth(m);
                             if (depth < .32f || depth > 15 || Reserved(m)) continue;
                             if (depth < 2.1f)
-                                NatureLib.Place(Rand()<.5f ? "bush1" : "bush2",mats,chunk,L3(m,groundY),
+                                NatureLib.Place(Rand()<.5f ? "bush1" : "bush2",mats,chunk,MeadowPoint(m,groundY),
                                     Rand()*360,Mathf.Lerp(.95f,1.4f,Rand()),null,false);
                             if (depth < .75f || Rand() > Mathf.Lerp(.87f,.44f,Mathf.InverseLerp(5f,14f,depth))) continue;
                             float size = Mathf.Lerp(.88f,1.22f,Rand());
-                            NatureLib.Place(trees[random.Next(trees.Length)],mats,chunk,L3(m,groundY),
+                            NatureLib.Place(trees[random.Next(trees.Length)],mats,chunk,MeadowPoint(m,groundY),
                                 Rand()*360,size,SeeWood,depth < 4.5f);
                             if (depth < 5f) occluders.Add(new Vector4(-m.x,m.y,1.5f*size,5.5f*size));
                         }
@@ -1006,12 +1016,12 @@ namespace AsciiHero
                 foreach (var w in ways)
                 {
                     var line = PathPoints(hub, w); if (line.Count < 2) continue; roads.Add(line.ToArray()); roadWidths.Add(1.35f);
-                    Forest.PathStrip(T, mats["ROAD"], Local(line), 1.35f, 0.006f, "Road", mats["GROUND"]);
+                    MeadowPath(T, mats["ROAD"], Local(line), 1.35f, 0.006f, "Road", mats["GROUND"]);
                     foreach (float off in new[] { -0.55f, 0.55f })
                     {
                         var rl = new List<Vector2>();
                         for (int i = 0; i < line.Count; i++) { var d = (i + 1 < line.Count ? line[i + 1] - line[i] : line[i] - line[i - 1]).normalized; rl.Add(line[i] + new Vector2(-d.y, d.x) * off); }
-                        Forest.PathStrip(T, mats["MUD"], Local(rl), 0.13f, 0.012f, "Rut");
+                        MeadowPath(T, mats["MUD"], Local(rl), 0.13f, 0.012f, "Rut");
                     }
                 }
                 foreach (var ex in map.exits)
@@ -1020,26 +1030,26 @@ namespace AsciiHero
                     for (int k = 0; k < 200; k++) { var q = c + new Vector2(Rr(-8, 8), Rr(-8, 8)); if (!Walk(q) || BiomeAt(q) != "meadow") continue; float d = (q - c).magnitude; if (d < bd) { bd = d; best = q; } }
                     if (bd > 9) continue;
                     var line = PathPoints(hub, best); if (line.Count < 2) continue; roads.Add(line.ToArray()); roadWidths.Add(0.55f);
-                    Forest.PathStrip(T, mats["ROAD"], Local(line), 0.55f, 0.007f, "Path", mats["GROUND"]);
+                    MeadowPath(T, mats["ROAD"], Local(line), 0.55f, 0.007f, "Path", mats["GROUND"]);
                 }
             }
             if (hasHub) BuildMeadowLandmarks(mats,hub);
-            bool Open(Vector2 m, float r) { return Walk(m) && BiomeAt(m) == "meadow" && RoadD(m) > 1.6f + r && Free(m, r); }
+            bool Open(Vector2 m, float r) { return Walk(m) && BiomeAt(m) == "meadow" && !InTavernYard(L3(m)) && RoadD(m) > 1.6f + r && Free(m, r); }
             Vector2 p;
             float area = AreaOf("meadow");
             // ---- lone trees on the meadow, haystacks, a cart ----
             for (int k = 0, n = Mathf.Max(2, Mathf.RoundToInt(area / 260)); k < n; k++)
             {
                 if (!SpotWhere(m => Open(m, 2f) && WallDist(m) > 3f, out p)) continue;
-                try { NatureLib.Place(Rr(0, 1) < 0.6f ? "oak1" : "oak5", mats, T, L3(p, -0.02f), Rr(0, 360), Rr(0.9f, 1.3f), seeMat); colliders.Add(Collider2.Circle(-p.x, p.y, 0.45f)); occluders.Add(new Vector4(-p.x, p.y, 2.6f, 6f)); } catch (Exception) { }
+                try { NatureLib.Place(Rr(0, 1) < 0.6f ? "oak1" : "oak5", mats, T, MeadowPoint(p, -0.02f), Rr(0, 360), Rr(0.9f, 1.3f), seeMat); colliders.Add(Collider2.Circle(-p.x, p.y, 0.45f)); occluders.Add(new Vector4(-p.x, p.y, 2.6f, 6f)); } catch (Exception) { }
             }
             for (int k = 0, n = Mathf.RoundToInt(area / 450); k < n; k++)
             {
                 if (!SpotWhere(m => Open(m, 0.8f), out p)) continue;
-                try { NatureLib.Place("hay", mats, T, L3(p), Rr(0, 360), Rr(0.9f, 1.15f)); colliders.Add(Collider2.Circle(-p.x, p.y, 0.6f)); } catch (Exception) { }
+                try { NatureLib.Place("hay", mats, T, MeadowPoint(p), Rr(0, 360), Rr(0.9f, 1.15f)); colliders.Add(Collider2.Circle(-p.x, p.y, 0.6f)); } catch (Exception) { }
             }
             if (roads.Count > 0 && SpotWhere(m => Walk(m) && RoadD(m) > 1.5f && RoadD(m) < 2.6f && Free(m, 0.8f), out p))
-                try { NatureLib.Place("cart", mats, T, L3(p), Rr(0, 360), 1f); colliders.Add(Collider2.Circle(-p.x, p.y, 0.75f)); } catch (Exception) { }
+                try { NatureLib.Place("cart", mats, T, MeadowPoint(p), Rr(0, 360), 1f); colliders.Add(Collider2.Circle(-p.x, p.y, 0.75f)); } catch (Exception) { }
             // ---- flowers in clumps: poppies, cornflowers, daisies; ferns by the forest ----
             var POPPY = new Dictionary<string, string> { { "FLOWERB", "RED" }, { "WHEAT", "RED" } };
             var DAISY = new Dictionary<string, string> { { "FLOWERB", "FLOWERW" } };
@@ -1047,12 +1057,12 @@ namespace AsciiHero
             {
                 if (!SpotWhere(m => Open(m, 0.4f), out p)) continue;
                 var kind = c % 3 == 0 ? POPPY : c % 3 == 1 ? DAISY : null;
-                for (int i = 0; i < 6; i++) { var q = p + new Vector2(Rr(-1.1f, 1.1f), Rr(-0.8f, 0.8f)); if (!Open(q, 0)) continue; try { NatureLib.Place(Rr(0, 1) < 0.6f ? "flowers" : "flower3", mats, T, L3(q), Rr(0, 360), Rr(0.8f, 1.2f), null, false, kind); } catch (Exception) { } }
+                for (int i = 0; i < 6; i++) { var q = p + new Vector2(Rr(-1.1f, 1.1f), Rr(-0.8f, 0.8f)); if (!Open(q, 0)) continue; try { NatureLib.Place(Rr(0, 1) < 0.6f ? "flowers" : "flower3", mats, T, MeadowPoint(q), Rr(0, 360), Rr(0.8f, 1.2f), null, false, kind); } catch (Exception) { } }
             }
             for (int k = 0, n = Mathf.RoundToInt(area / 40); k < n; k++)
             {
                 if (!SpotWhere(m => Open(m, 0.2f) && WallDist(m) < 2.5f, out p)) continue;
-                try { NatureLib.Place(Rr(0, 1) < 0.8f ? (Rr(0, 1) < 0.5f ? "fern1" : "fern3") : "bush2", mats, T, L3(p), Rr(0, 360), Rr(0.7f, 1.1f), null, false); } catch (Exception) { }
+                try { NatureLib.Place(Rr(0, 1) < 0.8f ? (Rr(0, 1) < 0.5f ? "fern1" : "fern3") : "bush2", mats, T, MeadowPoint(p), Rr(0, 360), Rr(0.7f, 1.1f), null, false); } catch (Exception) { }
             }
             // ---- tall grass everywhere else, in 10 m patches (each switched off with its piece of the meadow) ----
             var blocksG = new Dictionary<long, KeyValuePair<List<Vector3>, List<float>>>();
@@ -1064,7 +1074,7 @@ namespace AsciiHero
                 bool blocked = false; foreach (var c in colliders) if (c.circle && (new Vector2(-m.x - c.x, m.y - c.z)).magnitude < c.r * 0.8f) { blocked = true; break; } if (blocked) continue;
                 long key = Key(Mathf.FloorToInt(m.x / 10), Mathf.FloorToInt(m.y / 10));
                 KeyValuePair<List<Vector3>, List<float>> l; if (!blocksG.TryGetValue(key, out l)) { l = new KeyValuePair<List<Vector3>, List<float>>(new List<Vector3>(), new List<float>()); blocksG[key] = l; }
-                l.Key.Add(L3(m)); l.Value.Add(Rr(0, 1));
+                l.Key.Add(MeadowPoint(m)); l.Value.Add(Rr(0, 1));
             }
             foreach (var kv in blocksG)
             {
@@ -1074,7 +1084,7 @@ namespace AsciiHero
             // ---- fireflies over the meadow ----
             {
                 var pts = new List<Vector3>(); var sd = new List<Vector2>();
-                for (int i = 0; i < 200 && pts.Count < 80; i++) { var m = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL)); if (!Walk(m)) continue; pts.Add(L3(m, Rr(0.4f, 1.6f))); sd.Add(new Vector2(0, Rr(0, 1))); }
+                for (int i = 0; i < 200 && pts.Count < 80; i++) { var m = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL)); if (!Walk(m)) continue; pts.Add(MeadowPoint(m, Rr(0.4f, 1.6f))); sd.Add(new Vector2(0, Rr(0, 1))); }
                 if (pts.Count > 0) GlyphLayer.MakeMotes(T, Vector3.zero, Quaternion.identity, Vector3.one, pts, sd, 1, new Color(0.85f, 1f, 0.45f) * 1.3f, new Vector4(0.045f, 0, 0, 0.55f));
             }
         }

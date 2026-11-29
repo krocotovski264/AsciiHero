@@ -66,7 +66,7 @@ namespace AsciiHero
                     List<KeyValuePair<Vector2, Vector2>> l; if (!pairs.TryGetValue(key, out l)) { l = new List<KeyValuePair<Vector2, Vector2>>(); pairs[key] = l; }
                     l.Add(new KeyValuePair<Vector2, Vector2>(c, n));          // n: out of the first place of the pair
                 }
-            var innDoor = new Vector2(-3.7f, -3.6f); var innOut = new Vector2(0, -1);       // the tavern's door (map = mirrored local), the way out
+            var innDoor = Tavern.ExitPoint; var innOut = Tavern.ExitNormal;       // the tavern's door (map = mirrored local), the way out
             foreach (var kv in pairs)
             {
                 var ab = kv.Key.Split('|'); var edges = kv.Value;
@@ -201,9 +201,9 @@ namespace AsciiHero
             L.yardSound = Sound;
             worldLightsRoot.SetActive(true); editorRoot.SetActive(false);
             if (L.inn != null && !L.WorldRect.Contains(new Vector2(at.x,at.z))) at = L.SpawnW;
-            pos = at; heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
+            pos = L.OnGround(at.x, at.z); heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
-            camTgt = new Vector3(pos.x, 0.6f, pos.z);
+            camTgt = pos + Vector3.up * .6f;
             sceneCam.fieldOfView = 30; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
             SetShadowDistance(26);
             L.focus = pos - L.origin; L.CullNow(); visT = 0;
@@ -583,7 +583,7 @@ namespace AsciiHero
                     f.trailT -= dt; if (f.trailT <= 0) { f.trailT = 0.05f; SpawnPuff(new Vector3(np.x, 0.6f, np.y), 0.05f, Vector3.zero, 0.35f); }
                     if (u >= 1) f.dDur = 0;
                 }
-                f.p = new Vector3(np.x, 0, np.y);
+                f.p = L.OnGround(np.x, np.y);
                 f.ch.go.transform.position = f.p; f.ch.go.transform.rotation = Quaternion.Euler(0, f.act.heading * Mathf.Rad2Deg, 0);
                 if (f.kind != "zombie") HunchReset(f);
                 f.act.Animate(tNow, dt);
@@ -596,7 +596,7 @@ namespace AsciiHero
             {
                 if (f.L != L || f.Dead) continue;
                 var d = hp2 - new Vector2(f.p.x, f.p.z); float r = 0.62f * (f.Boss ? 1.2f : 1);
-                if (d.magnitude < r && d.magnitude > 1e-4f) { var q = new Vector2(f.p.x, f.p.z) + d.normalized * r; var c = WCollide(q, 0.27f); pos = new Vector3(c.x, 0, c.y); hp2 = c; }
+                if (d.magnitude < r && d.magnitude > 1e-4f) { var q = new Vector2(f.p.x, f.p.z) + d.normalized * r; var c = WCollide(q, 0.27f); pos = L.OnGround(c.x, c.y); hp2 = c; }
             }
         }
         Vector2 FoeCollide(Foe f, Vector2 q)

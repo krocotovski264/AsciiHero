@@ -29,9 +29,16 @@ namespace AsciiHero
 
     sealed class TavernYard
     {
-        static readonly Rect footprint = Rect.MinMaxRect(-7.52f,-16.1f,7.52f,0f);
-        // The birds stay in the quieter side of the yard, away from the open gate.
-        static readonly Rect range = Rect.MinMaxRect(5.55f,-13.7f,7.05f,-.65f);
+        const float leftFence = -7.5f, rightFence = 16f, rearFence = -16f;
+        static readonly Rect footprint = Rect.MinMaxRect(leftFence-.08f,rearFence-.1f,rightFence+.08f,0f);
+        static readonly Rect range = Rect.MinMaxRect(9.1f,-10.3f,14.4f,-4.35f);
+
+        internal static float LevelGroundDistance(float x, float z)
+        {
+            var offset = new Vector2(Mathf.Max(0,Mathf.Max(footprint.xMin-x,x-footprint.xMax)),
+                Mathf.Max(0,Mathf.Max(footprint.yMin-z,z-2.5f)));
+            return offset.magnitude;
+        }
         readonly Transform root;
         readonly List<Fowl> birds = new List<Fowl>();
         readonly System.Random random = new System.Random(19327);
@@ -81,14 +88,11 @@ namespace AsciiHero
                 NatureLib.Place(name,mats,root,new Vector3(x,0,z),yaw,scale);
             }
 
-            // The front rails sit on the playable rim. At the west corner
-            // they turn back along the lot, matching the marked L in the reference.
-            const float fenceX = 7.5f, back = -16f;
-            Fence(new Vector2(-fenceX,back),new Vector2(-fenceX,0));
-            Fence(new Vector2(fenceX,back),new Vector2(fenceX,0));
-            Fence(new Vector2(-fenceX,back),new Vector2(fenceX,back));
-            Fence(new Vector2(-fenceX,0),new Vector2(-1.55f,0));
-            Fence(new Vector2(1.55f,0),new Vector2(fenceX,0));
+            Fence(new Vector2(leftFence,rearFence),new Vector2(leftFence,0));
+            Fence(new Vector2(rightFence,rearFence),new Vector2(rightFence,0));
+            Fence(new Vector2(leftFence,rearFence),new Vector2(rightFence,rearFence));
+            Fence(new Vector2(leftFence,0),new Vector2(-1.55f,0));
+            Fence(new Vector2(1.55f,0),new Vector2(rightFence,0));
 
             var ground = new Mesh { name = "Courtyard foundation" };
             ground.vertices = new[]
@@ -104,21 +108,28 @@ namespace AsciiHero
 
             var path = new[] { new Vector2(0,-.35f), new Vector2(0,1.4f), new Vector2(.12f,2.3f) };
             Forest.PathStrip(root,mats["ROAD"],path,1.07f,.012f,"Tavern threshold",mats["GROUND"]);
-            Prop("cart",-4.8f,-13.6f,.95f,19);
-            Prop("hay",-6.6f,-12.7f,.85f,28);
-            Prop("bench",2.5f,-13.6f,.95f,95);
-            Prop("well",.2f,-13.3f,.87f,-32);
-            Prop("crate",3.85f,-12.9f,.88f,21);
-            Prop("crate",4.5f,-13.2f,.67f,45);
+            var yardPath = new[] { new Vector2(1.3f,-.98f),new Vector2(6.3f,-1.3f),
+                new Vector2(9.9f,-2.95f),new Vector2(12.2f,-2.65f) };
+            Forest.PathStrip(root,mats["ROAD"],yardPath,.69f,.006f,"Yard path",mats["GROUND"]);
+            Prop("bench",11.8f,-1.23f,.95f,5);
+            Prop("well",13.1f,-3.25f,.87f,-32);
+            Prop("crate",6.8f,-4.7f,.88f,21);
+            Prop("crate",6.95f,-5.7f,.67f,45);
+            Prop("hay",6.75f,-7.55f,.82f,22);
+            Prop("cart",8f,-11.85f,.92f,25);
+            Prop("log",6.1f,-9.2f,.58f,93);
+            Prop("log",6.6f,-9.25f,.49f,82);
+            Prop("barrel",13.65f,-1.5f,.55f,5);
+            Prop("fern3",15.5f,-1.52f,.82f,67);
             Prop("barrel",-6.6f,-1.45f,.85f);
             Prop("barrel",-6.7f,-2.3f,1);
             Prop("bags",-6.6f,-3.1f,.85f);
             Prop("bush1",-7.1f,-14.8f,1.15f);
-            Prop("bush2",7.0f,-15.5f,1.14f);
+            Prop("bush2",15.0f,-14.8f,1.14f);
             Prop("bush1",-7.2f,-4f,.92f);
             Prop("fern1",6.8f,-3.7f,.72f);
 
-            var pool = new Vector2(-3.4f,-14.45f);
+            var pool = new Vector2(12.1f,-12.65f);
             var ellipse = MeshGen.Cylinder(1.31f,1.31f,.025f,32);
             MeshGen.AddGlyphUV(ellipse,false);
             var water = mats.Tint("STEEL",0x366d7b);
@@ -131,19 +142,33 @@ namespace AsciiHero
                     pool.y+1.30f*Mathf.Sin(angle),Rand(.46f,.64f),Rand(0,360));
             }
 
+            var grass = new List<Vector3>();
+            var seeds = new List<float>();
+            for (int i = 0; i < 520; i++)
+            {
+                float x = Rand(6.25f,rightFence-.16f);
+                float z = Rand(rearFence+.16f,-.16f);
+                var p = new Vector2(x,z);
+                bool border = x > rightFence-1.15f || z > -.75f || z < rearFence+1.25f;
+                if (!border && (z > -2 || Rand(0,1) > .45f)) continue;
+                if ((p-pool).sqrMagnitude < 2.1f*2.1f || (p-new Vector2(8,-2.7f)).sqrMagnitude < 2 ||
+                    (p-new Vector2(13.1f,-3.25f)).sqrMagnitude < 1.7f) continue;
+                grass.Add(new Vector3(x,-.008f,z));
+                seeds.Add(Rand(0,1));
+            }
+            GlyphLayer.MakeGrass(grass,seeds,root,new Color(.16f,.42f,.24f),new Color(.38f,.62f,.29f),.86f);
 
             var kennel = new GameObject("Dog shelter").transform;
             kennel.SetParent(root,false);
-            kennel.localPosition = new Vector3(5.4f,0,-14.75f);
+            kennel.localPosition = new Vector3(8f,0,-2.75f);
             AnimalModel.Place("kennel",mats,kennel,Vector3.zero);
             dog = AnimalModel.Place("dog",mats,kennel,new Vector3(0,.025f,.25f));
-            // Leave the muzzle and front paws close to the opening while the body is under the roof.
-
+            // The entrance faces the road so the dog's head is visible.
 
             for (int i = 0; i < 7; i++)
             {
                 bool duck = i >= 4;
-                var p = new Vector2(5.65f+(i%3)*.52f,-1.6f-i*1.48f);
+                var p = new Vector2(9.55f+(i%3)*1.35f,-4.8f-i*.81f);
                 var bird = AnimalModel.Place(duck ? "duck" : "hen",mats,root,new Vector3(p.x,0,p.y));
                 if (bird == null) continue;
                 birds.Add(new Fowl { rig=bird,p=p,target=BirdTarget(),duck=duck,
