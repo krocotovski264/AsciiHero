@@ -204,7 +204,7 @@ namespace AsciiHero
             pos = L.OnGround(at.x, at.z); heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
             camTgt = pos + Vector3.up * .6f;
-            sceneCam.fieldOfView = 30; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
+            worldViewAngle = IdleViewAngle; sceneCam.fieldOfView = worldViewAngle; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
             SetShadowDistance(26);
             L.focus = pos - L.origin; L.CullNow(); visT = 0;
             StoryLight(true);

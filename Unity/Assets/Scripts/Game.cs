@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.45 · Unity";
+        public const string VERSION = "beta 0.1.46 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -123,13 +123,16 @@ namespace AsciiHero
         OrbitCam cam = CAM0;
         bool autoRotate = true, interacting; float vel, lastInteract, lastTap = -1;
         float pinchD0, pinchDist0, pinchMy0, pinchTy0; bool pinching;
-        // world view: two fingers (or the wheel) zoom in up to twice as close
-        float worldZoom = 1, worldZoomT = 1, wPinchD0, wPinchZ0; bool wPinching; readonly List<Pointer> camPtrs = new List<Pointer>();
+        readonly List<Pointer> camPtrs = new List<Pointer>();
 
-        // world camera
-        // MOBA camera: fixed (no rotation), high and far, looking down at about 55 degrees
+        // The game camera holds its height above the terrain. Motion changes only the lens.
         const float GLYPH_FAR = 14f;      // (m from the camera: farther scenery gets fewer, larger characters - see AsciiGlyph)
-        const float ISO_LOD = 2.5f / 1.5f; float isoYaw = 0, isoPitch = 0.96f, isoYawT = 0, isoPitchT = 0.96f; const float ISO_DIST = 7.6f * ISO_LOD;
+        const float ISO_LOD = 2.5f / 1.5f;
+        const float WorldViewDistance = 7.6f * ISO_LOD * .5f;
+        const float IdleViewAngle = 30f, WalkViewAngle = 35f;
+        static readonly float RunViewAngle = 2f*Mathf.Atan(2f*Mathf.Tan(IdleViewAngle*.5f*Mathf.Deg2Rad))*Mathf.Rad2Deg;
+        static readonly Vector3 WorldViewOffset = new Vector3(0,Mathf.Sin(.96f),Mathf.Cos(.96f))*WorldViewDistance;
+        float worldViewAngle = IdleViewAngle;
         Vector3 pos, camTgt; bool lockOn; float labelT; string animLabel = "idle";
         // controls (0.38): left half - an invisible stick that appears under the finger, a double tap (tap, then press
         // and drag) runs; right half - a short tap attacks, holding blocks, a swipe dashes that way; a tap on the hero
@@ -1112,7 +1115,7 @@ namespace AsciiHero
             pos = at ?? loc.SpawnW; heroTrail = pos; player.heading = Mathf.PI; player.ResetSim(); player.noLock = false; WeatherEnter();
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, 180, 0);
             camTgt = new Vector3(pos.x, 0.6f, pos.z);
-            sceneCam.fieldOfView = 30; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
+            worldViewAngle = IdleViewAngle; sceneCam.fieldOfView = worldViewAngle; ascii.exposure = 1.3f; ascii.actorBoost = 1; Shader.SetGlobalFloat("_AsciiLod", ISO_LOD); Shader.SetGlobalFloat("_GlyphFarRef", GlyphFar);
             SetShadowDistance(26);      // (the view reaches about 21 m from the camera; a shorter range keeps the shadow map sharp at half its old size)
             if (where == 0)
             {
@@ -1343,7 +1346,7 @@ namespace AsciiHero
             try { SetupOutdoor(); if (tavern == null) SetupWorld(); } catch (System.Exception e) { Debug.LogException(e); }
             if (!world || loc != field) EnterWorld(true);
             if (!world) return;
-            worldZoomT = 1; perfRun = true; perfIx = 0; PerfReset();
+            worldViewAngle = RunViewAngle; perfRun = true; perfIx = 0; PerfReset();
             perfSkySaved = (skyS.tod, skyS.season, wx.Falling, Mathf.Max(0, wx.level)); PerfSky(3, 1, false, 1);
             savedVsync = QualitySettings.vSyncCount; QualitySettings.vSyncCount = 0; Application.targetFrameRate = 240;
             Debug.Log("ТЕСТ НАГРУЗКИ · " + VERSION + " · " + SystemInfo.deviceModel + " · " + SystemInfo.graphicsDeviceName + " · экран " + Screen.width + "×" + Screen.height +
@@ -1537,20 +1540,6 @@ namespace AsciiHero
             accU += Ms(tU);
         }
 
-        // a second finger coming down next to one that is on the free part of the view (or that has only just touched
-        // the stick area and not moved yet) makes a pinch, not a stick
-        bool PinchPartner(Pointer p)
-        {
-            foreach (var q in InputHub.active.Values)
-            {
-                if (q == p) continue;
-                if (q.owner == "cam") return true;
-                if (q.id == stickId && Time.unscaledTime - q.t0 < 0.4f && (q.pos - q.start).magnitude < 0.35f * StickCm())
-                { q.owner = "cam"; stickId = int.MinValue; stick = Vector2.zero; stickRun = 0; stickRunArmed = false; return true; }
-                if (q.owner == "rt" && Time.unscaledTime - q.t0 < 0.4f && (q.pos - q.start).magnitude < 0.35f * StickCm()) { q.owner = "cam"; return true; }
-            }
-            return false;
-        }
         static bool InCircle(Rect r, Vector2 p) { return r.width > 0 && (p - r.center).magnitude <= r.width * 0.56f; }
         bool InUi(Vector2 p) { foreach (var r in uiRectsPrev) if (r.Contains(p)) return true; return false; }
 
@@ -1561,14 +1550,13 @@ namespace AsciiHero
                 if (!p.began) continue;
                 // floating stick: its centre appears under the finger anywhere in the left part of the screen
                 if (world && (invOpen || menuFromWorld || perfRun || InUi(p.pos))) p.owner = "ui";      // the log and its buttons come before the controls
-                else if (world && PinchPartner(p)) p.owner = "cam";
                 else if (world && p.pos.x < Screen.width * 0.5f && stickId == int.MinValue)
                 {   // the stick: invisible, its centre where the finger came down; a tap just before (close by) means run
                     p.owner = "stick"; stickId = p.id; stickCenter = p.pos;
                     stickRunArmed = Time.unscaledTime - lastLeftTapT < 0.38f && (p.pos - lastLeftTapPos).magnitude < 1.5f * StickCm();
                     lastLeftTapT = -9;
                 }
-                else if (world) p.owner = "rt";      // a gesture: tap, hold or swipe (decided below)
+                else if (world) p.owner = p.pos.x < Screen.width*.5f ? "ignored" : "rt";      // a gesture: tap, hold or swipe (decided below)
                 else if (!world && !inMenu && tab == 0 && setDev && InField(p.pos)) p.owner = "ui";      // a number box: a tap opens the keyboard
                 else if (!world && !inMenu && tab == 0 && bodyList.Contains(p.pos))
                 {   // body sliders: a finger on a track drags its value, anywhere else in the list scrolls it
@@ -1643,23 +1631,12 @@ namespace AsciiHero
                 stickRun = stickRunArmed ? 1 : 0;
                 stick = d / max;
             }
-            // camera
-            camPtrs.Clear(); foreach (var p in InputHub.active.Values) if (p.owner == "cam") camPtrs.Add(p);
-            float W = Screen.width, H = Screen.height;
-            if (world)
+            // Character editor orbit and pinch.
+            if (!world)
             {
-                // the world camera keeps its angle; two fingers zoom it in (x1 .. x2)
-                if (camPtrs.Count >= 2)
-                {
-                    float d = Mathf.Max(20, (camPtrs[0].pos - camPtrs[1].pos).magnitude);
-                    if (!wPinching) { wPinching = true; wPinchD0 = d; wPinchZ0 = worldZoomT; }
-                    worldZoomT = Mathf.Clamp(wPinchZ0 * d / wPinchD0, 1f, 2f);
-                }
-                else wPinching = false;
-                if (InputHub.scroll != 0) worldZoomT = Mathf.Clamp(worldZoomT * (1 + InputHub.scroll * 0.1f), 1f, 2f);
-            }
-            else
-            {
+                camPtrs.Clear();
+                foreach (var p in InputHub.active.Values) if (p.owner == "cam") camPtrs.Add(p);
+                float H = Screen.height;
                 float vw = ViewRect().width;
                 if (camPtrs.Count == 1)
                 {
@@ -1928,6 +1905,7 @@ namespace AsciiHero
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
             var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)));
+            float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
             dd += player.TakeAttackDrift();          // (the steps of a cut)
             var np = NoDeeper(WCollide(new Vector2(pos.x + dd.x, pos.z + dd.y), 0.27f));
             pos = Grounded(np);
@@ -1941,7 +1919,7 @@ namespace AsciiHero
             hero.go.transform.position = pos + Vector3.down * heroSink;
             UpdateOutdoor(); Doors(dt); UpdateGlows(); UpdateSound(dt);
             float idleYaw = 0;
-            if (player.idleYawW > 0) { Vector3 co = Mirror(new Vector3(Mathf.Sin(isoYaw), 0, Mathf.Cos(isoYaw))); idleYaw = Mathf.DeltaAngle(player.heading * Mathf.Rad2Deg, Mathf.Atan2(co.x, co.z) * Mathf.Rad2Deg) * Mathf.Deg2Rad * player.idleYawW; }   // waving: turned to the camera
+            if (player.idleYawW > 0) idleYaw = Mathf.DeltaAngle(player.heading*Mathf.Rad2Deg,0)*Mathf.Deg2Rad*player.idleYawW;   // waving: turned to the camera
             hero.go.transform.rotation = Quaternion.Euler(0, (player.heading - player.spinYaw + idleYaw) * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
             StoryUpdate(dt);
@@ -2007,24 +1985,26 @@ namespace AsciiHero
                 bartender.Locomotion(dt, null, 0, null, new Vector2(bp.x, bp.z), null); bartender.heading = 0; bartender.noLock = true;
                 bartender.Animate(tNow, dt);
             }
-            // camera
-            isoYaw += (isoYawT - isoYaw) * Mathf.Min(1, dt * 12); isoPitch += (isoPitchT - isoPitch) * Mathf.Min(1, dt * 12);
-            worldZoom += (worldZoomT - worldZoom) * Mathf.Min(1, dt * 12);
-            Shader.SetGlobalFloat("_AsciiLod", 1f);      // every character at every zoom (thinning them out when zoomed out read as characters vanishing)
-            Vector3 off = Mirror(new Vector3(Mathf.Sin(isoYaw) * Mathf.Cos(isoPitch), Mathf.Sin(isoPitch), Mathf.Cos(isoYaw) * Mathf.Cos(isoPitch)) * (ISO_DIST / worldZoom));
+            // Match the old widest view at a run while keeping the camera at the same height.
+            float walk = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.65f,moveSpeed));
+            float run = mag > 1f ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.25f,player.maxSpeed*.8f,moveSpeed)) : 0;
+            float targetAngle = perfRun ? RunViewAngle : Mathf.Lerp(Mathf.Lerp(IdleViewAngle,WalkViewAngle,walk),RunViewAngle,run);
+            worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*4.5f));
+            Shader.SetGlobalFloat("_AsciiLod",1f);
+            Vector3 off = WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
             loc.focus = pos - loc.origin; loc.Cutaway(off);
-            camTgt = Vector3.Lerp(camTgt, pos + Vector3.up * .6f, Mathf.Min(1, dt * 5));
+            camTgt = Vector3.Lerp(camTgt, pos, Mathf.Min(1, dt * 5));
+            camTgt.y = pos.y + .6f;
             sceneCam.transform.position = camTgt + off; sceneCam.transform.LookAt(camTgt);
-            sceneCam.fieldOfView = 30 * (1 - 0.014f * heart);
+            sceneCam.fieldOfView = worldViewAngle * (1 - .014f * heart);
         }
 
         /// a direction on the screen (x right, y down) as a direction on the ground (web direction, mirrored on X)
         Vector2 ScreenToWorldDir(Vector2 v)
         {
             float l = v.magnitude; if (l < 1e-5f) return Vector2.zero;
-            float ux = v.x / l, uy = v.y / l, cs = Mathf.Cos(isoYaw), sn = Mathf.Sin(isoYaw);
-            return new Vector2(-(ux * cs + uy * sn), -ux * sn + uy * cs);
+            return new Vector2(-v.x,v.y)/l;
         }
         /// the nearest creature (training dummies, the bartender) within r metres, or null
         Vector2? NearestEntity(float r)
@@ -2164,7 +2144,7 @@ namespace AsciiHero
             float dp = Screen.dpi > 0 ? Mathf.Clamp(Screen.dpi / 160f, 1f, 4f) : Mathf.Max(1f, k);
             float wcss = vr.width / dp;
             float cell = Mathf.Max(4f / dp, world ? Mathf.Min(1.7f, wcss / 540f) : Mathf.Min(2.0f, wcss / 310f));
-            float viewDist = world ? ISO_DIST / worldZoom : cam.dist;
+            float viewDist = world ? WorldViewDistance : cam.dist;
             ascii.depthRef = viewDist;
             // characters: how many of their glyphs are drawn follows their size on the screen (pixels per glyph cell)
             {
