@@ -10,7 +10,7 @@ namespace AsciiHero
 {
     public class Pointer
     {
-        public int id; public Vector2 pos, start, prev; public bool began, ended; public float t0; public string owner;
+        public int id; public Vector2 pos, start, prev; public bool began, ended, cancelled; public float t0; public string owner;
         public Vector2 Delta { get { return pos - prev; } }
     }
 
@@ -21,43 +21,67 @@ namespace AsciiHero
         public static float scroll;
         static int lastFrame = -1;
         static readonly Dictionary<int, Vector2> raw = new Dictionary<int, Vector2>();
+        static readonly Dictionary<int, Vector2> released = new Dictionary<int, Vector2>();
+        static readonly HashSet<int> cancelled = new HashSet<int>();
 
         public static void Poll()
         {
             if (Time.frameCount == lastFrame) return; lastFrame = Time.frameCount;
-            raw.Clear(); scroll = 0;
+            raw.Clear(); released.Clear(); cancelled.Clear(); scroll = 0;
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
             var ts = Touchscreen.current;
             if (ts != null)
                 foreach (var t in ts.touches)
                 {
                     var ph = t.phase.ReadValue();
-                    if (ph == UnityEngine.InputSystem.TouchPhase.None || ph == UnityEngine.InputSystem.TouchPhase.Ended || ph == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
-                    var p = t.position.ReadValue(); raw[t.touchId.ReadValue()] = new Vector2(p.x, Screen.height - p.y);
+                    if (ph == UnityEngine.InputSystem.TouchPhase.None) continue;
+                    int id = t.touchId.ReadValue();
+                    if (ph == UnityEngine.InputSystem.TouchPhase.Canceled) { cancelled.Add(id); continue; }
+                    var p = t.position.ReadValue();
+                    var point = new Vector2(p.x,Screen.height-p.y);
+                    if (ph == UnityEngine.InputSystem.TouchPhase.Ended) released[id] = point;
+                    else raw[id] = point;
                 }
             var ms = Mouse.current;
             if (raw.Count == 0 && ms != null)
             {
-                if (ms.leftButton.isPressed) { var p = ms.position.ReadValue(); raw[-1] = new Vector2(p.x, Screen.height - p.y); }
+                var p = ms.position.ReadValue();
+                var point = new Vector2(p.x,Screen.height-p.y);
+                if (ms.leftButton.isPressed) raw[-1] = point;
+                else if (ms.leftButton.wasReleasedThisFrame) released[-1] = point;
                 scroll = ms.scroll.ReadValue().y / 120f;
             }
 #else
             for (int i = 0; i < Input.touchCount; i++)
             {
                 var t = Input.GetTouch(i);
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
-                raw[t.fingerId] = new Vector2(t.position.x, Screen.height - t.position.y);
+                if (t.phase == TouchPhase.Canceled) { cancelled.Add(t.fingerId); continue; }
+                var point = new Vector2(t.position.x,Screen.height-t.position.y);
+                if (t.phase == TouchPhase.Ended) released[t.fingerId] = point;
+                else raw[t.fingerId] = point;
             }
             if (Input.touchCount == 0)
             {
-                if (Input.GetMouseButton(0)) raw[-1] = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                var point = new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y);
+                if (Input.GetMouseButton(0)) raw[-1] = point;
+                else if (Input.GetMouseButtonUp(0)) released[-1] = point;
                 scroll = Input.mouseScrollDelta.y;
             }
 #endif
             ended.Clear();
             var gone = new List<int>();
             foreach (var kv in active) if (!raw.ContainsKey(kv.Key)) gone.Add(kv.Key);
-            foreach (int id in gone) { var p = active[id]; p.ended = true; p.began = false; p.prev = p.pos; ended.Add(p); active.Remove(id); }
+            foreach (int id in gone)
+            {
+                var p = active[id];
+                p.ended = true;
+                p.began = false;
+                p.cancelled = cancelled.Contains(id);
+                p.prev = p.pos;
+                if (released.TryGetValue(id,out var endpoint)) p.pos = endpoint;
+                ended.Add(p);
+                active.Remove(id);
+            }
             foreach (var kv in raw)
             {
                 Pointer p;

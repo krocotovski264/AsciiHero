@@ -903,9 +903,8 @@ namespace AsciiHero
                 var d = new Vector2(kn.p.x - pos.x, kn.p.z - pos.z);
                 if (d.magnitude < 0.45f && hp > 0 && respawnT <= 0)
                 {
-                    var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
                     if (dashT < DASH_T + 0.15f) { }                                                     // (under the dash)
-                    else if (player.guardHeld && Vector2.Dot(hf, d.normalized) > 0.2f) { Sound("clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
+                    else if (player.guardHeld && player.CoversGuard(d.normalized)) { Sound("clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
                     else { Sound("hit_flesh", 0.6f, kn.p); Damage(6); Destroy(kn.go); knives.RemoveAt(i); continue; }
                 }
                 if (kn.p.y < 0.05f || !L.Walk(L.ToMap(kn.p))) { kn.stuck = true; kn.life = Mathf.Max(kn.life, 3.5f); Sound("hit_stone", 0.4f, kn.p); }
@@ -1136,8 +1135,7 @@ namespace AsciiHero
             if (f.biteT < 0) return;
             f.biteT -= dt; if (f.biteT > 0) return; f.biteT = -1;
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
-            var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
-            if (player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f) { Sound("clash", 0.5f, f.p); f.stagger = 0.4f; return; }
+            if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("clash", 0.5f, f.p); f.stagger = 0.4f; return; }
             Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
@@ -1150,8 +1148,7 @@ namespace AsciiHero
             if (dist > reach || Vector2.Dot(fwd, toH / Mathf.Max(dist, 0.01f)) < 0.3f) return;
             f.swingHit = true;
             if (dashT < DASH_T + 0.15f) return;           // under the dash
-            var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
-            bool blocked = player.guardHeld && Vector2.Dot(hf, -toH / Mathf.Max(dist, 0.01f)) > 0.2f;
+            bool blocked = player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f));
             int dmg = f.kind == "zombie" ? 10 : 8;
             if (blocked)
             {

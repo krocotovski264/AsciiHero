@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.50 · Unity";
+        public const string VERSION = "beta 0.1.51 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -134,11 +134,10 @@ namespace AsciiHero
         static readonly Vector3 WorldViewOffset = new Vector3(0,Mathf.Sin(.96f),Mathf.Cos(.96f))*WorldViewDistance;
         float worldViewAngle = IdleViewAngle;
         Vector3 pos, camTgt; bool lockOn; float labelT; string animLabel = "idle";
-        // controls (0.38): left half - an invisible stick that appears under the finger, a double tap (tap, then press
-        // and drag) runs; right half - a short tap attacks, holding blocks, a swipe dashes that way; a tap on the hero
-        // opens the backpack. In a fight the hero turns to the nearest creature within 5 m by himself.
-        const float AIM_R = 5f;
-        float lastLeftTapT = -9; Vector2 lastLeftTapPos; bool stickRunArmed;
+        // Touch controls use a fixed movement stick and a separate combat area.
+        const float AIM_R = 5f, GuardHoldTime = .23f, DoubleTapTime = .38f, SwipeDistanceCm = .53f;
+        float lastLeftTapT = -9;
+        bool stickDashArmed;
         bool invOpen, menuFromWorld; int saveMode;          // saves page: 0 both, 1 save, 2 load
         readonly List<string> inventory = new List<string>();
         readonly string[] saveInfo = new string[SAVE_SLOTS]; readonly bool[] saveHas = new bool[SAVE_SLOTS]; bool saveInfoDirty = true; const int SAVE_SLOTS = 3;
@@ -158,7 +157,7 @@ namespace AsciiHero
         float k = 1; Rect safe; int tab; string toast; float toastT;
         readonly List<Rect> uiRects = new List<Rect>(); List<Rect> uiRectsPrev = new List<Rect>();
         readonly List<Vector2> taps = new List<Vector2>(), consoleTaps = new List<Vector2>(); Rect consoleRect;
-        Rect sliderRect, stickRect; Vector2 stickCenter, stick; float stickR, stickRun; int stickId = int.MinValue;
+        Rect sliderRect; Vector2 stick; int stickId = int.MinValue;
         Texture2D texWhite, texDisc, texRing; GUIStyle sBig, sRight, sRightSmall, sTitle, sSmall, sBtn, sBtnOn, sMono, sName, sDesc, sBadge, sToast;
         Font mono; float fpsAcc; int fpsN; string fpsText = "";
 
@@ -577,7 +576,7 @@ namespace AsciiHero
                             {
                                 // blocked if the guard is up and the hero faces the dummy
                                 player.combatT = MotionActor.COMBAT_HOLD;
-                                if (player.Guard > 0.5f && facing > 0.2f) SpawnSparks(new Vector3(pos.x - dx * inv * 0.45f, 1.15f, pos.z - dz * inv * 0.45f), new Vector3(dx * inv, 0, dz * inv));
+                                if (player.Guard > 0.5f && player.CoversGuard(new Vector2(-dx*inv,-dz*inv))) SpawnSparks(new Vector3(pos.x - dx * inv * 0.45f, 1.15f, pos.z - dz * inv * 0.45f), new Vector3(dx * inv, 0, dz * inv));
                                 else Damage(DUMMY_DMG);
                             }
                         }
@@ -1550,18 +1549,56 @@ namespace AsciiHero
 
         void HandlePointers(float dt)
         {
+            foreach (var p in InputHub.ended)
+            {
+                if (p.cancelled)
+                {
+                    if (p.id == stickId) ResetStick();
+                    continue;
+                }
+                if (p.owner == "ui" && world && invOpen && !menuFromWorld)
+                {   // a sideways swipe in the pocket turns the page (left: on to the next)
+                    var dd = p.pos - p.start;
+                    if (Mathf.Abs(dd.x) > 60 * k && Mathf.Abs(dd.x) > 1.6f * Mathf.Abs(dd.y) && InPocket(p.start)) { pocketSwipe = dd.x < 0 ? 1 : -1; continue; }
+                }
+                if (p.owner == "ui" && (p.pos - p.start).magnitude < 40 * k)
+                {
+                    if (world && invOpen && !menuFromWorld && !InPocket(p.pos)) ClosePocket();      // a tap outside the smoke closes the pocket
+                    else taps.Add(p.pos);
+                }
+                if (world && !invOpen && !menuFromWorld)
+                {
+                    var drag = p.pos-p.start;
+                    float elapsed = Time.unscaledTime-p.t0;
+                    bool tap = elapsed < GuardHoldTime && drag.magnitude < .35f*StickCm();
+                    if (p.owner == "stick" && p.id == stickId)
+                    {
+                        TryStickDash(p);
+                        if (tap && p.owner == "stick" && !stickDashArmed) lastLeftTapT = Time.unscaledTime;
+                    }
+                    else if ((p.owner == "rt:swipe" || p.owner == "rt" && elapsed < GuardHoldTime) &&
+                        drag.magnitude >= SwipeDistanceCm*StickCm()) SwipeAttack(drag);
+                    else if (tap && (p.owner == "rt" || p.owner == "hero") && OnHero(p.start)) OpenBackpack();
+                    else if (tap && p.owner == "rt") DoAttack();
+                }
+                if (p.id == stickId) ResetStick();
+            }
             foreach (var p in InputHub.active.Values)
             {
                 if (!p.began) continue;
-                // floating stick: its centre appears under the finger anywhere in the left part of the screen
-                if (world && (invOpen || menuFromWorld || perfRun || InUi(p.pos))) p.owner = "ui";      // the log and its buttons come before the controls
-                else if (world && p.pos.x < Screen.width * 0.5f && stickId == int.MinValue)
-                {   // the stick: invisible, its centre where the finger came down; a tap just before (close by) means run
-                    p.owner = "stick"; stickId = p.id; stickCenter = p.pos;
-                    stickRunArmed = Time.unscaledTime - lastLeftTapT < 0.38f && (p.pos - lastLeftTapPos).magnitude < 1.5f * StickCm();
-                    lastLeftTapT = -9;
+                if (world && (invOpen || menuFromWorld || perfRun || InUi(p.pos))) p.owner = "ui";
+                else if (world && p.pos.x < Screen.width*.5f)
+                {
+                    if (stickId == int.MinValue && (p.pos-StickOrigin).sqrMagnitude <= StickRadius*StickRadius*1.44f)
+                    {
+                        p.owner = "stick";
+                        stickId = p.id;
+                        stickDashArmed = p.t0-lastLeftTapT < DoubleTapTime;
+                        lastLeftTapT = -9;
+                    }
+                    else p.owner = OnHero(p.start) ? "hero" : "ignored";
                 }
-                else if (world) p.owner = p.pos.x < Screen.width*.5f ? "ignored" : "rt";      // a gesture: tap, hold or swipe (decided below)
+                else if (world) p.owner = "rt";
                 else if (!world && !inMenu && tab == 0 && setDev && InField(p.pos)) p.owner = "ui";      // a number box: a tap opens the keyboard
                 else if (!world && !inMenu && tab == 0 && bodyList.Contains(p.pos))
                 {   // body sliders: a finger on a track drags its value, anywhere else in the list scrolls it
@@ -1581,35 +1618,14 @@ namespace AsciiHero
                     }
                 }
             }
-            foreach (var p in InputHub.ended)
-            {
-                if (p.owner == "ui" && world && invOpen && !menuFromWorld)
-                {   // a sideways swipe in the pocket turns the page (left: on to the next)
-                    var dd = p.pos - p.start;
-                    if (Mathf.Abs(dd.x) > 60 * k && Mathf.Abs(dd.x) > 1.6f * Mathf.Abs(dd.y) && InPocket(p.start)) { pocketSwipe = dd.x < 0 ? 1 : -1; continue; }
-                }
-                if (p.owner == "ui" && (p.pos - p.start).magnitude < 40 * k)
-                {
-                    if (world && invOpen && !menuFromWorld && !InPocket(p.pos)) ClosePocket();      // a tap outside the smoke closes the pocket
-                    else taps.Add(p.pos);
-                }
-                if (world && (p.owner == "stick" || p.owner == "rt"))
-                {
-                    bool tap = Time.unscaledTime - p.t0 < 0.25f && (p.pos - p.start).magnitude < 0.35f * StickCm();
-                    if (tap && OnHero(p.start)) OpenBackpack();
-                    else if (tap && p.owner == "stick") { lastLeftTapT = Time.unscaledTime; lastLeftTapPos = p.pos; }
-                    else if (tap) DoAttack();
-                }
-                if (p.id == stickId) { stickId = int.MinValue; stick = Vector2.zero; stickRun = 0; stickRunArmed = false; }
-            }
-            // right-hand gestures: moved far enough soon enough - a swipe (dash that way); kept still - a hold (block)
             if (world)
                 foreach (var p in InputHub.active.Values)
                 {
                     if (p.owner != "rt") continue;
-                    float el = Time.unscaledTime - p.t0; Vector2 mv = p.pos - p.start;
-                    if (mv.magnitude > 0.55f * StickCm()) { p.owner = "rt:done"; if (el < 0.45f) DoDash(mv); }
-                    else if (el > 0.22f) p.owner = "rt:hold";
+                    float elapsed = Time.unscaledTime-p.t0;
+                    if (elapsed < GuardHoldTime && (p.pos-p.start).magnitude >= SwipeDistanceCm*StickCm())
+                        p.owner = "rt:swipe";
+                    else if (elapsed >= GuardHoldTime) p.owner = "rt:hold";
                 }
             // slider
             bool dragging = false;
@@ -1627,14 +1643,10 @@ namespace AsciiHero
             }
             // the body is rebuilt while a slider is dragged (a few times a second) and once more when it is let go
             if (bodyDirty && (!dragging || Time.time - bodyBuiltAt > 0.35f)) { bodyDirty = false; bodyBuiltAt = Time.time; rebuildPending = true; SaveCfg(); }
-            // stick
-            Pointer sp; if (stickId != int.MinValue && InputHub.active.TryGetValue(stickId, out sp))
+            if (stickId != int.MinValue && InputHub.active.TryGetValue(stickId,out var sp))
             {
-                Vector2 d = sp.pos - stickCenter; float max = Mathf.Max(stickR, 62 * k) * 0.78f;
-                // the centre follows a finger that goes past the edge, so turning back answers at once
-                if (d.magnitude > max) { stickCenter += d.normalized * (d.magnitude - max); d = d.normalized * max; }
-                stickRun = stickRunArmed ? 1 : 0;
-                stick = d / max;
+                stick = Vector2.ClampMagnitude((sp.pos-StickOrigin)/StickRadius,1);
+                TryStickDash(sp);
             }
             // Character editor orbit and pinch.
             if (!world)
@@ -1664,11 +1676,38 @@ namespace AsciiHero
         }
 
         float StickCm() { return Screen.dpi > 0 ? Screen.dpi / 2.54f : 63f * k; }
-        // keep the centre far enough from the screen edges that a full run pull (ring + 0.7 cm) fits in every direction, also downwards
-        Vector2 ClampStickCenter(Vector2 p)
+        float StickRadius => Mathf.Max(20f,62f*k);
+        Vector2 StickOrigin => new Vector2(safe.xMin+StickRadius*1.52f,safe.yMax-StickRadius*1.75f);
+
+        void ResetStick()
         {
-            float r = Mathf.Max(62 * k, 1f), reach = r * 0.78f + 0.95f * StickCm();
-            return new Vector2(Mathf.Max(p.x, safe.x + reach), Mathf.Min(p.y, safe.yMax - reach));
+            stickId = int.MinValue;
+            stick = Vector2.zero;
+            stickDashArmed = false;
+        }
+
+        void TryStickDash(Pointer p)
+        {
+            if (!stickDashArmed || Time.unscaledTime-p.t0 > .45f) return;
+            var drag = p.pos-p.start;
+            if (drag.magnitude < .47f*StickRadius) return;
+            stickDashArmed = false;
+            p.owner = "stick:dash";
+            DoDash(drag);
+        }
+
+        int ScreenSideToHero(float side)
+        {
+            var right = new Vector3(Mathf.Cos(player.heading),0,-Mathf.Sin(player.heading));
+            return (side < 0 ? -1 : 1) * (Vector3.Dot(right,sceneCam.transform.right) < 0 ? -1 : 1);
+        }
+
+        void SwipeAttack(Vector2 drag)
+        {
+            if (player == null) return;
+            if (Mathf.Abs(drag.x) >= Mathf.Abs(drag.y))
+                DoAttack(ScreenSideToHero(drag.x) > 0 ? AttackDirection.LeftToRight : AttackDirection.RightToLeft);
+            else DoAttack(drag.y > 0 ? AttackDirection.Downward : AttackDirection.Upward);
         }
 
         static Vector3 Mirror(Vector3 v) { return new Vector3(-v.x, v.y, v.z); }
@@ -1684,7 +1723,14 @@ namespace AsciiHero
         const float DASH_DIST = 2.0f, DASH_T = 0.1f; float dashAnim = 0.4f, dashSettle = 0;
         float dashT = 9, dashCd, dashMist, dashLen = 2; readonly Vector4[] dashObst = new Vector4[8], dashBox = new Vector4[4]; Vector3 dashFrom, dashDir; Vector2? moveDir; bool dashShifted;
         Rect atkRect, defRect, dashRect;
-        void DoAttack() { if (world && player != null && dashT >= DASH_T && !StoryLock()) { player.StartAttack(); StoryFight(); } }
+        void DoAttack(AttackDirection direction = AttackDirection.Auto)
+        {
+            if (world && player != null && dashT >= DASH_T && !StoryLock())
+            {
+                player.StartAttack(direction);
+                StoryFight();
+            }
+        }
         void DoDash(Vector2? swipe = null)
         {
             if (StoryLock() || HeroGrabbed) return;
@@ -1879,14 +1925,19 @@ namespace AsciiHero
 
         void WorldUpdate(float dt)
         {
-            float ix = stick.x, iy = stick.y;
-            if (perfRun && perfWalk) { float a = perfT * Mathf.PI * 2 / (perfPhase <= 1 ? PERF_T1 : PERF_T2); ix = Mathf.Cos(a) * 0.62f; iy = Mathf.Sin(a) * 0.62f; }      // (the test: he walks a small circle)
-            if (InputHub.Key("W")) iy = -1; if (InputHub.Key("S")) iy = 1;
-            if (InputHub.Key("A")) ix = -1; if (InputHub.Key("D")) ix = 1;
-            if (StoryLock()) { ix = 0; iy = 0; }          // a full scene: the hero is not his own
-            float l = Mathf.Sqrt(ix * ix + iy * iy), mag = Mathf.Min(1, l / 0.8f); if (mag < 0.12f) mag = 0;   // 80 % of the ring = full walk
-            float runIn = Mathf.Max(stickRun, InputHub.Key("Run") ? 1f : 0f);
-            if (mag > 0.85f || (mag > 0 && runIn > 0)) mag = 1 + runIn;
+            var keys = new Vector2((InputHub.Key("D") ? 1 : 0)-(InputHub.Key("A") ? 1 : 0),
+                (InputHub.Key("S") ? 1 : 0)-(InputHub.Key("W") ? 1 : 0));
+            bool analogMove = stickId != int.MinValue && keys == Vector2.zero;
+            Vector2 input = analogMove ? stick : keys;
+            if (perfRun && perfWalk)
+            {
+                float a = perfT*Mathf.PI*2/(perfPhase <= 1 ? PERF_T1 : PERF_T2);
+                input = new Vector2(Mathf.Cos(a),Mathf.Sin(a))*.62f;
+            }
+            if (StoryLock()) input = Vector2.zero;
+            float mag = analogMove ? Mathf.InverseLerp(.12f,1f,input.magnitude)*2f :
+                Mathf.Min(1f,input.magnitude/.8f);
+            if (!analogMove && mag > .85f && InputHub.Key("Run")) mag = 2f;
             { float sk = loc.SpeedKW(pos); if (sk != 1 && mag > sk) mag = sk; }
             mag = StoryCapMag(mag);        // sticky mud: a slow wade
             {   // water: the deeper, the slower - down to the walk (WaterDepth.WadeK); the walk itself is not slowed
@@ -1894,22 +1945,31 @@ namespace AsciiHero
                 player.speedCap = wd <= 0.05f ? 99f : Mathf.Max(1.05f, WaterDepth.WadeK(wd) * (player.maxSpeed + 0.5f));
             }
             Vector2? dir = null;
-            if (mag > 0) dir = ScreenToWorldDir(new Vector2(ix, iy));
+            if (mag > 0) dir = ScreenToWorldDir(input);
             // aim: in a fight (a cut, a block or a blow in the last few seconds) the hero faces the nearest creature
             // within 5 m; out of the fight or out of reach he moves freely
             Vector2? lockPos = null;
             bool inCombat = player.combatT > 0 || player.Attacking || player.guardHeld;
             if (inCombat) { var tg = NearestEntity(AIM_R); if (tg.HasValue) lockPos = tg; }
             moveDir = dir;
-            bool guardPtr = false; foreach (var ap in InputHub.active.Values) if (ap.owner == "rt:hold") guardPtr = true;
+            bool guardPtr = false;
+            int guardSide = 0;
+            foreach (var ap in InputHub.active.Values)
+            {
+                if (ap.owner != "rt:hold") continue;
+                guardPtr = true;
+                float pull = ap.pos.x-ap.start.x;
+                if (Mathf.Abs(pull) >= .4f*StickCm()) guardSide = ScreenSideToHero(pull);
+                break;
+            }
+            player.guardSide = guardSide;
             player.guardHeld = guardPtr || InputHub.Key("Guard");
-            bool atkPtr = false;
             player.atkHeld = InputHub.Key("AttackHeld");
-            if (dir.HasValue || guardPtr || atkPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
+            if (dir.HasValue || guardPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
             if (player.IdleBusy) { dir = null; mag = 0; }          // getting up from the ground first
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
-            var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)));
+            var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)), analogMove);
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
             dd += player.TakeAttackDrift();          // (the steps of a cut)
             var np = NoDeeper(WCollide(new Vector2(pos.x + dd.x, pos.z + dd.y), 0.27f));
@@ -2120,7 +2180,8 @@ namespace AsciiHero
             if (invOpen && pocketClose >= 0) { pocketClose = -1; return; }      // (tapped again while it was closing: it stays)
             invOpen = true; menuFromWorld = false; invT = 0; pocketT = 0; pocketClose = -1; pocketBig = 0; pocketBigShown = 0; pocketExp = 0;
             try { MakeProjection(); } catch (System.Exception e) { Debug.LogException(e); }
-            stickId = int.MinValue; stick = Vector2.zero; stickRun = 0; stickRunArmed = false;
+            ResetStick();
+            lastLeftTapT = -9;
             foreach (var q in InputHub.active.Values) q.owner = "ui";
         }
 
@@ -2639,7 +2700,6 @@ namespace AsciiHero
         // the world: no interface on the screen at all (the controls are invisible); a tap on the hero opens the backpack
         void WorldUI(float W, float H, float L, float T)
         {
-            stickR = 62 * k;
             if (!invOpen) StoryGUI(W, H);
             if (invOpen) PocketUI(W, H);
             else if (setDev && loc != null && loc != tavern) SkyUI();
