@@ -904,7 +904,7 @@ namespace AsciiHero
                 if (d.magnitude < 0.45f && hp > 0 && respawnT <= 0)
                 {
                     if (dashT < DASH_T + 0.15f) { }                                                     // (under the dash)
-                    else if (player.guardHeld && player.CoversGuard(d.normalized)) { Sound("clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
+                    else if (player.guardHeld && player.CoversGuard(d.normalized)) { Sound("block_clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
                     else { Sound("hit_flesh", 0.6f, kn.p); Damage(6); Destroy(kn.go); knives.RemoveAt(i); continue; }
                 }
                 if (kn.p.y < 0.05f || !L.Walk(L.ToMap(kn.p))) { kn.stuck = true; kn.life = Mathf.Max(kn.life, 3.5f); Sound("hit_stone", 0.4f, kn.p); }
@@ -1135,7 +1135,7 @@ namespace AsciiHero
             if (f.biteT < 0) return;
             f.biteT -= dt; if (f.biteT > 0) return; f.biteT = -1;
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
-            if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("clash", 0.5f, f.p); f.stagger = 0.4f; return; }
+            if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("block_clash", 0.5f, f.p); f.stagger = 0.4f; return; }
             Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
@@ -1152,7 +1152,7 @@ namespace AsciiHero
             int dmg = f.kind == "zombie" ? 10 : 8;
             if (blocked)
             {
-                Sound("clash", 0.7f, f.p);
+                Sound("block_clash", 0.7f, f.p);
                 if (f.Boss && f.combo == 0 && f.cd < 0.5f) { Damage(dmg / 2); }      // the last of a combination: through the guard
                 else if (!f.Boss) f.stagger = 0.5f;
                 return;
@@ -1175,7 +1175,7 @@ namespace AsciiHero
                 var ff = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
                 if (f.act.guardHeld && Vector2.Dot(ff, -d / Mathf.Max(dist, 0.01f)) > 0.3f)
                 {   // parried: steel on steel, and he answers at once
-                    Sound("clash", 0.9f, f.p); SpawnPuff((f.p + pos) / 2 + Vector3.up * 1.2f, 0.03f, Vector3.up, 0.3f);
+                    Sound("block_clash", 0.9f, f.p); SpawnPuff((f.p + pos) / 2 + Vector3.up * 1.2f, 0.03f, Vector3.up, 0.3f);
                     f.guardT = 0; f.act.guardHeld = false;
                     if (f.parryRiposte || !f.Boss) { f.cd = 0; f.combo = 1; f.act.StartAttack(); f.swingHit = false; }      // parried: answered at once
                     else f.cd = 0.3f;                                                                                       // only blocked

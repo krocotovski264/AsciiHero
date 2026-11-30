@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.51 · Unity";
+        public const string VERSION = "beta 0.1.52 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -497,12 +497,12 @@ namespace AsciiHero
         // and is rebuilt three seconds later. The second dummy turns to the hero and swings a wooden sword for 5 points.
         const int DUMMY_HIT = 20, DUMMY_DMG = 5;
         class DummyPart { public GameObject go; public int stage; }
-        class Dummy { public Vector3 p; public bool attacker; public GameObject root; public Transform top; public List<DummyPart> parts = new List<DummyPart>();
+        class Dummy { public Vector3 p; public bool attacker, blocker; public GameObject root; public Transform top; public List<DummyPart> parts = new List<DummyPart>();
             public int hp = 100; public float wob, dead, swing = -1, cd = 1, yaw; public bool struck; }
         readonly List<Dummy> dummies = new List<Dummy>();
         void BuildDummy(Dummy d)
         {
-            d.root = new GameObject("Dummy"); d.root.transform.SetParent(field.root.transform, false); d.root.transform.localPosition = d.p;
+            d.root = new GameObject(d.blocker ? "Blocking dummy" : "Dummy"); d.root.transform.SetParent(field.root.transform, false); d.root.transform.localPosition = d.p;
             d.top = new GameObject("Top").transform; d.top.SetParent(d.root.transform, false);
             d.parts.Clear(); d.hp = 100; d.wob = 0; d.dead = 0; d.swing = -1; d.cd = 1; d.struck = false;
             void P(Transform parent, Mesh m, string mat, float x, float y, float z, int stage, float rx = 0, float rz = 0)
@@ -518,7 +518,12 @@ namespace AsciiHero
             P(top, MeshGen.Sphere(0.11f, 8, 6), "PLATE", 0.25f, 1.43f, 0, 75);
             P(top, MeshGen.Sphere(0.11f, 8, 6), "PLATE", -0.25f, 1.43f, 0, 50);
             P(top, MeshGen.Cylinder(0.24f, 0.24f, 0.035f, 12), "WOOD", 0.5f, 1.3f, 0.08f, 50, 90);
-            if (d.attacker) P(top, MeshGen.Box(0.05f, 0.035f, 0.95f), "WOOD", -0.5f, 1.36f, 0.45f, 0);
+            if (d.blocker)
+            {
+                P(top,MeshGen.Box(.98f,.09f,.045f),"STEEL",0,1.46f,.40f,0,0,25);
+                P(top,MeshGen.Box(.06f,.29f,.08f),"GOLD",-.35f,1.30f,.40f,0,0,25);
+            }
+            else if (d.attacker) P(top, MeshGen.Box(0.05f, 0.035f, 0.95f), "WOOD", -0.5f, 1.36f, 0.45f, 0);
             else P(top, MeshGen.Sphere(0.1f, 8, 6), "LINEN", -0.5f, 1.36f, 0, 50);
             top.localRotation = Quaternion.Euler(0, d.yaw * Mathf.Rad2Deg, 0);
             GlyphLayer.Build(d.root);
@@ -545,7 +550,7 @@ namespace AsciiHero
         void UpdateDummies(float dt, float t)
         {
             if (loc != field || field == null) return;
-            if (dummies.Count == 0) for (int i = 0; i < Field.DUMMY_SPOTS.Length; i++) dummies.Add(new Dummy { p = Field.DUMMY_SPOTS[i], attacker = i == 1 });
+            if (dummies.Count == 0) for (int i = 0; i < Field.DUMMY_SPOTS.Length; i++) dummies.Add(new Dummy { p = Field.DUMMY_SPOTS[i], attacker = i == 1, blocker = i == 2 });
             for (int i = 0; i < dummies.Count; i++)
             {
                 var d = dummies[i];
@@ -555,15 +560,28 @@ namespace AsciiHero
                 float fx = Mathf.Sin(player.heading), fz = Mathf.Cos(player.heading), facing = (-dx * fx - dz * fz) * inv;
                 // the hero's cut lands once, while the edge is travelling, on a dummy in reach and in front of him
                 if (player.Cutting && !player.atkHits.Contains(i) && dist < player.Reach && (player.Around || facing > 0.3f))
-                { player.atkHits.Add(i); DummyDamage(d, DUMMY_HIT); if (d.dead > 0) continue; }
+                {
+                    player.atkHits.Add(i);
+                    if (d.blocker)
+                    {
+                        d.wob = .65f;
+                        var contact = field.origin+d.p+new Vector3(dx*inv*.34f,1.42f,dz*inv*.34f);
+                        Sound("block_clash",.8f,contact);
+                        SpawnSparks(contact,new Vector3(dx*inv,0,dz*inv));
+                    }
+                    else { DummyDamage(d,DUMMY_HIT); if (d.dead > 0) continue; }
+                }
                 // the worse its state, the more it leans; a hit makes it shudder and rock for a moment
                 d.wob *= Mathf.Exp(-dt * 6);
                 float lean = (1 - d.hp / 100f) * 0.22f, swing = 0;
                 d.root.transform.localPosition = d.p + new Vector3(d.wob * 0.012f * Mathf.Sin(t * 61), 0, d.wob * 0.012f * Mathf.Sin(t * 53));
+                if ((d.attacker || d.blocker) && dist < 4.5f && d.swing < 0)
+                {
+                    float e = Mathf.DeltaAngle(d.yaw*Mathf.Rad2Deg,Mathf.Atan2(dx,dz)*Mathf.Rad2Deg)*Mathf.Deg2Rad;
+                    d.yaw += Mathf.Clamp(e,-3*dt,3*dt);
+                }
                 if (d.attacker)
                 {
-                    // it turns to face the hero and, when he is in reach, winds up and swings
-                    if (dist < 4.5f && d.swing < 0) { float e = Mathf.DeltaAngle(d.yaw * Mathf.Rad2Deg, Mathf.Atan2(dx, dz) * Mathf.Rad2Deg) * Mathf.Deg2Rad; d.yaw += Mathf.Clamp(e, -3 * dt, 3 * dt); }
                     d.cd -= dt; if (d.swing < 0 && d.cd <= 0 && dist < 2.0f && hp > 0) { d.swing = 0; d.struck = false; }
                     if (d.swing >= 0)
                     {
@@ -576,7 +594,12 @@ namespace AsciiHero
                             {
                                 // blocked if the guard is up and the hero faces the dummy
                                 player.combatT = MotionActor.COMBAT_HOLD;
-                                if (player.Guard > 0.5f && player.CoversGuard(new Vector2(-dx*inv,-dz*inv))) SpawnSparks(new Vector3(pos.x - dx * inv * 0.45f, 1.15f, pos.z - dz * inv * 0.45f), new Vector3(dx * inv, 0, dz * inv));
+                                if (player.Guard > .5f && player.CoversGuard(new Vector2(-dx*inv,-dz*inv)))
+                                {
+                                    var contact = pos+new Vector3(-dx*inv*.45f,1.15f,-dz*inv*.45f);
+                                    Sound("block_clash",.7f,contact);
+                                    SpawnSparks(contact,new Vector3(dx*inv,0,dz*inv));
+                                }
                                 else Damage(DUMMY_DMG);
                             }
                         }
@@ -1080,7 +1103,7 @@ namespace AsciiHero
                 var sr = hero.skirt.GetComponent<Renderer>(); Renderer gr;
                 if (sr != null) { cloakRs.Add(sr); if (GlyphLayer.pairs.TryGetValue(sr, out gr) && gr != null) cloakRs.Add(gr); }
             }
-            player = new MotionActor(hero);
+            player = new MotionActor(hero) { playerControlled = true };
             player.useMM = animMode == 1;
             player.SetLimbs(limbs);
             if (useAnimator && locoCtrl != null)
@@ -1950,7 +1973,6 @@ namespace AsciiHero
             // within 5 m; out of the fight or out of reach he moves freely
             Vector2? lockPos = null;
             bool inCombat = player.combatT > 0 || player.Attacking || player.guardHeld;
-            if (inCombat) { var tg = NearestEntity(AIM_R); if (tg.HasValue) lockPos = tg; }
             moveDir = dir;
             bool guardPtr = false;
             int guardSide = 0;
@@ -1963,7 +1985,9 @@ namespace AsciiHero
                 break;
             }
             player.guardSide = guardSide;
-            player.guardHeld = guardPtr || InputHub.Key("Guard");
+            player.guardHeld = (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
+            if ((inCombat || player.guardHeld) && !(cfg.weapon == "sword" && player.guardHeld && !player.Attacking && !dir.HasValue))
+                lockPos = NearestEntity(AIM_R);
             player.atkHeld = InputHub.Key("AttackHeld");
             if (dir.HasValue || guardPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
             if (player.IdleBusy) { dir = null; mag = 0; }          // getting up from the ground first
@@ -1971,8 +1995,14 @@ namespace AsciiHero
             if (InputHub.Key("Dash")) DoDash();
             var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)), analogMove);
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
-            dd += player.TakeAttackDrift();          // (the steps of a cut)
-            var np = NoDeeper(WCollide(new Vector2(pos.x + dd.x, pos.z + dd.y), 0.27f));
+            var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y),.27f));
+            var attackStep = player.TakeAttackDrift(false);
+            if (attackStep.sqrMagnitude > 0)
+            {
+                var stepped = NoDeeper(WCollide(np+attackStep,.27f));
+                player.SyncAttackStep(stepped-np);
+                np = stepped;
+            }
             pos = Grounded(np);
             UpdateDash(dt);
             if (player.trail.Count > 0) { foreach (var q in player.trail) SpawnPuff(q, 0.03f, Vector3.zero, 0.3f); player.trail.Clear(); }

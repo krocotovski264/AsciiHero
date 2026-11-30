@@ -13,7 +13,7 @@ namespace AsciiHero
     {
         public const float HX = 10, HZ = 10;
         public readonly List<Vector4> trees = new List<Vector4>();
-        public static readonly Vector3[] DUMMY_SPOTS = { new Vector3(1.75f, 0, -1.2f), new Vector3(-1.75f, 0, -1.2f) };   // [0] only takes hits, [1] hits back
+        public static readonly Vector3[] DUMMY_SPOTS = { new Vector3(1.75f, 0, -1.2f), new Vector3(-1.75f, 0, -1.2f), new Vector3(5.25f, 0, -1.2f) };   // [0] target, [1] attacker, [2] blocker
         /// the road (local): from the inn door in the east to the forest in the west
         public static readonly Vector2[] ROAD = { new Vector2(10.8f, 0.0f), new Vector2(7.0f, 0.8f), new Vector2(3.5f, 1.9f), new Vector2(-1.0f, 2.3f), new Vector2(-5.5f, 1.6f), new Vector2(-10.8f, 2.0f) };
         /// the inn's door (local): walking into it leads into the tavern

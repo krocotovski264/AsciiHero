@@ -6,6 +6,10 @@ CC0 1.0 (public domain, no attribution required) - Kenney (www.kenney.nl):
   Foley Sounds    swing, blade, clash, hit_armor, hit_stone, drip, plates
   (taken from the mirror github.com/series-ai/jam-ready-assets)
 
+CC0 1.0 - StarNinjas, OpenGameArt:
+  block_clash     "20 Sword Sound Effects (Attacks and Clashes)", clashes 1, 2, 4 and 10, mixed to mono and levelled
+                  https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+
 CC0 1.0 - freesound.org:
   amb_wind        "Wind" by felix.blume (sound 139337)
   amb_fire        "Fireplace" by inchadney (sound 132534)
