@@ -1499,12 +1499,24 @@ namespace AsciiHero
             mapFollow = true;
         }
 
+        GUIStyle storyMapMarkerStyle;
+
         void DrawStoryMapMarkers(Rect rect,bool big,Vector2 viewCenter,float viewMpp)
         {
             var location = mapFor as StoryLocation;
             if (location == null) return;
 
-            void Marker(Vector3 point, Color color, float size)
+            float radius = Mathf.Max(6,7f*k);
+            int fontSize = Mathf.RoundToInt(radius*1.65f);
+            var style = storyMapMarkerStyle;
+            if (style == null || style.fontSize != fontSize || style.font != sMono.font)
+            {
+                style = new GUIStyle(sMono) { fontSize = fontSize, alignment = TextAnchor.MiddleCenter };
+                style.normal.textColor = Color.white;
+                storyMapMarkerStyle = style;
+            }
+
+            void Marker(Vector3 point, string symbol, Color color)
             {
                 var p = new Vector2(rect.center.x-(point.x-viewCenter.x)/viewMpp,
                     rect.center.y+(point.z-viewCenter.y)/viewMpp);
@@ -1514,23 +1526,26 @@ namespace AsciiHero
                     var oval = p-rect.center;
                     if (new Vector2(oval.x/rect.width,oval.y/rect.height).sqrMagnitude > .19f) return;
                 }
-                float radius = size*k;
-                Fill(new Rect(p.x-radius,p.y-radius,2*radius,2*radius),color);
+                var previous = GUI.color;
+                color.a = previous.a*uiAlpha;
+                GUI.color = color;
+                GUI.Label(new Rect(p.x-radius,p.y-radius,2*radius,2*radius),symbol,style);
+                GUI.color = previous;
             }
 
             foreach (var passage in location.passages)
-                Marker(location.ToWorld(passage.P(location.region)),Mats.Hex(0xf2c36b),2.7f);
+                Marker(location.ToWorld(passage.P(location.region)),"+",Mats.Hex(0xf2c36b));
             foreach (var chest in chests)
-                if (chest.L == location && !chest.open) Marker(chest.p,Mats.Hex(0xe7a76d),1.9f);
+                if (chest.L == location && !chest.open) Marker(chest.p,"o",Mats.Hex(0xe7a76d));
             foreach (var person in folk)
-                if (person.L == location) Marker(person.p,Mats.Hex(0xadd6dd),1.6f);
+                if (person.L == location) Marker(person.p,"@",Mats.Hex(0xadd6dd));
             foreach (var foe in foes)
-                if (foe.L == location && !foe.Dead && !foe.gone) Marker(foe.p,Mats.Hex(0xcc777a),1.6f);
+                if (foe.L == location && !foe.Dead && !foe.gone) Marker(foe.p,"x",Mats.Hex(0xcc777a));
             foreach (var pile in location.piles)
-                if (pile.Count > 0) Marker(pile.pos,Mats.Hex(0xc9c6ce),1.45f);
+                if (pile.Count > 0) Marker(pile.pos+location.origin,"o",Mats.Hex(0xc9c6ce));
             if (skullL == location && !sHasSkull && skullGo != null)
-                Marker(skullGo.transform.position,Mats.Hex(0xc9c6ce),1.6f);
-            location.VisitYardAnimals(p => Marker(p,Mats.Hex(0xddcaab),1.25f));
+                Marker(skullGo.transform.position,"o",Mats.Hex(0xc9c6ce));
+            location.VisitYardAnimals(p => Marker(p,"*",Mats.Hex(0xddcaab)));
         }
 
         // ---- a knight who died here: the plate armour of the game lying as it fell on his bones. Each piece of the

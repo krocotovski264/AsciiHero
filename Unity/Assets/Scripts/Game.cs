@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.52 · Unity";
+        public const string VERSION = "beta 0.1.53 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -3135,12 +3135,11 @@ namespace AsciiHero
             mapCenter.x = Mathf.Clamp(mapCenter.x, mapWorld.xMin, mapWorld.xMax); mapCenter.y = Mathf.Clamp(mapCenter.y, mapWorld.yMin, mapWorld.yMax);
             Vector2 viewCenter = !big && mapFor != null ? heroCenter : mapCenter;
             float viewMpp = !big && mapFor != null ? .07f : mapMpp;
-            float cw = Mathf.Max(3, 5.2f * k), ch = cw * 1.6f;           // (three times the characters of a 9-point cell)
+            float cw = Mathf.Max(3, (mapFor != null ? 4.2f : 5.2f) * k), ch = cw * 1.6f;
             mapMat.SetVector("_MRect", new Vector4(r.width, r.height, cw, ch));
             mapMat.SetVector("_MView", new Vector4(viewCenter.x, viewCenter.y, viewMpp, GUI.color.a * uiAlpha));
             mapMat.SetVector("_MWorld", new Vector4(mapWorld.x, mapWorld.y, mapWorld.width, mapWorld.height));
             mapMat.SetFloat("_MRound", big ? 0 : 1); mapMat.SetFloat("_MTime", Time.unscaledTime);
-            mapMat.SetFloat("_MDetail",mapFor != null ? 1 : 0);
             Graphics.DrawTexture(r, mapTex, mapMat);
             DrawStoryMapMarkers(r,big,viewCenter,viewMpp);
             // the hero: an arrow the way he looks (in the tavern: at the inn's door)
@@ -3161,7 +3160,7 @@ namespace AsciiHero
                 string key = "<color=#3a8a3c>&</color> деревья  <color=#4a8a34>*</color> кусты  <color=#9a98a0>o</color> камни  <color=#6a6670>M</color> скалы  <color=#b08860>#</color> дома  <color=#e8b443>H</color> трактир  <color=#4a7ad0>~</color> вода  <color=#8a6a48>:</color> тропы  <color=#c08aff>*</color> кристаллы  <color=#ffffff>></color> ты" +
                              "   ·   двигай пальцем, разводи двумя";
                 if (mapFor != null)
-                    key = "<color=#54854a>■</color> лес  <color=#b99967>■</color> дороги  <color=#d6a168>■</color> постройки  <color=#5c9aab>■</color> вода  <color=#f2c36b>▪</color> переходы  <color=#e7a76d>▪</color> предметы  <color=#cc777a>▪</color> враги  <color=#ffffff>></color> ты   ·   двигай пальцем, разводи двумя";
+                    key = "<color=#54854a>&</color> лес  <color=#b99967>:</color> дороги  <color=#d6a168>#</color> постройки  <color=#5c9aab>~</color> вода  <color=#f2c36b>+</color> переходы  <color=#e7a76d>o</color> предметы  <color=#cc777a>x</color> враги  <color=#ffffff>></color> ты   ·   двигай пальцем, разводи двумя";
                 var ks = sRich(); var old2 = ks.alignment; ks.alignment = TextAnchor.UpperCenter; ks.wordWrap = true;
                 GUI.Label(new Rect(r.x, r.yMax + 2 * k, r.width, 34 * k), key, ks); ks.alignment = old2; ks.wordWrap = false;
             }
