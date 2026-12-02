@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.53 · Unity";
+        public const string VERSION = "beta 0.1.54 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -3419,8 +3419,15 @@ namespace AsciiHero
             {   // the story: its place, where he stood (without the developer's mode an old save of the test world starts the story)
                 StoryLoadFrom(d); if (!story) return;
                 if (d.clock > 0) gameClock = d.clock;
-                var sl = d.loc != null && d.loc.StartsWith("story:") ? SLoc(d.loc.Substring(6)) : null;
-                if (sl != null) { if (!sDone.Contains("wake")) { sDone.Add("wake"); sDone.Add("letter"); player.StopCut(); sDir = null; letterOn = false; } StoryGo(sl, new Vector3(d.x, 0, d.z), d.heading); }
+                var sl = SavedStoryLocation(d.loc, out bool relocated);
+                if (sl != null)
+                {
+                    if (!sDone.Contains("wake"))
+                    {
+                        sDone.Add("wake"); sDone.Add("letter"); player.StopCut(); sDir = null; letterOn = false;
+                    }
+                    StoryGo(sl, relocated ? sl.SpawnW : new Vector3(d.x, 0, d.z), d.heading);
+                }
                 ShowToast("Загружено: " + SlotName(i)); return;
             }
             EnterWorld(d.loc == "tavern" ? 0 : d.loc == "cave" ? 2 : d.loc == "forest" ? 3 : 1);

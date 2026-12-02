@@ -95,7 +95,12 @@ namespace AsciiHero
         public struct Tile { public int i, j; public string b, s; }
         public struct Wall { public Vector2 a, b; }
         public struct Circle { public Vector2 c; public float r; public string b, name; }
-        public class Ent { public string id, type, name, note; public Vector2 p; public bool stat; }
+        public class Ent { public string id, type, name, note, location; public Vector2 p; public float height; public bool stat; }
+        public struct LayoutProp { public string kind; public Rect rect; public float yaw; }
+        public bool authoredLayout, interior, rockOutline;
+        public float authoredRelief;
+        public readonly List<LayoutProp> layoutProps = new List<LayoutProp>();
+        public readonly List<Vector4> layoutHills = new List<Vector4>();
         public class Exit { public Rect r; public string to, name; }
         public float chunk = 20, tile = 5;
         public readonly List<Tile> tiles = new List<Tile>();
@@ -146,7 +151,9 @@ namespace AsciiHero
     /// house (the inn standing outside), inn (the inn's own door, inside)
     public class StoryPassage
     {
-        public string from, to, styleA, styleB; public Vector2 pA, nA, pB, nB;
+        public string from, to, styleA, styleB, titleA, titleB; public Vector2 pA, nA, pB, nB;
+        public float radius = 1.05f;
+        public bool defeatBoss;
         public bool Has(string r) { return from == r || to == r; }
         public Vector2 P(string r) { return r == from ? pA : pB; }
         public Vector2 N(string r) { return r == from ? nA : nB; }
@@ -162,7 +169,9 @@ namespace AsciiHero
         const float CELL = 0.25f;
         float gx0, gy0; int gw, gh; bool[] walk; string[] cellBiome;
         readonly List<StoryMap.Tile> myTiles = new List<StoryMap.Tile>();
+        readonly Dictionary<long, StoryMap.Tile> tileIndex = new Dictionary<long, StoryMap.Tile>();
         readonly List<StoryMap.Circle> myCircles = new List<StoryMap.Circle>();
+        public IReadOnlyList<StoryMap.Circle> Arenas => myCircles;
         public readonly List<StoryPassage> passages = new List<StoryPassage>();
         System.Random rnd;
         float Rr(float a, float b) { return a + (b - a) * (float)rnd.NextDouble(); }
@@ -277,7 +286,13 @@ namespace AsciiHero
             float tb = Time.realtimeSinceStartup;
             var L = new StoryLocation { map = map, region = region, rnd = new System.Random(seed), id = "story:" + region, outdoor = outdoor, useVis = !outdoor, mountain = mountainTiles, margin = outdoor ? 11 : 3 };
             L.root = new GameObject("Story_" + region);
-            foreach (var t in map.tiles) if (tileSet.Contains(Key(t.i, t.j))) L.myTiles.Add(t);
+            foreach (var t in map.tiles)
+            {
+                long key = Key(t.i, t.j);
+                if (tileSet != null && !tileSet.Contains(key)) continue;
+                L.myTiles.Add(t);
+                L.tileIndex[key] = t;
+            }
             if (withCircles) L.myCircles.AddRange(map.circles);
             foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             o[0] = L;
@@ -334,8 +349,9 @@ namespace AsciiHero
                 int n = Mathf.CeilToInt(len / (CELL * 0.5f));
                 for (int k = 0; k <= n; k++)
                 {
-                    var p = Vector2.Lerp(w.a, w.b, k / (float)n); if (InGap(p)) continue;
-                    for (float o = -0.45f; o <= 0.45f; o += CELL * 0.5f) { var q = p + nrm * o; int i = Mathf.FloorToInt((q.x - gx0) / CELL), j = Mathf.FloorToInt((q.y - gy0) / CELL); if (i >= 0 && j >= 0 && i < gw && j < gh) walk[j * gw + i] = false; }
+                    var p = Vector2.Lerp(w.a, w.b, k / (float)n); if (!map.interior && InGap(p)) continue;
+                    float halfWidth = map.authoredLayout ? .1f : .45f;
+                    for (float o = -halfWidth; o <= halfWidth; o += CELL * .5f) { var q = p + nrm * o; int i = Mathf.FloorToInt((q.x - gx0) / CELL), j = Mathf.FloorToInt((q.y - gy0) / CELL); if (i >= 0 && j >= 0 && i < gw && j < gh) walk[j * gw + i] = false; }
                 }
             }
             // a bounds rectangle in location coordinates
@@ -345,15 +361,11 @@ namespace AsciiHero
         string TileBiomeAt(Vector2 m)
         {
             int i = Mathf.FloorToInt(m.x / map.tile), j = Mathf.FloorToInt(m.y / map.tile);
-            foreach (var t in myTiles)
-            {
-                if (t.i != i || t.j != j) continue;
-                if (t.s == "F") return t.b;
-                float u = m.x / map.tile - i, v = m.y / map.tile - j;
-                bool inside = t.s == "SE" ? u + v >= 1 : t.s == "NW" ? u + v <= 1 : t.s == "NE" ? u >= v : v >= u;
-                return inside ? t.b : null;
-            }
-            return null;
+            if (!tileIndex.TryGetValue(Key(i,j), out var t)) return null;
+            if (t.s == "F") return t.b;
+            float u = m.x / map.tile - i, v = m.y / map.tile - j;
+            bool inside = t.s == "SE" ? u + v >= 1 : t.s == "NW" ? u + v <= 1 : t.s == "NE" ? u >= v : v >= u;
+            return inside ? t.b : null;
         }
         bool InGap(Vector2 p) { foreach (var g in passages) if ((p - g.P(region)).sqrMagnitude < 0.95f * 0.95f) return true; return false; }
 
@@ -369,7 +381,7 @@ namespace AsciiHero
             var n = Vector3.Cross(bb - a, c - a);
             if (Vector3.Dot(n, face) < 0) { Tri(b, a, c, bb); Tri(b, a, d, c); } else { Tri(b, a, bb, c); Tri(b, a, c, d); }
         }
-        static string FloorMat(string b) { return b == "cave" ? "CAVEFLOOR" : b == "tavern" ? "FLOOR" : b == "meadow" ? "GROUND" : b == "road" ? "ROAD" : b == "snow" ? "SAND" : b == "wastes" ? "SAND" : "GROUND"; }
+        static string FloorMat(string b) { return b == "cave" || b == "burrow" ? "CAVEFLOOR" : (b == "tavern" || b == "room") ? "FLOOR" : b == "meadow" ? "GROUND" : b == "bridge" ? "WOOD" : b == "road" ? "ROAD" : b == "snow" ? "SAND" : b == "wastes" ? "SAND" : "GROUND"; }
         string WallStyle(string b) { return b == "cave" || b == "crystal" ? "rock" : b == "tavern" || b == "city" || b == "grim" ? "plank" : "hedge"; }
 
         System.Collections.IEnumerator GeometryCo(Mats mats)
@@ -378,8 +390,10 @@ namespace AsciiHero
             System.Func<string, string> Lap = nm => { float n = Time.realtimeSinceStartup; string r = nm + " " + ((n - tp) * 1000).ToString("0") + "; "; tp = n; return r; };
             // Use finer triangles outdoors and keep the floor outlines from the map.
             int reliefLevels = outdoor ? Mathf.Max(0,Mathf.CeilToInt(Mathf.Log(map.tile/.63f,2))) : 0;
+            int floorTiles = 0;
             foreach (var t in myTiles)
             {
+                if (++floorTiles % 512 == 0) yield return null;
                 var poly = map.Poly(t); var mb = Block(FloorMat(t.b), poly[0]);
                 for (int k = 1; k + 1 < poly.Count; k++)
                 {
@@ -415,9 +429,11 @@ namespace AsciiHero
             }
             tLog += Lap("пол"); yield return null;
             Fields(); tLog += Lap("поля"); yield return null;
-            yield return Rock(mats); tLog += Lap("скала");
+            if (!map.interior || map.rockOutline) yield return Rock(mats);
+            tLog += Lap("скала");
             foreach (var g in passages) { PassageLook(mats, g); yield return null; }
             tLog += Lap("проходы");
+            if (map.authoredLayout) yield return BuildCampaignDecor(mats);
             Decor(mats); tLog += Lap("убранство");
             if (outdoor && AreaOf("meadow") > 1)
             {
@@ -436,7 +452,7 @@ namespace AsciiHero
         const float BAND = 1.6f;
         // styles: 0 cave rock, 1 meadow (no rock: the forest stands there), 2 inn planks, 3 a mountain over a cave seen from outside
         static readonly float[] H_TOP = { 2.9f, 0f, 2.9f, 7f }, CREST = { 0.9f, 0f, 0f, 2.2f }, LEAN = { 0.1f, 0f, 0f, 0.5f }, ROUGH = { 1f, 0f, 0f, 1f }, BANDS = { 1.6f, 0f, 1.6f, 9f };
-        static byte Code(string b) { return (byte)(b == "meadow" ? 1 : b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
+        static byte Code(string b) { return (byte)(b == "meadow" || b == "road" || b == "bridge" ? 1 : b == "room" || b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
         float nOx, nOz;
         void Fields()
         {
@@ -596,11 +612,11 @@ namespace AsciiHero
             var side = new Vector2(-nOut.y, nOut.x);
             if (st == "hole" || st == "mouth")
             {   // broken rock round a dark hole
-                float w = st == "mouth" ? 1.8f : 1.25f;
+                float w = st == "mouth" ? 2.4f : 1.65f;
                 for (int k = 0; k < (st == "mouth" ? 11 : 7); k++)
                 {
                     var p = gp + side * Mathf.Lerp(-w, w, Rr(0, 1)) - nOut * Rr(0.1f, 0.7f);
-                    if (Mathf.Abs(Vector2.Dot(p - gp, side)) < 0.7f) continue;          // (the way itself stays clear)
+                    if (Mathf.Abs(Vector2.Dot(p - gp, side)) < 1.05f) continue;          // (the way itself stays clear)
                     float s = Rr(0.35f, st == "mouth" ? 0.9f : 0.6f);
                     MeshGen.Obj(Cave.CaveMesh("stone", new Vector3(s, s * Rr(1.2f, 2.2f), s), rnd.NextDouble() < 0.5), mats["ROCK"], T, L3(p, -0.05f), Quaternion.Euler(Rr(-10, 10), Rr(0, 360), Rr(-10, 10)), true, "HoleRock");
                 }
@@ -613,6 +629,14 @@ namespace AsciiHero
                 BuildTavernYard(mats,gp,yaw);
                 var lg = new GameObject("InnLamp"); lg.transform.SetParent(T, false); lg.transform.localPosition = L3(gp, 2.3f) + D * 0.3f + Vector3.Cross(Vector3.up, D) * 0.6f;
                 var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = new Color(1f, 0.7f, 0.4f); l.intensity = 1.2f; l.range = 4.5f; l.shadows = LightShadows.None;
+            }
+            else if (st == "trail")
+            {
+                var sign = gp - nOut * 1.4f + side * 1.9f;
+                var marker = NatureLib.Place("banner", mats, T, MeadowPoint(sign), 0, .8f);
+                meadowSigns.Add(new MeadowSign { position = marker.transform.localPosition,
+                    names = new[] { region == g.from ? g.titleB : g.titleA },
+                    destinations = new[] { L3(gp + nOut * 2f) } });
             }
             else if (st == "door")
             {
@@ -697,7 +721,7 @@ namespace AsciiHero
             {
                 // puddles first (the rest keeps off them): in the open, a drop falling into each now and then
                 var dpts = new List<Vector3>(); var dsd = new List<Vector2>();
-                for (int k = 0, n = Mathf.RoundToInt(cave / 150); k < n; k++)
+                for (int k = 0, n = Mathf.RoundToInt(cave / 100); k < n; k++)
                 {
                     if (!Spot("cave", 1.4f, 99, 1.0f, out p)) continue;
                     var pl = new Pool { c = p, rx = Rr(0.5f, 1.1f), ry = Rr(0.35f, 0.8f), ang = Rr(0, 3.14f), depth = 0.06f };
@@ -713,7 +737,7 @@ namespace AsciiHero
                 // stalagmites and boulders by the walls (they block the way: colliders)
                 for (int k = 0, n = Mathf.RoundToInt(cave / 45); k < n; k++)
                 {
-                    float r = Rr(0.09f, 0.2f); if (!Spot("cave", 0.35f, 1.3f, r, out p)) continue;
+                    float r = Rr(0.09f, 0.2f); if (!Spot("cave", 0.65f, 1.3f, r, out p)) continue;
                     float h = Rr(0.5f, 1.7f);
                     MeshGen.Obj(MeshGen.Cylinder(r, 0.015f, h, 8), mats["WETROCK"], T, L3(p, h / 2), Quaternion.Euler(Rr(-5, 5), Rr(0, 360), Rr(-5, 5)), true, "Stalagmite");
                     colliders.Add(Collider2.Circle(-p.x, p.y, r + 0.08f));
@@ -721,10 +745,10 @@ namespace AsciiHero
                 }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 70); k < n; k++)
                 {
-                    float s = Rr(0.3f, 0.7f); if (!Spot("cave", 0.2f, 1.6f, s, out p)) continue;
+                    float s = Rr(0.3f, 0.7f); if (!Spot("cave", 0.65f, 1.6f, s, out p)) continue;
                     float d = s * 2.3f;
                     MeshGen.Obj(Cave.CaveMesh(Rr(0, 1) < 0.5f ? "boulder_a" : "boulder_b", new Vector3(d * Rr(0.9f, 1.1f), d * Rr(0.85f, 1.15f), d * Rr(0.9f, 1.1f)), Rr(0, 1) < 0.5f), mats[Rr(0, 1) < 0.5f ? "ROCK" : "WETROCK"], T, L3(p, -0.04f), Quaternion.Euler(0, Rr(0, 360), 0), true, "Boulder");
-                    if (s > 0.42f) colliders.Add(Collider2.Circle(-p.x, p.y, s * 1.05f));
+                    if (s > 0.42f && WallDist(p) > .84f) colliders.Add(Collider2.Circle(-p.x, p.y, s * 1.05f));
                     if (Rr(0, 1) < 0.6f) Moss(T, mats, p, s * 0.8f, s * 0.75f);
                 }
                 // stalactites over the ground, 3 m up
@@ -762,7 +786,7 @@ namespace AsciiHero
                 // the dead of earlier days: skeletons lying, skulls, loose bones
                 for (int k = 0, n = Mathf.Max(2, Mathf.RoundToInt(cave / 350)); k < n; k++)
                 {
-                    if (!Spot("cave", 0.6f, 99, 0.6f, out p)) continue;
+                    if (!Spot("cave", 1.6f, 99, 0.6f, out p)) continue;
                     MeshGen.Obj(Cave.CaveMesh(Rr(0, 1) < 0.6f ? "anat_lie" : "anat_curl", Vector3.one * Rr(0.95f, 1.03f)), mats["BONE"], T, L3(p), Quaternion.Euler(0, Rr(0, 360), 0), false, "Skeleton");
                     colliders.Add(Collider2.Circle(-p.x, p.y, 0.4f));
                 }
@@ -836,7 +860,7 @@ namespace AsciiHero
                     if (pts.Count > 0) GlyphLayer.MakeMotes(T, Vector3.zero, Quaternion.identity, Vector3.one, pts, sd, 1, new Color(0.8f, 1f, 0.4f) * 1.3f, new Vector4(0.045f, 0, 0, 0.45f));
                 }
             }
-            if (outdoor && meadow > 1) Outdoor(mats);
+            if (outdoor && meadow > 1 && !map.authoredLayout) Outdoor(mats);
             // in an inn: tables, benches, barrels, warm lights
             bool inn = false; foreach (var t in myTiles) if (t.b == "tavern") { inn = true; break; }
             if (inn) Inn(mats);
@@ -929,7 +953,7 @@ namespace AsciiHero
             float Rand() => (float)random.NextDouble();
             bool Reserved(Vector2 m)
             {
-                if (InTavernYard(L3(m))) return true;
+                if (InTavernYard(L3(m)) || map.authoredLayout && CampaignReserved(m)) return true;
                 if (otherTiles.Contains(Key(Mathf.FloorToInt(m.x/map.tile), Mathf.FloorToInt(m.y/map.tile)))) return true;
                 foreach (var passage in passages)
                     if ((m-passage.P(region)).sqrMagnitude < 3.8f*3.8f) return true;
@@ -983,7 +1007,7 @@ namespace AsciiHero
 
                     // Jitter the positions in two overlapping layers. Low bushes
                     // close the gaps between the trunks nearest the playable edge.
-                    const float spacing = 2f;
+                    float spacing = map.authoredLayout && bounds.width > 100 ? 2.7f : 2f;
                     for (float z = y; z+spacing <= far+.001f; z += spacing)
                         for (float xx = x; xx+spacing <= right+.001f; xx += spacing)
                         {

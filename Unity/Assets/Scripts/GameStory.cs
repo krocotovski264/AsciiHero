@@ -1,8 +1,5 @@
-// The story: the first location drawn in the map editor (Resources/Maps/start.json), its people and creatures, and
-// the scenes played in it (Resources/Story/dialogues.txt).
-//   * the dungeon (caves, the meadow round them) is one place; every inn is a place of its own, entered through a hole
-//     in the rock (the rats' den) or a door (the «Пьяный дракон»). A place the hero leaves is only switched off: its
-//     creatures, its corpses, its open chests are as he left them when he comes back.
+// The campaign floor plans and passages come from Resources/Maps/campaign.json.
+// A place the hero leaves is switched off, preserving its people, corpses and opened chests.
 //   * scenes come in four tiers (see the design doc «Диалоги в движении»): T0 a line over a head, T1 subtitles while
 //     the hero walks on, T2 the same but at a walk, T3 a full scene - black bars, the hero is not his own, it can be skipped.
 //   * the rat-men: a man's body with fur, a rat's head (3moji, CC BY-SA 4.0) and a tail; they wander, look about, see
@@ -29,103 +26,34 @@ namespace AsciiHero
         /// the story's places, cut into frames under the loading (Slicer.Frames)
         System.Collections.IEnumerator BuildStoryCo()
         {
-            smap = StoryMap.Load("Maps/start"); yield return null;
-            // the places: every run of tiles of one kind joined side to side - inns (tavern), caves (cave, the round
-            // arenas with them), the open land (everything else)
-            string Kind(string b) { return b == "tavern" ? "inn" : b == "cave" || b == "crystal" ? "cave" : "out"; }
-            var tileAt = new Dictionary<long, StoryMap.Tile>(); foreach (var t in smap.tiles) tileAt[StoryLocation.Key(t.i, t.j)] = t;
-            regionOf.Clear(); regionTiles.Clear(); regionKind.Clear();
-            int nIn = 0, nCave = 0, nOut = 0;
-            foreach (var kv in tileAt)
-            {
-                if (regionOf.ContainsKey(kv.Key)) continue;
-                string kind = Kind(kv.Value.b); string name = kind == "inn" ? "inn" + nIn++ : kind == "cave" ? "cave" + nCave++ : "out" + nOut++;
-                var set = new HashSet<long>(); var q = new Queue<StoryMap.Tile>(); q.Enqueue(kv.Value); regionOf[kv.Key] = name;
-                while (q.Count > 0)
-                {
-                    var t = q.Dequeue(); set.Add(StoryLocation.Key(t.i, t.j));
-                    foreach (var d in new[] { new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1) })
-                    {
-                        long nk = StoryLocation.Key(t.i + d.x, t.j + d.y); StoryMap.Tile nt;
-                        if (!regionOf.ContainsKey(nk) && tileAt.TryGetValue(nk, out nt) && Kind(nt.b) == kind) { regionOf[nk] = name; q.Enqueue(nt); }
-                    }
-                }
-                regionTiles[name] = set; regionKind[name] = kind;
-            }
-            // the ways between: for every two places that touch, the middle of their shared edges (one with no wall
-            // drawn across it). Inns keep their own door inside (the test world's tavern): its point is the door.
+            var campaign = StoryCampaign.Load();
+            yield return null;
             sPass.Clear();
-            var pairs = new Dictionary<string, List<KeyValuePair<Vector2, Vector2>>>();
-            foreach (var kv in tileAt)
-                foreach (var d in new[] { new Vector2Int(1, 0), new Vector2Int(0, 1) })
-                {
-                    long nk = StoryLocation.Key(kv.Value.i + d.x, kv.Value.j + d.y); if (!tileAt.ContainsKey(nk)) continue;
-                    string ra = regionOf[kv.Key], rb = regionOf[nk]; if (ra == rb) continue;
-                    var c = new Vector2((kv.Value.i + 0.5f) * smap.tile, (kv.Value.j + 0.5f) * smap.tile) + new Vector2(d.x, d.y) * smap.tile * 0.5f;
-                    string key = string.CompareOrdinal(ra, rb) < 0 ? ra + "|" + rb : rb + "|" + ra; var n = new Vector2(d.x, d.y); if (string.CompareOrdinal(ra, rb) > 0) n = -n;
-                    List<KeyValuePair<Vector2, Vector2>> l; if (!pairs.TryGetValue(key, out l)) { l = new List<KeyValuePair<Vector2, Vector2>>(); pairs[key] = l; }
-                    l.Add(new KeyValuePair<Vector2, Vector2>(c, n));          // n: out of the first place of the pair
-                }
-            var innDoor = Tavern.ExitPoint; var innOut = Tavern.ExitNormal;       // the tavern's door (map = mirrored local), the way out
-            foreach (var kv in pairs)
+            sPass.AddRange(campaign.passages);
+            sLocs.Clear();
+            sMain = null;
+            for (int i = 0; i < campaign.areas.Count; i++)
             {
-                var ab = kv.Key.Split('|'); var edges = kv.Value;
-                Vector2 mid = Vector2.zero; foreach (var e in edges) mid += e.Key; mid /= edges.Count;
-                int best = 0; float bs = 1e9f;
-                for (int i = 0; i < edges.Count; i++)
-                {
-                    float sc = (edges[i].Key - mid).magnitude;
-                    foreach (var w in smap.walls) if (SegDist(edges[i].Key, w.a, w.b) < 0.8f) sc += 50;
-                    if (sc < bs) { bs = sc; best = i; }
-                }
-                string ka = regionKind[ab[0]], kb = regionKind[ab[1]];
-                var g = new StoryPassage { from = ab[0], to = ab[1], pA = edges[best].Key, nA = edges[best].Value, pB = edges[best].Key, nB = -edges[best].Value };
-                string Look(string mine, string other) { return mine == "inn" ? "inn" : mine == "cave" ? (other == "out" ? "hole" : "hole") : other == "inn" ? "house" : other == "cave" ? "mouth" : "door"; }
-                g.styleA = Look(ka, kb); g.styleB = Look(kb, ka);
-                if (ka == "inn") { g.pA = innDoor; g.nA = innOut; }
-                if (kb == "inn") { g.pB = innDoor; g.nB = innOut; }
-                if (g.styleA == "house" && ka == "out") g.pA = TavernYard.AlignDoorToEdge(g.pA,g.nA,edges,smap.tile);
-                if (g.styleB == "house" && kb == "out") g.pB = TavernYard.AlignDoorToEdge(g.pB,g.nB,edges,smap.tile);
-                sPass.Add(g);
-            }
-            // a round arena belongs to the place whose tiles it touches (its centre may lie where no tile is)
-            circleRegion.Clear();
-            foreach (var c in smap.circles)
-            {
-                string best = null; float bd = 1e9f;
-                foreach (var kv in tileAt)
-                {
-                    var tc = new Vector2((kv.Value.i + 0.5f) * smap.tile, (kv.Value.j + 0.5f) * smap.tile); float d = (tc - c.c).magnitude;
-                    if (d < c.r + smap.tile && d < bd && (Kind(kv.Value.b) == "cave" || Kind(c.b) != "cave")) { bd = d; best = regionOf[kv.Key]; }
-                }
-                circleRegion.Add(best);
-            }
-            // the places, far from the test world and from each other
-            var caveTiles = new HashSet<long>(); foreach (var kv in regionKind) if (kv.Value == "cave") caveTiles.UnionWith(regionTiles[kv.Key]);
-            sLocs.Clear(); int k2 = 0;
-            foreach (var kv in regionKind)
-            {
-                var at = STORY_AT + new Vector3(500 * k2, 0, 0); k2++;
-                StoryLocation L;
-                if (kv.Value == "inn") L = StoryLocation.BuildInn(mats, smap, kv.Key, sPass, at, 20 + k2);
+                var area = campaign.areas[i];
+                var at = STORY_AT + Vector3.right * (500 * i);
+                StoryLocation l;
+                if (area.kind == "inn")
+                    l = StoryLocation.BuildInn(mats, area.map, area.id, sPass, at, 20 + i);
                 else
                 {
-                    bool circles = circleRegion.Contains(kv.Key);
-                    var o = new StoryLocation[1];
-                    yield return StoryLocation.BuildCo(o, mats, smap, kv.Key, regionTiles[kv.Key], circles, sPass, at, 11 + k2, kv.Value == "out", kv.Value == "out" ? caveTiles : null);
-                    L = o[0];
+                    var built = new StoryLocation[1];
+                    yield return StoryLocation.BuildCo(built, mats, area.map, area.id, null,
+                        true, sPass, at, 11 + i, area.kind == "out");
+                    l = built[0];
+                    l.spawn = l.ToWorld(area.spawn) - l.origin;
                 }
-                sLocs.Add(L); yield return null;
-            }
-            sMain = null; foreach (var l in sLocs) if (l.outdoor && sMain == null) sMain = l;
-            foreach (var l in sLocs)
-            {
-                string kind = regionKind[l.region];
-                l.title = kind == "cave" ? "Пещеры" : kind == "out" ? "Поляна" : "Трактир";
-                if (kind == "inn") foreach (var g in l.passages) l.title = regionKind[g.Other(l.region)] == "cave" ? "Крысиный трактир" : "Трактир «Пьяный дракон»";
+                sLocs.Add(l);
+                if (sMain == null) sMain = l;
+                l.title = area.title;
+                string kind = area.kind;
                 if (kind == "out") { l.ambSky = Mats.Hex(0x8fa4d8) * 0.55f; l.ambEq = Mats.Hex(0x4a5a58) * 0.55f; l.ambGround = Mats.Hex(0x1a2414) * 0.55f; l.moonK = 1; l.heroLightK = 1.6f; l.exposure = 1.3f; }
                 else { l.ambSky = Mats.Hex(0x40506a) * 0.16f; l.ambEq = Mats.Hex(0x303840) * 0.14f; l.ambGround = Mats.Hex(0x181410) * 0.12f; l.moonK = 0; l.heroLightK = 1.05f; l.exposure = 1.3f; }
-                if (kind == "inn") { l.ambSky = Mats.Hex(0x50465a) * 0.45f; l.ambEq = Mats.Hex(0x342b32) * 0.45f; l.ambGround = Mats.Hex(0x18100a) * 0.45f; l.heroLightK = 1f; }
+                if (kind == "inn" || kind == "interior") { l.ambSky = Mats.Hex(0x50465a) * 0.45f; l.ambEq = Mats.Hex(0x342b32) * 0.45f; l.ambGround = Mats.Hex(0x18100a) * 0.45f; l.heroLightK = 1f; }
                 yield return null;
                 l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
@@ -135,38 +63,32 @@ namespace AsciiHero
             }
             yield return null;
             LoadScenes(); yield return null;
+            smap = campaign.story;
             SpawnStoryThings();          // (while the places are on: the characters of what is switched off are not laid out)
             storyFresh = true;
             foreach (var l in sLocs) l.SetActive(false);
         }
-        readonly Dictionary<long, string> regionOf = new Dictionary<long, string>(); readonly List<string> circleRegion = new List<string>();
-        readonly Dictionary<string, HashSet<long>> regionTiles = new Dictionary<string, HashSet<long>>();
-        readonly Dictionary<string, string> regionKind = new Dictionary<string, string>();
-        static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+        Vector3 SWorld(StoryLocation location, Vector2 point) => location.ToWorld(point);
+
+        StoryLocation SavedStoryLocation(string id, out bool relocated)
         {
-            var ab = b - a; float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude)); return (a + ab * t - p).magnitude;
+            relocated = false;
+            if (string.IsNullOrEmpty(id) || !id.StartsWith("story:")) return null;
+            string region = id.Substring(6);
+            var current = SLoc(region);
+            if (current != null) return current;
+
+            // Saves from the earlier campaign keep inventory and quest flags. The rooms have
+            // different plans and origins, so resume at a safe spawn in the equivalent room.
+            relocated = true;
+            switch (region)
+            {
+                case "out0": return SLoc("meadow_2");
+                case "inn0": return SLoc("dragon_inn");
+                default: return sMain;
+            }
         }
-        /// which place a point of the map belongs to
-        StoryLocation SLocAt(Vector2 m)
-        {
-            string r = null; long key = StoryLocation.Key(Mathf.FloorToInt(m.x / smap.tile), Mathf.FloorToInt(m.y / smap.tile));
-            for (int i = 0; i < smap.circles.Count; i++) if ((m - smap.circles[i].c).magnitude < smap.circles[i].r && circleRegion[i] != null) { r = circleRegion[i]; break; }
-            if (r == null) regionOf.TryGetValue(key, out r);
-            foreach (var l in sLocs) if (l.region == r) return l;
-            return sMain;
-        }
-        /// where a point of the map stands in its place (in an inn: the same spot of the room, scaled into the tavern)
-        Vector3 SWorld(StoryLocation L, Vector2 m)
-        {
-            if (L.inn == null) return L.ToWorld(m);
-            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-            foreach (var key in regionTiles[L.region]) { int i = (int)(key >> 32), j = (int)(key & 0xffffffff); x0 = Mathf.Min(x0, i * smap.tile); y0 = Mathf.Min(y0, j * smap.tile); x1 = Mathf.Max(x1, (i + 1) * smap.tile); y1 = Mathf.Max(y1, (j + 1) * smap.tile); }
-            float u = Mathf.InverseLerp(x0, x1, m.x), v = Mathf.InverseLerp(y0, y1, m.y);
-            var b = L.bounds; var lp = new Vector2(Mathf.Lerp(b.xMax - 1f, b.xMin + 1f, u), Mathf.Lerp(b.yMin + 1f, b.yMax - 1f, v));
-            lp = L.Collide(lp, 0.4f);
-            return new Vector3(lp.x, 0, lp.y) + L.origin;
-        }
-        /// the new game (or the game going on, if one is): the hero wakes in the dungeon
+
         void StartStory(bool fresh)
         {
             worldBuilt = true;
@@ -175,7 +97,7 @@ namespace AsciiHero
             if (fresh && sDone.Count > 0) { ResetStory(); }
             bool first = !sDone.Contains("wake");
             var hl = sMain; Vector3 at = sMain.SpawnW;
-            foreach (var e in smap.ents) if (e.type == "hero") { hl = SLocAt(e.p); at = SWorld(hl, e.p); hl.spawn = at - hl.origin; }
+            foreach (var e in smap.ents) if (e.type == "hero") { hl = SLoc(e.location); at = SWorld(hl, e.p); hl.spawn = at - hl.origin; }
             if (!first && sLast != null) { StoryGo(sLast, sLastPos, sLastHeading); return; }
             if (first) { RestoreBody(); if (player != null) player.SetLimbs(limbs); }
             StoryGo(hl, at, Mathf.PI * 0.5f);
@@ -203,7 +125,8 @@ namespace AsciiHero
             loc = L; sBiome = null;
             L.yardSound = Sound;
             worldLightsRoot.SetActive(true); editorRoot.SetActive(false);
-            if (L.inn != null && !L.WorldRect.Contains(new Vector2(at.x,at.z))) at = L.SpawnW;
+            if (L.inn != null ? !L.WorldRect.Contains(new Vector2(at.x,at.z)) : !L.Walk(L.ToMap(at)))
+                at = L.SpawnW;
             pos = L.OnGround(at.x, at.z); heroTrail = pos; player.heading = heading; player.ResetSim(); player.noLock = false;
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
             camTgt = pos + Vector3.up * .6f;
@@ -272,6 +195,13 @@ namespace AsciiHero
         }
 
         /// through a hole or a door: the picture is retyped, the other place comes in behind it
+        bool LivingBoss(StoryLocation location)
+        {
+            foreach (var foe in foes)
+                if (foe.L == location && foe.Boss && !foe.Dead) return true;
+            return false;
+        }
+
         void StoryPassages(float dt)
         {
             passCd -= dt; var L = loc as StoryLocation; if (L == null || passCd > 0 || sDir != null && sDir.tier == 3) return;
@@ -279,9 +209,15 @@ namespace AsciiHero
             foreach (var g in L.passages)
             {
                 var gp = g.P(L.region); var nOut = g.N(L.region);
-                if ((m - gp).magnitude > (L.inn != null ? 0.75f : 1.05f)) continue;
+                if ((m - gp).sqrMagnitude > g.radius * g.radius) continue;
                 var v = player.Velocity; var vm = new Vector2(-v.x, v.z);
-                if (vm.sqrMagnitude > 0.01f && Vector2.Dot(vm.normalized, nOut) < 0.2f) continue;
+                if (vm.sqrMagnitude < 0.01f || Vector2.Dot(vm.normalized, nOut) < 0.2f) continue;
+                if (g.defeatBoss && L.region == g.from && LivingBoss(L))
+                {
+                    passCd = .8f;
+                    ShowToast("Сначала одолей Большую Крысу");
+                    continue;
+                }
                 var other = SLoc(g.Other(L.region)); if (other == null) continue;
                 passCd = 1.5f;
                 var op = g.P(other.region); var on = g.N(other.region);
@@ -289,7 +225,8 @@ namespace AsciiHero
                 var target = other.ToWorld(op + into * 1.3f); float hd = Mathf.Atan2(-into.x, into.y);
                 string st = g.Style(L.region);
                 Reprint(() => { StoryGo(other, target, hd); autoT = 0; autoAfterScene = true; });          // (a new place: saved as he comes in)
-                Sound(st == "hole" || st == "mouth" ? "hit_stone" : "door_open", 0.6f, pos);
+                if (st != "trail")
+                    Sound(st == "hole" || st == "mouth" ? "hit_stone" : "door_open", 0.6f, pos);
                 return;
             }
         }
@@ -301,7 +238,7 @@ namespace AsciiHero
             public Vector3 p, home, goal; public int hp, maxHp; public float scale = 1;
             public int state; public float t, cd, seenT, lostT, dodgeCd, parryCd, leapT, stagger, deadT, barkCd, guardT, strafe = 1, dmgK = 1, think, biteT = -1, biteCd = 2; public bool fortitudeUsed;
             public Vector2 leapV, step; public float stepT; public bool noticed, hurtBark, swingHit, raged; public int combo; public Vector3 lastSeen;
-            public BoneArm bones; public bool gone; public Vector3 dFrom, dTo, triB; public float dropY; public Vector2 runDir; public float dDur, dT, trailT, seqT, triCd, summonCd = 8; public int seq; public bool grabber; public Foe grabbed; public float fourK, fourPh, retreatT, throwCd = 3, windT = -1; public bool parryRiposte; public Quaternion[] hunchRest, hunchPre, hunchSet; public bool hunchOn;
+            public BoneArm bones; public bool gone, sleeping; public Vector3 dFrom, dTo, triB; public float dropY; public Vector2 runDir; public float dDur, dT, trailT, seqT, triCd, summonCd = 8; public int seq; public bool grabber; public Foe grabbed; public float fourK, fourPh, retreatT, throwCd = 3, windT = -1; public bool parryRiposte; public Quaternion[] hunchRest, hunchPre, hunchSet; public bool hunchOn;
             // the rat's body language: crouch, paws, the nervous head, the tail (a sprung chain of bones)
             public float crouch, pawK, washK, curlK, jerk, lookY, lookT, fidT, lastStag; public int fid; public Vector3[] feetA = new Vector3[2];
             public Transform[] tailB; public Vector3[] tailP, tailQ, tailRest; public Transform tailRoot; public Vector3 tailOff; public float tailSeg;
@@ -320,8 +257,9 @@ namespace AsciiHero
             var R = new System.Random(5);
             foreach (var e in smap.ents)
             {
-                var L = SLocAt(e.p); var w = SWorld(L, e.p);
-                if (e.type == "enemy" && e.name.Contains("Босс")) foreach (var c in smap.circles) if ((e.p - c.c).magnitude < c.r) w = L.ToWorld(c.c);      // the chief stands in the middle of his arena
+                var L = SLoc(e.location);
+                if (L == null) continue;
+                var w = SWorld(L, e.p);
                 try
                 {
                     if (e.type == "enemy")
@@ -330,20 +268,35 @@ namespace AsciiHero
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
                         foes.Add(MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f));
                     }
+                    else if (e.type == "corpse")
+                    {
+                        L.PlaceCampaignCorpse(mats, e.p, e.name.Contains("крысолюд"));
+                    }
                     else if (e.type == "npc" && e.name.Contains("Череп"))
                     {
-                        skullL = L; skullGo = MeshGen.Obj(Cave.CaveMesh("skull", Vector3.one * 1.05f), mats["BONE"], L.root.transform, w - L.origin + Vector3.down * 0.015f, Quaternion.identity, true, "Yorick");
+                        skullL = L; skullGo = MeshGen.Obj(Cave.CaveMesh("skull", Vector3.one * 1.05f), mats["BONE"], L.root.transform, w - L.origin + Vector3.up * (e.height - .015f), Quaternion.identity, true, "Yorick");
                         GlyphLayer.Build(skullGo);
                         // turned away from where the hero wakes
                         Vector3 heroAt = w; foreach (var h in smap.ents) if (h.type == "hero") heroAt = SWorld(L, h.p);
                         var d = heroAt - w; skullYaw = skullYawT = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
                     }
-                    else if (e.type == "npc")
+                    else if (e.type == "npc" || e.type == "sleeping")
                     {
-                        bool drunk = e.name.Contains("крысолюд");
+                        bool drunk = e.type == "sleeping" || e.name.Contains("крысолюд");
                         var f = drunk ? MakeFoe(e.id, e.name, "drunk", L, w, (float)R.NextDouble() * 6.28f) : null;
-                        if (drunk) { foes.Add(f); continue; }
-                        var cfgN = new CharConfig { sex = e.name.Contains("Хозяйка") ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = e.name.Contains("Хозяйка") ? 166 : 176, armor = "cloth", weapon = "none" };
+                        if (drunk)
+                        {
+                            f.sleeping = e.type == "sleeping";
+                            if (f.sleeping)
+                            {
+                                f.act.StopCut();
+                                LaySleepingRat(f);
+                            }
+                            foes.Add(f);
+                            continue;
+                        }
+                        bool female = e.name.Contains("Хозяйка") || e.name.Contains("Жена");
+                        var cfgN = new CharConfig { sex = female ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = female ? 166 : 176, armor = "cloth", weapon = "none" };
                         if (e.name.Contains("Хозяин") && L.inn != null) w = L.inn.bartender + L.origin;          // behind his counter
                         var ch = Character.Build(cfgN, actorMats, e.name); ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
                         GlyphLayer.Build(ch.go);
@@ -361,18 +314,25 @@ namespace AsciiHero
                 catch (System.Exception ex) { Debug.LogWarning("Не удалось поставить «" + e.name + "»: " + ex.Message); }
             }
             // the arena: two who came before, still in their armour (it can be taken off them)
-            foreach (var c in smap.circles)
+            foreach (var L in sLocs)
+            foreach (var c in L.Arenas)
             {
-                var L = SLocAt(c.c);
                 for (int k = 0; k < 2; k++)
                 {
                     float a = 0.9f + k * 2.6f + (float)R.NextDouble() * 0.6f; var m = c.c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * c.r * 0.55f;
                     if (!L.Walk(m)) continue;
-                    var w = L.ToWorld(m) - L.origin; float yaw = (float)R.NextDouble() * 360;
+                    float yaw = (float)R.NextDouble() * 360;
                     L.piles.Add(DeadKnight(L, L.ToWorld(m), yaw, new List<int> { 0, 1, 2, 3, 4 }));
                 }
             }
         }
+        static void LaySleepingRat(Foe rat)
+        {
+            var root = rat.ch.go.transform;
+            root.position = rat.p + Vector3.up * .32f;
+            root.rotation = Quaternion.Euler(0, rat.act.heading * Mathf.Rad2Deg, 85);
+        }
+
         Chest MakeChest(StoryMap.Ent e, StoryLocation L, Vector3 w, float yaw)
         {
             var c = new Chest { id = e.id, name = e.name, note = e.note, L = L, p = w };
@@ -550,6 +510,7 @@ namespace AsciiHero
                 if (f.ch.go.activeSelf != near) f.ch.go.SetActive(near);
                 if (!near) continue;
                 if (f.Dead) { DeadPose(f, dt); continue; }
+                if (f.sleeping) continue;
                 f.t += dt; f.cd -= dt; f.dodgeCd -= dt; f.parryCd -= dt; f.barkCd -= dt; f.stagger -= dt; f.think -= dt; f.guardT -= dt;
                 var me = new Vector2(f.p.x, f.p.z); var toH = hp2 - me; float dist = toH.magnitude;
                 var fwd = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
@@ -1171,7 +1132,11 @@ namespace AsciiHero
                 if (dist > player.Reach + (f.Boss ? 0.15f : 0) || (Vector2.Dot(hf, d / Mathf.Max(dist, 0.01f)) < 0.3f && !player.Around)) continue;
                 player.atkHits.Add(1000 + i);
                 if (f.leapT > 0.1f) continue;                // he is out of the way
-                if (f.kind == "drunk") { f.kind = "rat"; f.act.StopCut(); }          // you hit him, he fights
+                if (f.kind == "drunk")
+                {
+                    f.kind = "rat"; f.sleeping = false; f.act.StopCut();
+                    f.ch.go.transform.rotation = Quaternion.Euler(0, f.act.heading * Mathf.Rad2Deg, 0);
+                }          // you hit him, he fights
                 var ff = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
                 if (f.act.guardHeld && Vector2.Dot(ff, -d / Mathf.Max(dist, 0.01f)) > 0.3f)
                 {   // parried: steel on steel, and he answers at once
@@ -1262,7 +1227,7 @@ namespace AsciiHero
             skullYaw = Mathf.MoveTowardsAngle(skullYaw, skullYawT, dt * 70);
             skullGo.transform.rotation = Quaternion.Euler(0, skullYaw, 0);
         }
-        bool NearSkull() { return skullGo != null && skullGo.activeSelf && loc == skullL && new Vector2(skullGo.transform.position.x - pos.x, skullGo.transform.position.z - pos.z).magnitude < 1.6f; }
+        bool NearSkull() { return skullGo != null && skullGo.activeSelf && loc == skullL && !LivingBoss(skullL) && new Vector2(skullGo.transform.position.x - pos.x, skullGo.transform.position.z - pos.z).magnitude < 1.6f; }
         void TakeSkull()
         {
             if (sHasSkull) return;
@@ -1285,16 +1250,16 @@ namespace AsciiHero
             var m = L.ToMap(pos);
             foreach (var e in smap.ents)
             {
-                if (e.type != "trigger" || SLocAt(e.p) != L) continue;
+                if (e.type != "trigger" || SLoc(e.location) != L) continue;
                 var tw = SWorld(L, e.p); if ((new Vector2(tw.x - pos.x, tw.z - pos.z)).magnitude > (L.inn != null ? 2.5f : 4.5f)) continue;
                 string s = e.name.Contains("черепом") ? "skull" : e.name.Contains("выбор") ? "choice" : e.name.Contains("трактире") ? "tavern_argument" : null;
-                if (s != null && !sDone.Contains(s)) Play(s);
+                if (s != null && !sDone.Contains(s) && (s != "skull" || !LivingBoss(L))) Play(s);
             }
             // the corpses: a hint the first time he is near one and has a piece missing
             if (!sDone.Contains("corpse_hint") && LimbCount() < 5)
                 foreach (var p in L.piles) if (p.Count > 0 && (new Vector2(pos.x - p.pos.x - L.origin.x, pos.z - p.pos.z - L.origin.z)).magnitude < 3.5f) { Bark(hero.go.transform, "corpse_hint"); break; }
             // the arena: the chief sees the hero come in
-            foreach (var c in smap.circles) if ((m - c.c).magnitude < c.r - 1.5f) foreach (var f in foes) if (f.Boss && !f.Dead && !f.noticed && f.L == L) Notice(f);
+            foreach (var c in L.Arenas) if ((m - c.c).magnitude < c.r - 1.5f) foreach (var f in foes) if (f.Boss && !f.Dead && !f.noticed && f.L == L) Notice(f);
         }
 
         // ================= scenes =================

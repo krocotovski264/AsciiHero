@@ -10,6 +10,29 @@ namespace AsciiHero
         {
             if (!outdoor) return 0;
 
+            if (map.authoredLayout)
+            {
+                float elevation = map.authoredRelief * (Mathf.Sin(p.x * .21f + p.y * .1f)
+                    + .45f * Mathf.Cos(p.x * .38f - p.y * .26f));
+                foreach (var hill in map.layoutHills)
+                    elevation += hill.w * Landform(p, new Vector2(hill.x, hill.y), hill.z, hill.z * .85f);
+                if (map.authoredRelief == 0) return elevation;
+                float scale = 1;
+                foreach (var item in map.layoutProps)
+                    if (item.kind == "pond")
+                    {
+                        var bounds = item.rect;
+                        var offset = p - bounds.center;
+                        float t = new Vector2(2 * offset.x / bounds.width, 2 * offset.y / bounds.height).magnitude;
+                        float blend = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.85f,1.3f,t));
+                        elevation = Mathf.Lerp(-.24f,elevation,blend);
+                    }
+                foreach (var passage in passages)
+                    scale = Mathf.Min(scale,Mathf.SmoothStep(0,1,
+                        Mathf.InverseLerp(1.5f,4f,Vector2.Distance(p,passage.P(region)))));
+                return elevation * scale;
+            }
+
             float x = p.x, z = p.y;
             float height = .87f*Mathf.Sin(x*.135f+z*.103f)
                 + .52f*Mathf.Sin(z*.29f-x*.081f)

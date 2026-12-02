@@ -98,6 +98,8 @@ namespace AsciiHero
                     {
                         elevations[index] = Relief(m);
                         if (InTavernYard(local)) pixels[index] = Ink(0x79674a,1);
+                        else if (InWater(local.x,local.z) && biome != "bridge") pixels[index] = Ink(0x5c9aab,3);
+                        else if (biome == "road" || biome == "bridge") pixels[index] = Ink(0xb99967,4);
                         else if (biome != null) pixels[index] = Ink(0x497042,2);
                         else if (LabAt(m.x,m.y) == 1 && -SdfAt(m.x,m.y) <= 15f) pixels[index] = Ink(0x294a31,5);
                     }
