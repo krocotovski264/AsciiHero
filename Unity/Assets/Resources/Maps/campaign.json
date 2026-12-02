@@ -867,9 +867,9 @@
     ["abandoned","cellar","hatch","stairs",7.5,1.15,0,-1,13.2,4.0,0,-1,0.72],
     ["village_inn","village_inn_up","stairs","stairs",10.45,9.45,0,1,10.45,9.45,0,1,0.72],
     ["meadow_1","ozzi","mouth","threshold",40.6,11.95,0,-1,6.0,9.45,0,1,0.72],
-    ["rat_cave","holupa","hole","mouth",46.45,19.5,1,0,0.65,35.0,-1,0,1.05,true],
+    ["rat_cave","dragon_inn","hole","inn_back",46.45,19.5,1,0,-3.2,-3.55,0,-1,0.78,true],
+    ["dragon_inn","holupa","inn","house",0.0,3.6,0,1,0.65,35.0,-1,0,0.78],
     ["holupa","meadow_1","trail","trail",189.45,35.0,1,0,0.55,22.0,-1,0,1.05],
-    ["meadow_1","meadow_2","trail","trail",49.45,22.0,1,0,0.55,13.0,-1,0,1.05],
-    ["meadow_2","dragon_inn","house","inn",49.45,13.0,1,0,0.0,3.6,0,1,0.78]
+    ["meadow_1","meadow_2","trail","trail",49.45,22.0,1,0,0.55,13.0,-1,0,1.05]
   ]
 }

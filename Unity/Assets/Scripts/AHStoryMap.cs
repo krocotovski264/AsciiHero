@@ -308,9 +308,16 @@ namespace AsciiHero
         {
             var L = new StoryLocation { map = map, region = region, rnd = new System.Random(seed), id = "story:" + region, useVis = false, gridCollide = false };
             L.root = new GameObject("Story_" + region);
-            L.inn = Tavern.Build(mats); L.inn.root.transform.SetParent(L.root.transform, false);
+            float? backDoorX = null;
+            foreach (var passage in allPassages)
+            {
+                if (!passage.Has(region)) continue;
+                L.passages.Add(passage);
+                if (passage.Style(region) == "inn_back") backDoorX = passage.P(region).x;
+            }
+            L.inn = Tavern.Build(mats, backDoorX);
+            L.inn.root.transform.SetParent(L.root.transform, false);
             L.colliders.AddRange(L.inn.colliders); L.bounds = L.inn.bounds; L.spawn = L.inn.spawn;
-            foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             var b = L.bounds; L.gx0 = -b.xMax - 1; L.gy0 = b.yMin - 1; L.gw = Mathf.CeilToInt((b.width + 2) / CELL); L.gh = Mathf.CeilToInt((b.height + 2) / CELL);
             L.walk = new bool[L.gw * L.gh]; L.cellBiome = new string[L.gw * L.gh];
             for (int j = 0; j < L.gh; j++) for (int i = 0; i < L.gw; i++)

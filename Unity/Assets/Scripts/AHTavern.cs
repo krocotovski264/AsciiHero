@@ -290,14 +290,14 @@ namespace AsciiHero
         // box UVs are 0..1 per face; tile planks a little
         static Mesh BoxUV(float w, float h, float d) { return MeshGen.Box(w, h, d); }
 
-        public static Tavern Build(Mats mats)
+        public static Tavern Build(Mats mats, float? backDoorX = null)
         {
             var T = new Tavern { mats = mats };
-            T.Construct();
+            T.Construct(backDoorX);
             return T;
         }
 
-        void Construct()
+        void Construct(float? backDoorX)
         {
             root = new GameObject("Tavern"); cur = root.transform;
             var planksTex = PlanksTexture(); var stoneTex = StoneTexture();
@@ -320,21 +320,24 @@ namespace AsciiHero
             }
             var WN = MkWall("N", new Vector3(0, 0, -1)); var WS = MkWall("S", new Vector3(0, 0, 1));
             var WW = MkWall("W", new Vector3(-1, 0, 0)); var WE = MkWall("E", new Vector3(1, 0, 0));
-            void WallSet(Wall W, bool horiz, float c)
+            void WallSet(Wall W, bool horiz, float c, float? doorX = null)
             {
+                const float doorHalf = .64f;
+                void WallSides(float door, float halfSpan, System.Action<float, float> add)
+                {
+                    float left = door - doorHalf, right = door + doorHalf;
+                    add((left - halfSpan) * .5f, left + halfSpan);
+                    add((right + halfSpan) * .5f, halfSpan - right);
+                }
                 float sg = Mathf.Sign(c);
                 cur = W.tall.transform;
                 if (horiz)
                 {
-                    if (W == WS)
+                    if (doorX is float door)
                     {
-                        foreach (float side in new[] { -1f, 1f })
-                        {
-                            float center = side * (RX + .25f + .64f) * .5f;
-                            B(RX + .25f - .64f, RH, .25f, wallP, center, 0, c);
-                            B(RX - .64f, .18f, .14f, wallB, side*(RX + .64f)*.5f, 0, c - .15f);
-                        }
-                        B(1.28f, RH - 2.18f, .25f, wallP, 0, 2.18f, c);
+                        WallSides(door, RX + .25f, (center, width) => B(width, RH, .25f, wallP, center, 0, c));
+                        WallSides(door, RX, (center, width) => B(width, .18f, .14f, wallB, center, 0, c - sg * .15f));
+                        B(2 * doorHalf, RH - 2.18f, .25f, wallP, door, 2.18f, c);
                     }
                     else
                     {
@@ -342,7 +345,9 @@ namespace AsciiHero
                         B(RX * 2, .18f, .14f, wallB, 0, 0, c + .15f);
                         B(.22f, RH, .12f, wallB, 0, 0, c + .15f);
                     }
-                    foreach (float x in new[] { -5f, -2.5f, 2.5f, 5f }) B(.22f, RH, .12f, wallB, x, 0, c - sg * .15f);
+                    foreach (float x in new[] { -5f, -2.5f, 2.5f, 5f })
+                        if (!doorX.HasValue || Mathf.Abs(x - doorX.Value) >= doorHalf + .11f)
+                            B(.22f, RH, .12f, wallB, x, 0, c - sg * .15f);
                     B(RX * 2, .2f, .14f, wallB, 0, 2.3f, c - sg * .15f);
                 }
                 else
@@ -352,23 +357,24 @@ namespace AsciiHero
                     B(0.14f, 0.2f, RZ * 2, wallB, c - sg * 0.15f, 2.3f, 0);
                 }
                 cur = W.low.transform;
-                if (W == WS)
+                if (doorX is float lowDoor)
                 {
-                    foreach (float side in new[] { -1f, 1f })
+                    WallSides(lowDoor, RX + .25f, (center, width) =>
                     {
-                        float center = side * (RX + .25f + .64f) * .5f;
-                        B(RX + .25f - .64f, .42f, .25f, wallP, center, 0, c);
-                        B(RX + .25f - .64f, .08f, .32f, wallB, center, .42f, c);
-                    }
+                        B(width, .42f, .25f, wallP, center, 0, c);
+                        B(width, .08f, .32f, wallB, center, .42f, c);
+                    });
                 }
                 else if (horiz) { B(RX * 2 + 0.5f, 0.42f, 0.25f, wallP, 0, 0, c); B(RX * 2 + 0.5f, 0.08f, 0.32f, wallB, 0, 0.42f, c); }
                 else { B(0.25f, 0.42f, RZ * 2 + 0.5f, wallP, c, 0, 0); B(0.32f, 0.08f, RZ * 2 + 0.5f, wallB, c, 0.42f, 0); }
                 cur = root.transform;
             }
-            WallSet(WN, true, -RZ - 0.125f); WallSet(WS, true, RZ + 0.125f);
+            WallSet(WN, true, -RZ - 0.125f, backDoorX); WallSet(WS, true, RZ + 0.125f, 0f);
             WallSet(WW, false, -RX - 0.125f); WallSet(WE, false, RX + 0.125f);
             cur = WN.tall.transform;
-            foreach (float x in new[] { -2.5f, 0f, 2.5f }) M(MeshGen.Box(0.1f, 0.1f, 1.8f), wallB, x - 0.6f, 1.3f, -RZ + 0.05f, 0, 0, 0.7f);
+            foreach (float x in new[] { -3.1f, -.6f, 1.9f })
+                if (!backDoorX.HasValue || Mathf.Abs(x - backDoorX.Value) > 1.3f)
+                    M(MeshGen.Box(0.1f, 0.1f, 1.8f), wallB, x, 1.3f, -RZ + 0.05f, 0, 0, 0.7f);
 
             // windows (moonlight)
             foreach (float x in new[] { -1.25f, 3.75f })
@@ -379,12 +385,18 @@ namespace AsciiHero
                 B(0.05f, 1.1f, 0.08f, m("BEAM"), x, 1.12f, -RZ + 0.06f); B(1.0f, 0.05f, 0.08f, m("BEAM"), x, 1.65f, -RZ + 0.06f);
             }
             cur = root.transform;
-            // Keep the exit visible when the foreground wall is cut away.
-            B(1.08f, 2.08f, .09f, m("WOOD"), 0, 0, RZ + .035f);
-            for (int k = 0; k < 3; k++) B(1.06f, .07f, .09f, m("STEEL"), 0, .35f + k*.65f, RZ - .005f);
-            M(MeshGen.Torus(.06f, .012f, 12, 6), m("GOLD"), -.36f, 1f, RZ - .07f);
-            foreach (float side in new[] { -.59f, .59f }) B(.14f, 2.18f, .27f, wallB, side, 0, RZ + .03f);
-            B(1.32f, .14f, .27f, wallB, 0, 2.08f, RZ + .03f);
+            // Keep both story exits visible when the foreground wall is cut away.
+            void Door(float x, float side)
+            {
+                float z = side * RZ;
+                B(1.08f, 2.08f, .09f, m("WOOD"), x, 0, z + side * .035f);
+                for (int k = 0; k < 3; k++) B(1.06f, .07f, .09f, m("STEEL"), x, .35f + k*.65f, z - side * .005f);
+                M(MeshGen.Torus(.06f, .012f, 12, 6), m("GOLD"), x - side * .36f, 1f, z - side * .07f);
+                foreach (float post in new[] { -.59f, .59f }) B(.14f, 2.18f, .27f, wallB, x + post, 0, z + side * .03f);
+                B(1.32f, .14f, .27f, wallB, x, 2.08f, z + side * .03f);
+            }
+            Door(0, 1);
+            if (backDoorX.HasValue) Door(backDoorX.Value, -1);
 
             // ---- bar counter ----
             float bx = 1.3f, bz = -2.35f, bw = 4.4f;
