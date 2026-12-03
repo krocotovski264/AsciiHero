@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.55 · Unity";
+        public const string VERSION = "beta 0.1.56 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -3347,7 +3347,7 @@ namespace AsciiHero
         {
             public string version, date, loc, sex, armor, weapon; public float x, z, heading, height; public int hp, build;
             public bool[] limbs; public float[] body; public string[] items; public float clock; public int[] limbHp; public bool[] limbBroken;
-            public string[] storyDone, storyFlags, deadFoes, openChests; public bool skull; public int yorickIdle;
+            public string[] storyDone, storyFlags, deadFoes, openChests; public bool skull; public int yorickIdle, storyLayout;
         }
         const int AUTO = -1;
         static string SavePath(int i) { return System.IO.Path.Combine(Application.persistentDataPath, i == AUTO ? "autosave.json" : "save" + (i + 1) + ".json"); }
@@ -3426,7 +3426,7 @@ namespace AsciiHero
                     {
                         sDone.Add("wake"); sDone.Add("letter"); player.StopCut(); sDir = null; letterOn = false;
                     }
-                    StoryGo(sl, relocated ? sl.SpawnW : new Vector3(d.x, 0, d.z), d.heading);
+                    RestoreStoryPosition(d, sl, relocated);
                 }
                 ShowToast("Загружено: " + SlotName(i)); return;
             }

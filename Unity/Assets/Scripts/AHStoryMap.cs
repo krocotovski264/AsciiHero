@@ -136,9 +136,10 @@ namespace AsciiHero
         public List<Vector2> Poly(Tile t)
         {
             float x = t.i * tile, y = t.j * tile, X = x + tile, Y = y + tile;
+            if (t.s == "F")
+                return new List<Vector2> { new Vector2(x,y), new Vector2(X,y), new Vector2(X,Y), new Vector2(x,Y) };
             var P = new Dictionary<string, Vector2> { { "NW", new Vector2(x, y) }, { "NE", new Vector2(X, y) }, { "SE", new Vector2(X, Y) }, { "SW", new Vector2(x, Y) } };
             var l = new List<Vector2>();
-            if (t.s == "F") { l.Add(P["NW"]); l.Add(P["NE"]); l.Add(P["SE"]); l.Add(P["SW"]); return l; }
             string opp = t.s == "NW" ? "SE" : t.s == "NE" ? "SW" : t.s == "SE" ? "NW" : "NE";
             foreach (var k in new[] { "NW", "NE", "SE", "SW" }) if (k != opp) l.Add(P[k]);
             return l;
@@ -345,7 +346,7 @@ namespace AsciiHero
                     var m = new Vector2(gx0 + (i + 0.5f) * CELL, gy0 + (j + 0.5f) * CELL);
                     string b = TileBiomeAt(m);
                     if (b == null) foreach (var c in myCircles) if ((m - c.c).sqrMagnitude < c.r * c.r) { b = c.b; break; }
-                    if (b != null) { walk[j * gw + i] = true; cellBiome[j * gw + i] = b; }
+                    if (b != null) { walk[j * gw + i] = b != "water"; cellBiome[j * gw + i] = b; }
                 }
             // the walls drawn on the map block their cells (except where a passage goes through)
             foreach (var w in map.walls)
@@ -388,7 +389,7 @@ namespace AsciiHero
             var n = Vector3.Cross(bb - a, c - a);
             if (Vector3.Dot(n, face) < 0) { Tri(b, a, c, bb); Tri(b, a, d, c); } else { Tri(b, a, bb, c); Tri(b, a, c, d); }
         }
-        static string FloorMat(string b) { return b == "cave" || b == "burrow" ? "CAVEFLOOR" : (b == "tavern" || b == "room") ? "FLOOR" : b == "meadow" ? "GROUND" : b == "bridge" ? "WOOD" : b == "road" ? "ROAD" : b == "snow" ? "SAND" : b == "wastes" ? "SAND" : "GROUND"; }
+        static string FloorMat(string b) { return b == "cave" || b == "burrow" ? "CAVEFLOOR" : (b == "tavern" || b == "room") ? "FLOOR" : b == "meadow" ? "GROUND" : b == "bridge" ? "WOOD" : b == "road" ? "ROAD" : b == "water" ? "WATER" : b == "sand" || b == "snow" ? "SAND" : b == "wastes" ? "SAND" : "GROUND"; }
         string WallStyle(string b) { return b == "cave" || b == "crystal" ? "rock" : b == "tavern" || b == "city" || b == "grim" ? "plank" : "hedge"; }
 
         System.Collections.IEnumerator GeometryCo(Mats mats)
@@ -404,7 +405,10 @@ namespace AsciiHero
                 var poly = map.Poly(t); var mb = Block(FloorMat(t.b), poly[0]);
                 for (int k = 1; k + 1 < poly.Count; k++)
                 {
-                    if (outdoor) ReliefTriangle(mb,poly[0],poly[k+1],poly[k],reliefLevels);
+                    if (t.b == "water")
+                        TriUp(mb,L3(poly[0],-.12f),L3(poly[k+1],-.12f),L3(poly[k],-.12f));
+                    else if (outdoor && (!map.authoredLayout || map.authoredRelief != 0))
+                        ReliefTriangle(mb,poly[0],poly[k+1],poly[k],reliefLevels);
                     else TriUp(mb,L3(poly[0]),L3(poly[k+1]),L3(poly[k]));
                 }
             }
@@ -432,7 +436,21 @@ namespace AsciiHero
                 var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(kv.Value.v); m.SetTriangles(kv.Value.t, 0);
                 if (outdoor) MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
                 m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
-                MeshGen.Obj(m, mats[matName], T, Vector3.zero, Quaternion.identity, false, "Ground");
+                var surface = MeshGen.Obj(m, mats[matName], T, Vector3.zero, Quaternion.identity, false, "Ground");
+                if (matName == "WATER")
+                {
+                    var waves = new List<Vector3>();
+                    var phases = new List<Vector2>();
+                    for (int i = 0; i + 2 < kv.Value.t.Count; i += 6)
+                    {
+                        var indices = kv.Value.t;
+                        var vertices = kv.Value.v;
+                        var point = (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3;
+                        waves.Add(point + Vector3.up * .016f);
+                        phases.Add(new Vector2(Rr(0,1),Rr(0,1)));
+                    }
+                    if (waves.Count > 0) GlyphLayer.MakeWater(surface.transform, waves, phases);
+                }
             }
             tLog += Lap("пол"); yield return null;
             Fields(); tLog += Lap("поля"); yield return null;
@@ -442,7 +460,7 @@ namespace AsciiHero
             tLog += Lap("проходы");
             if (map.authoredLayout) yield return BuildCampaignDecor(mats);
             Decor(mats); tLog += Lap("убранство");
-            if (outdoor && AreaOf("meadow") > 1)
+            if (outdoor && (AreaOf("meadow") > 1 || AreaOf("forest") > 1))
             {
                 yield return WoodlandBackdrop(mats);
                 tLog += Lap("окраина");
@@ -459,7 +477,7 @@ namespace AsciiHero
         const float BAND = 1.6f;
         // styles: 0 cave rock, 1 meadow (no rock: the forest stands there), 2 inn planks, 3 a mountain over a cave seen from outside
         static readonly float[] H_TOP = { 2.9f, 0f, 2.9f, 7f }, CREST = { 0.9f, 0f, 0f, 2.2f }, LEAN = { 0.1f, 0f, 0f, 0.5f }, ROUGH = { 1f, 0f, 0f, 1f }, BANDS = { 1.6f, 0f, 1.6f, 9f };
-        static byte Code(string b) { return (byte)(b == "meadow" || b == "road" || b == "bridge" ? 1 : b == "room" || b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
+        static byte Code(string b) { return (byte)(b == "meadow" || b == "forest" || b == "sand" || b == "road" || b == "bridge" ? 1 : b == "room" || b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
         float nOx, nOz;
         void Fields()
         {

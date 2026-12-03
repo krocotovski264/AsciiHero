@@ -15,6 +15,16 @@ namespace AsciiHero
             return false;
         }
 
+        Vector2? campaignWard;
+        internal bool InsideCampaignWard(Vector3 world, out Vector2 away)
+        {
+            away = Vector2.zero;
+            if (!campaignWard.HasValue) return false;
+            var center = ToWorld(campaignWard.Value);
+            away = new Vector2(world.x - center.x, world.z - center.z);
+            return away.sqrMagnitude < 100f;
+        }
+
         System.Collections.IEnumerator BuildCampaignDecor(Mats mats)
         {
             foreach (var wall in map.walls)
@@ -56,8 +66,10 @@ namespace AsciiHero
                         CampaignBox(mats, root.transform, "Water", "WATER", L3(rect.center,-.12f),
                             new Vector3(rect.width, .05f, rect.height));
                         break;
-                    case "dog": case "goose":
-                        var animal = AnimalModel.Place(prop.kind == "goose" ? "duck" : "dog", mats,
+                    case "dog": case "goose": case "chicken": case "doghouse":
+                        string animalAsset = prop.kind == "goose" ? "duck" : prop.kind == "chicken" ? "hen" :
+                            prop.kind == "doghouse" ? "kennel" : "dog";
+                        var animal = AnimalModel.Place(animalAsset, mats,
                             root.transform, MeadowPoint(rect.center));
                         if (animal != null) animal.root.localRotation = Quaternion.Euler(0,Rr(0,360),0);
                         break;
@@ -102,7 +114,37 @@ namespace AsciiHero
                                 new Rect(at.x - .45f,at.y - .45f,.9f,.9f), Rr(0,360));
                         }
                         break;
+                    case "hut":
+                        var at = MeadowPoint(rect.center);
+                        float radius = rect.width * .5f;
+                        MeshGen.Obj(MeshGen.Cylinder(radius, radius, 2.45f, 18),
+                            NatureLib.SeeThrough(mats["WOOD"]), root.transform, at + Vector3.up * 1.225f, Quaternion.identity, true, "Hut wall");
+                        MeshGen.Obj(MeshGen.Cylinder(radius * 1.13f, .18f, 2.1f, 18),
+                            NatureLib.SeeThrough(mats["ROOF"]), root.transform, at + Vector3.up * 3.5f, Quaternion.identity, true, "Hut roof");
+                        colliders.Add(Collider2.Circle(at.x,at.z,radius));
+                        occluders.Add(new Vector4(at.x,at.z,radius,4.5f));
+                        var face = Quaternion.Euler(0,prop.yaw,0);
+                        MeshGen.Obj(MeshGen.Box(1.13f,1.98f,.12f), mats["BEAM"], root.transform,
+                            at + face * new Vector3(0,.99f,radius), face, true, "Hut door");
+                        break;
+                    case "glow_tree":
+                        PlaceCampaignModel(mats,"willow",rect,prop.yaw);
+                        var lamp = new GameObject("Dryad light").transform;
+                        lamp.SetParent(root.transform,false);
+                        lamp.localPosition = MeadowPoint(rect.center,1.8f);
+                        var glow = lamp.gameObject.AddComponent<Light>();
+                        glow.type = LightType.Point;
+                        glow.color = new Color(.44f,.98f,.54f);
+                        glow.range = 5f;
+                        glow.intensity = 1.3f;
+                        GlyphLayer.MakeMotes(lamp,Vector3.zero,Quaternion.identity,Vector3.one,
+                            new List<Vector3> { Vector3.zero, new Vector3(.65f,.4f,.3f), new Vector3(-.6f,.2f,-.2f) },
+                            new List<Vector2> { Vector2.zero, Vector2.one * .35f, Vector2.one * .72f },1,
+                            new Color(.55f,1f,.56f),new Vector4(.075f,0,0,.32f));
+                        break;
                     case "table": case "bar": case "bed": case "shelf": case "bench_seat":
+                    case "totem": case "ward_totem": case "waystone": case "boat": case "burrow": case "shore_lantern":
+                    case "pool_table": case "screen": case "projector":
                     case "stove": case "anvil": case "hearth": case "hatch": case "rug":
                     case "stairs": case "altar": case "spear_rack": case "grate":
                         PlaceCampaignFurniture(mats, prop);
@@ -122,11 +164,13 @@ namespace AsciiHero
             {
                 ground.Clear();
                 seeds.Clear();
-                for (int i = 0; i < 1350; i++)
+                int grassCount = bounds.width > 220 ? 340 : 800;
+                for (int i = 0; i < grassCount; i++)
                 {
                     var p = new Vector2(x + Rr(0, 10), z + Rr(0, 10));
-                    if (BiomeAt(p) != "meadow" || !Walk(p) || CampaignReserved(p) ||
-                        InTavernYard(L3(p)) || WaterK(p) < 1.12f) continue;
+                    string biome = BiomeAt(p);
+                    if ((biome != "meadow" && (biome != "forest" || i % 3 != 0)) ||
+                        !Walk(p) || CampaignReserved(p) || InTavernYard(L3(p)) || WaterK(p) < 1.12f) continue;
                     ground.Add(MeadowPoint(p));
                     seeds.Add(Rr(0, 1));
                 }
@@ -134,10 +178,20 @@ namespace AsciiHero
                     GlyphLayer.MakeGrass(ground, seeds, root.transform,
                         Mats.Hex(0x287f3d), Mats.Hex(0x80c75b), 1.35f);
 
+                int canopyCount = bounds.width > 220 ? 7 : 12;
+                for (int i = 0; i < canopyCount; i++)
+                {
+                    var p = new Vector2(x + Rr(.7f, 9.3f), z + Rr(.7f, 9.3f));
+                    if (BiomeAt(p) != "forest" || CampaignReserved(p) || PassageNearby(p) || !Walk(p)) continue;
+                    string tree = i % 4 == 0 ? "birch3" : i % 4 == 1 ? "oak3" : "pine2";
+                    float width = Rr(2.6f,4.7f);
+                    PlaceCampaignModel(mats,tree,new Rect(p.x-width/2,p.y-width/2,width,width),Rr(0,360));
+                }
+
                 for (int i = 0; i < 4; i++)
                 {
                     var p = new Vector2(x + Rr(0, 10), z + Rr(0, 10));
-                    if (BiomeAt(p) != "meadow" || CampaignReserved(p) || InTavernYard(L3(p)) ||
+                    if ((BiomeAt(p) != "meadow" && BiomeAt(p) != "forest") || CampaignReserved(p) || InTavernYard(L3(p)) ||
                         WaterK(p) < 1.2f) continue;
                     string kind = i == 0 ? "bush1" : i == 1 ? "flower3" : i == 2 ? "fern3" : "rock3";
                     NatureLib.Place(kind, mats, root.transform, MeadowPoint(p), Rr(0, 360), Rr(.48f, .9f), null, false);
@@ -145,6 +199,13 @@ namespace AsciiHero
                 yield return null;
             }
             BuildMeadowInsects(mats);
+        }
+
+        bool PassageNearby(Vector2 point)
+        {
+            foreach (var passage in passages)
+                if ((point - passage.P(region)).sqrMagnitude < 12f) return true;
+            return false;
         }
 
         void FenceCampaignPen(Mats mats, Rect rect)
@@ -227,12 +288,30 @@ namespace AsciiHero
             bool blocks = true;
             switch (prop.kind)
             {
-                case "table": case "bench_seat":
-                    float height = prop.kind == "table" ? .75f : .42f;
+                case "table": case "bench_seat": case "pool_table":
+                    float height = prop.kind == "bench_seat" ? .42f : .75f;
                     Surface("WOOD", height, .1f);
                     for (int x = -1; x <= 1; x += 2)
                     for (int z = -1; z <= 1; z += 2)
                         Box("BEAM", x * w * .38f, height * .47f, z * d * .38f, .1f,height *.94f,.1f);
+                    if (prop.kind == "pool_table")
+                    {
+                        Box("MOSS",0,height+.055f,0,w*.87f,.035f,d*.86f);
+                        foreach (float side in new[] {-1f, 1f})
+                        {
+                            Box("BEAM",side*w*.47f,height+.075f,0,w*.06f,.06f,d);
+                            Box("BEAM",0,height+.075f,side*d*.47f,w,.06f,d*.06f);
+                        }
+                    }
+                    break;
+                case "screen":
+                    Box("BEAM",0,1.3f,0,w,1.44f,Mathf.Max(.08f,d));
+                    Box("LINEN",0,1.31f,-d*.5f,w*.9f,1.24f,.024f);
+                    blocks = false;
+                    break;
+                case "projector":
+                    Surface("WOOD",.37f,.74f);
+                    Box("DARK",0,.89f,0,w*.65f,.27f,d*.61f);
                     break;
                 case "bed":
                     Surface("WOOD",.28f,.22f);
@@ -252,6 +331,39 @@ namespace AsciiHero
                 case "stove": case "hearth":
                     Surface("ROCK",.25f,.5f); Surface("WETROCK",.57f,.14f);
                     CampaignLamp(holder,new Vector3(0,.62f,0),true);
+                    break;
+                case "ward_totem":
+                    campaignWard = r.center;
+                    goto case "totem";
+                case "totem":
+                    Box("ROCK",0,.18f,0,w,.36f,d);
+                    Box("BEAM",0,1.78f,0,w*.5f,2.85f,d*.5f);
+                    Box("RED",0,2.34f,0,w*.66f,.28f,d*.6f);
+                    Box("LINEN",0,2.81f,0,w*.72f,.24f,d*.69f);
+                    NatureLib.Place("skull", mats, holder, new Vector3(0,3.2f,0),0,1.7f);
+                    break;
+                case "shore_lantern":
+                    Box("ROCK",0,.1f,0,w,.2f,d);
+                    Box("BEAM",0,1.15f,0,.14f,2.1f,.14f);
+                    Box("STEEL",0,2.22f,0,.39f,.08f,.39f);
+                    CampaignLamp(holder,new Vector3(0,2.1f,0),true);
+                    blocks = false;
+                    break;
+                case "waystone":
+                    MeshGen.Obj(Cave.CaveMesh("stone",new Vector3(w,.5f,d),false),mats["WETROCK"],
+                        holder,new Vector3(0,.16f,0),Quaternion.Euler(0,26,0),true,"Waystone");
+                    blocks = false;
+                    break;
+                case "boat":
+                    Surface("WOOD",.17f,.25f);
+                    Box("BEAM",0,.36f,d*.42f,w,.38f,.12f);
+                    Box("BEAM",0,.36f,-d*.42f,w,.38f,.12f);
+                    Box("WOOD",0,.4f,0,.17f,.08f,d);
+                    blocks = false;
+                    break;
+                case "burrow":
+                    Surface("DARK",.018f,.026f);
+                    blocks = false;
                     break;
                 case "altar":
                     Surface("ROCK",.35f,.7f); Surface("WETROCK",.77f,.15f);

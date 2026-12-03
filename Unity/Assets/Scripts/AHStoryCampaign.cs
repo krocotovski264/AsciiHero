@@ -12,6 +12,7 @@ namespace AsciiHero
             public StoryMap map;
         }
 
+        public string yorickArrival;
         public readonly StoryMap story = new StoryMap();
         public readonly List<Area> areas = new List<Area>();
         public readonly List<StoryPassage> passages = new List<StoryPassage>();
@@ -26,7 +27,7 @@ namespace AsciiHero
             var asset = Resources.Load<TextAsset>("Maps/campaign");
             if (asset == null) throw new System.InvalidOperationException("Не найдена карта сюжетной кампании");
             var data = (Dictionary<string, object>)MiniJson.Parse(asset.text);
-            var result = new StoryCampaign();
+            var result = new StoryCampaign { yorickArrival = MiniJson.S(data, "yorickArrival") };
             foreach (Dictionary<string, object> entry in MiniJson.L(data, "areas"))
             {
                 var area = new Area

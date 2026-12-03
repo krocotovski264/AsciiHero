@@ -17,7 +17,8 @@ namespace AsciiHero
         bool story; StoryMap smap; StoryLocation sMain; readonly List<StoryLocation> sLocs = new List<StoryLocation>();
         readonly List<StoryPassage> sPass = new List<StoryPassage>();
         readonly HashSet<string> sFlags = new HashSet<string>(), sDone = new HashSet<string>();
-        float passCd; string sBiome; bool sHasSkull;
+        float passCd; string sBiome, yorickArrival; bool sHasSkull;
+        const string YorickTravelPending = "yorick_travel_pending";
         static readonly Vector3 STORY_AT = new Vector3(0, 0, 4000);
 
         StoryLocation SLoc(string region) { foreach (var l in sLocs) if (l.region == region) return l; return null; }
@@ -27,6 +28,7 @@ namespace AsciiHero
         System.Collections.IEnumerator BuildStoryCo()
         {
             var campaign = StoryCampaign.Load();
+            yorickArrival = campaign.yorickArrival;
             yield return null;
             sPass.Clear();
             sPass.AddRange(campaign.passages);
@@ -87,6 +89,30 @@ namespace AsciiHero
                 case "inn0": return SLoc("dragon_inn");
                 default: return sMain;
             }
+        }
+
+        void RestoreStoryPosition(SaveData save, StoryLocation location, bool relocated)
+        {
+            var at = relocated ? location.SpawnW : new Vector3(save.x, 0, save.z);
+            if (save.storyLayout == 0 && !relocated)
+            {
+                var oldPoint = location.ToMap(at);
+                if (location.region == "rat_cave")
+                {
+                    if (save.skull)
+                    {
+                        location = SLoc(yorickArrival) ?? location;
+                        at = location.SpawnW;
+                    }
+                    else at = location.ToWorld(oldPoint * 2f);
+                }
+                else if (location.region == "holupa" && oldPoint.x < 70f)
+                {
+                    location = SLoc("holupa_outskirts") ?? location;
+                    at = location.ToWorld(oldPoint);
+                }
+            }
+            StoryGo(location, at, save.heading);
         }
 
         void StartStory(bool fresh)
@@ -264,9 +290,12 @@ namespace AsciiHero
                 {
                     if (e.type == "enemy")
                     {
-                        string kind = e.name.Contains("Босс") ? "boss" : e.name.Contains("зомби") ? "zombie" : "rat";
+                        string kind = e.name.Contains("Босс") ? "boss" :
+                            e.name.Contains("зомби") || e.id == "heavy_knight" ? "zombie" : "rat";
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
-                        foes.Add(MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f));
+                        var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f);
+                        if (e.id == "heavy_knight") foe.hp = foe.maxHp *= 2;
+                        foes.Add(foe);
                     }
                     else if (e.type == "corpse")
                     {
@@ -295,10 +324,24 @@ namespace AsciiHero
                             foes.Add(f);
                             continue;
                         }
-                        bool female = e.name.Contains("Хозяйка") || e.name.Contains("Жена");
+                        bool female = e.name.Contains("Хозяйка") || e.name.Contains("Жена") ||
+                            e.name == "Жительница" || e.name.Contains("дриада");
                         var cfgN = new CharConfig { sex = female ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = female ? 166 : 176, armor = "cloth", weapon = "none" };
                         if (e.name.Contains("Хозяин") && L.inn != null) w = L.inn.bartender + L.origin;          // behind his counter
                         var ch = Character.Build(cfgN, actorMats, e.name); ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
+                        if (e.name.Contains("Орк-") || e.name.Contains("орков") || e.name == "Шаман" ||
+                            e.name == "Житель общежития" || e.name.Contains("дриада"))
+                        {
+                            var skin = actorMats.Tint("SKIN", e.name.Contains("дриада") ? 0x7d9e67u : 0x84904bu);
+                            foreach (var renderer in ch.go.GetComponentsInChildren<Renderer>(true))
+                            {
+                                var materials = renderer.sharedMaterials;
+                                bool changed = false;
+                                for (int i = 0; i < materials.Length; i++)
+                                    if (materials[i] == actorMats["SKIN"]) { materials[i] = skin; changed = true; }
+                                if (changed) renderer.sharedMaterials = materials;
+                            }
+                        }
                         GlyphLayer.Build(ch.go);
                         var fo = new Folk { id = e.id, name = e.name, ch = ch, act = new MotionActor(ch), L = L, p = w, yaw = (float)R.NextDouble() * 6.28f, drunk = e.name.Contains("Пьяница") };
                         fo.scene = e.name.Contains("Купец") ? "merchant" : e.name.Contains("Хозяйка") ? "hostess" : e.name.Contains("Пьяница") ? "drunkard" : null;
@@ -309,7 +352,8 @@ namespace AsciiHero
                         if (e.name.Contains(":") && !e.name.Contains("шлем")) continue;
                         L.piles.Add(DeadKnight(L, w, (float)R.NextDouble() * 360, new List<int> { 0, 1, 2, 3, 4 }));
                     }
-                    else if (e.type == "item") chests.Add(MakeChest(e, L, w, (float)R.NextDouble() * 360));
+                    else if (e.type == "item" || e.type == "letter")
+                        chests.Add(MakeChest(e, L, w, (float)R.NextDouble() * 360));
                 }
                 catch (System.Exception ex) { Debug.LogWarning("Не удалось поставить «" + e.name + "»: " + ex.Message); }
             }
@@ -337,6 +381,13 @@ namespace AsciiHero
         {
             var c = new Chest { id = e.id, name = e.name, note = e.note, L = L, p = w };
             c.go = new GameObject("Chest_" + e.id); c.go.transform.SetParent(L.root.transform, false); c.go.transform.position = w; c.go.transform.rotation = Quaternion.Euler(0, yaw, 0);
+            if (e.type == "letter")
+            {
+                MeshGen.Obj(MeshGen.Box(.19f,.018f,.26f),mats["LINEN"],c.go.transform,
+                    Vector3.up*.03f,Quaternion.identity,false,"Letter");
+                GlyphLayer.Build(c.go);
+                return c;
+            }
             bool small = !e.name.StartsWith("Сундук");
             float W = small ? 0.4f : 0.9f, H = small ? 0.3f : 0.45f, D = small ? 0.35f : 0.55f;
             MeshGen.Obj(MeshGen.Box(W, H, D), mats["WOOD"], c.go.transform, new Vector3(0, H / 2, 0), Quaternion.identity, true, "Box");
@@ -516,7 +567,15 @@ namespace AsciiHero
                 var fwd = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
                 bool alive = hp > 0 && respawnT <= 0;
                 Vector2? dir2 = null; float mag = 0; Vector2? lockP = null;
-                if (f.kind == "drunk")
+                Vector2 retreat = Vector2.zero;
+                bool repelled = f.kind == "zombie" && f.id != "heavy_knight" && L.InsideCampaignWard(f.p, out retreat);
+                if (repelled)
+                {
+                    if (f.noticed) f.noticed = false;
+                    dir2 = retreat.sqrMagnitude > .001f ? retreat.normalized : Vector2.right;
+                    mag = .95f;
+                }
+                else if (f.kind == "drunk")
                 {   // they sway, mutter, turn to the hero when he stands near; never fight
                     if (dist < 3.5f) { f.act.heading = Mathf.LerpAngle(f.act.heading * Mathf.Rad2Deg, Mathf.Atan2(toH.x, toH.y) * Mathf.Rad2Deg, dt * 2) * Mathf.Deg2Rad; }
                     if (dist < 4f && !sDone.Contains("drunk_rats")) Play("drunk_rats");
@@ -555,7 +614,7 @@ namespace AsciiHero
                 f.act.Animate(tNow, dt);
                 if (f.kind != "zombie") RatBody(f, dist, dt);
                 if (f.bones != null) f.bones.Follow();
-                if (f.kind != "drunk") { StrikeHero(f, dist, toH); Bite(f, dist, toH, dt); }
+                if (!repelled && f.kind != "drunk") { StrikeHero(f, dist, toH); Bite(f, dist, toH, dt); }
             }
             // the hero is pushed out of the living
             foreach (var f in foes)
@@ -1210,9 +1269,27 @@ namespace AsciiHero
             foreach (var c in chests)
             {
                 if (c.L != L) continue;
-                if (c.open) { c.openT = Mathf.Min(1, c.openT + dt * 2.5f); c.lid.transform.localRotation = Quaternion.Euler(-100 * Mathf.SmoothStep(0, 1, c.openT), 0, 0); continue; }
+                if (c.open)
+                {
+                    if (c.lid == null) c.go.SetActive(false);
+                    else
+                    {
+                        c.openT = Mathf.Min(1, c.openT + dt * 2.5f);
+                        c.lid.transform.localRotation = Quaternion.Euler(-100 * Mathf.SmoothStep(0, 1, c.openT), 0, 0);
+                    }
+                    continue;
+                }
                 if (new Vector2(c.p.x - pos.x, c.p.z - pos.z).magnitude > 1.3f || hp <= 0) continue;
-                c.open = true; Sound("door_open", 0.5f, c.p);
+                c.open = true;
+                if (c.lid == null)
+                {
+                    c.go.SetActive(false);
+                    inventory.Add(c.name);
+                    ShowToast("Подобрано: " + c.name);
+                    Sound("cloth", .5f, c.p);
+                    continue;
+                }
+                Sound("door_open", 0.5f, c.p);
                 if (c.name.Contains("оружием")) { Play("weapon_chest"); if (cfg.weapon == "none") SetWeapon("sword"); inventory.Add("Записка о Большой Крысе"); }
                 else if (c.name.Contains("Зелья")) { RestoreBody(); ShowToast("Зелья: доспех цел, целостность 100%"); }
                 else if (c.name.Contains("шлемом")) { inventory.Add("Шлем крысолюдов"); ShowToast("Найден шлем крысолюдов"); }
@@ -1232,7 +1309,25 @@ namespace AsciiHero
         {
             if (sHasSkull) return;
             sHasSkull = true; if (skullGo != null) skullGo.SetActive(false);
-            inventory.Add("Череп Ёрика"); ShowToast("Череп Ёрика теперь с тобой"); Sound("cloth", 0.5f, pos);
+            inventory.Add("Череп Ёрика");
+            ShowToast("Череп Ёрика теперь с тобой");
+            Sound("cloth", 0.5f, pos);
+            if (string.IsNullOrEmpty(yorickArrival)) return;
+            if (sDir == null) player.PlayCut("pickup");
+            sFlags.Add(YorickTravelPending);
+        }
+
+        void TravelWithYorick()
+        {
+            if (!sFlags.Contains(YorickTravelPending) || (!player.CutHeld && player.CutProgress < .97f)) return;
+            var meadow = SLoc(yorickArrival);
+            if (meadow == null) return;
+            sFlags.Remove(YorickTravelPending);
+            passCd = 1.5f;
+            player.StopCut();
+            Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
+            autoT = 0;
+            AutoSave(true);
         }
 
         MeadowSign shownMeadowSign;
@@ -1391,7 +1486,7 @@ namespace AsciiHero
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
             HeroHitsFoes(); UpdateFoes(dt); UpdateKnives(dt); UpdateFolk(dt); UpdateChests(dt); UpdateSkull(dt);
-            StoryTriggers(); StoryPassages(dt); UpdateDirector(dt); StoryIdleTalk(dt);
+            StoryTriggers(); StoryPassages(dt); UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt);
             hero.go.transform.position = pos + Vector3.down * heroSink;
         }
 
@@ -1705,9 +1800,9 @@ namespace AsciiHero
         Rect SkullRect(Rect lp) { float r = lp.width * 0.27f * 1.2f; return new Rect(Mathf.Max(safe.x + 4 * k, lp.x - r * 1.55f), Screen.height * 0.10f, 2 * r, 2 * r); }      // (10 % from the top)
         // ================= saving =================
         float autoT, lastAuto = -99; bool autoAfterScene;
-        void AutoSave()
+        void AutoSave(bool immediate = false)
         {
-            if (!story || !world || hp <= 0 || Time.time - lastAuto < 3f) return;
+            if (!story || !world || hp <= 0 || (!immediate && Time.time - lastAuto < 3f)) return;
             lastAuto = Time.time; SaveGame(AUTO);
         }
         /// what the story keeps in a save: the scenes seen, the choices made, the dead, the chests opened, the skull
@@ -1717,7 +1812,7 @@ namespace AsciiHero
             d.storyDone = new List<string>(sDone).ToArray(); d.storyFlags = new List<string>(sFlags).ToArray();
             var dead = new List<string>(); foreach (var f in foes) if (f.Dead) dead.Add(f.id); d.deadFoes = dead.ToArray();
             var op = new List<string>(); foreach (var c in chests) if (c.open) op.Add(c.id); d.openChests = op.ToArray();
-            d.skull = sHasSkull; d.yorickIdle = yorickIdleN;
+            d.skull = sHasSkull; d.yorickIdle = yorickIdleN; d.storyLayout = 1;
         }
         void StoryLoadFrom(SaveData d)
         {
