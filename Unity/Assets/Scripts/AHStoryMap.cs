@@ -103,9 +103,11 @@ namespace AsciiHero
         public struct Wall { public Vector2 a, b; }
         public struct Circle { public Vector2 c; public float r; public string b, name; }
         public class Ent { public string id, type, name, note, location; public Vector2 p; public float height; public bool stat; }
+        public readonly List<Rect> bridgeFootprints = new List<Rect>();
         public struct LayoutProp { public string kind; public Rect rect; public float yaw; }
         public bool authoredLayout, interior, rockOutline;
         public float authoredRelief;
+        public Vector2 layoutSpawn;
         public readonly List<LayoutProp> layoutProps = new List<LayoutProp>();
         public readonly List<Vector4> layoutHills = new List<Vector4>();
         public class Exit { public Rect r; public string to, name; }
@@ -304,6 +306,7 @@ namespace AsciiHero
             if (withCircles) L.myCircles.AddRange(map.circles);
             foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             o[0] = L;
+            if (outdoor && map.authoredLayout) L.PrepareCampaignTerrain();
             L.Grid(); yield return null;
             yield return L.GeometryCo(mats);
             L.PlaceAt(at); yield return null;
@@ -353,7 +356,11 @@ namespace AsciiHero
                     var m = new Vector2(gx0 + (i + 0.5f) * CELL, gy0 + (j + 0.5f) * CELL);
                     string b = TileBiomeAt(m);
                     if (b == null) foreach (var c in myCircles) if ((m - c.c).sqrMagnitude < c.r * c.r) { b = c.b; break; }
-                    if (b != null) { walk[j * gw + i] = b != "water"; cellBiome[j * gw + i] = b; }
+                    if (b != null)
+                    {
+                        walk[j * gw + i] = shore != null ? CampaignDepth(m) <= WaterDepth.WAIST : b != "water";
+                        cellBiome[j * gw + i] = b;
+                    }
                 }
             // the walls drawn on the map block their cells (except where a passage goes through)
             foreach (var w in map.walls)
@@ -409,12 +416,20 @@ namespace AsciiHero
             foreach (var t in myTiles)
             {
                 if (++floorTiles % 512 == 0) yield return null;
-                var poly = map.Poly(t); var mb = Block(FloorMat(t.b), poly[0]);
+                var poly = map.Poly(t);
+                bool campaign = outdoor && map.authoredLayout;
+                string floorMaterial = campaign && t.b == "water" ? "MUD" : FloorMat(t.b);
+                var mb = Block(floorMaterial,poly[0]);
+                Vector2 center = poly[0] + Vector2.one*(map.tile*.5f);
+                MB water = campaign && shore != null && CampaignShore(center) > -map.tile
+                    ? Block("WATER",poly[0]) : null;
                 for (int k = 1; k + 1 < poly.Count; k++)
                 {
-                    if (t.b == "water")
+                    if (water != null)
+                        TriUp(water,L3(poly[0],WATER_Y),L3(poly[k+1],WATER_Y),L3(poly[k],WATER_Y));
+                    if (!campaign && t.b == "water")
                         TriUp(mb,L3(poly[0],-.12f),L3(poly[k+1],-.12f),L3(poly[k],-.12f));
-                    else if (outdoor && (!map.authoredLayout || map.authoredRelief != 0))
+                    else if (outdoor)
                         ReliefTriangle(mb,poly[0],poly[k+1],poly[k],reliefLevels);
                     else TriUp(mb,L3(poly[0]),L3(poly[k+1]),L3(poly[k]));
                 }
@@ -441,31 +456,63 @@ namespace AsciiHero
             {
                 string matName = kv.Key.Split(':')[0];
                 var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(kv.Value.v); m.SetTriangles(kv.Value.t, 0);
-                if (outdoor) MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
+                if (outdoor && matName != "WATER") MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
                 m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
-                var surface = MeshGen.Obj(m, mats[matName], T, Vector3.zero, Quaternion.identity, false, "Ground");
+                bool waterSurface = matName == "WATER";
+                var material = waterSurface && shore != null ? mats.Tint("WATER",0x254655) : mats[matName];
+                var surface = MeshGen.Obj(m,material,T,Vector3.zero,Quaternion.identity,false,
+                    waterSurface ? "Water" : "Ground");
+                if (Slicer.Due) yield return null;
                 if (matName == "WATER")
                 {
+                    if (shore != null) campaignWaterBounds.Add(m.bounds);
                     var waves = new List<Vector3>();
                     var phases = new List<Vector2>();
-                    for (int i = 0; i + 2 < kv.Value.t.Count; i += 6)
+                    if (shore != null)
                     {
-                        var indices = kv.Value.t;
-                        var vertices = kv.Value.v;
-                        var point = (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3;
-                        waves.Add(point + Vector3.up * .016f);
-                        phases.Add(new Vector2(Rr(0,1),Rr(0,1)));
+                        var bounds = m.bounds;
+                        const float spacing = .24f;
+                        for (float z = bounds.min.z+.12f; z < bounds.max.z; z += spacing)
+                        for (float x = bounds.min.x+.12f; x < bounds.max.x; x += spacing)
+                        {
+                            var at = new Vector2(-x,z);
+                            float shoreDistance = CampaignShore(at);
+                            if (shoreDistance <= .07f || TileBiomeAt(at) == "bridge") continue;
+                            waves.Add(new Vector3(x,WATER_Y+.016f,z));
+                            phases.Add(new Vector2(1f-Mathf.Clamp01(shoreDistance/3.2f),Rr(0,1)));
+                        }
                     }
-                    if (waves.Count > 0) GlyphLayer.MakeWater(surface.transform, waves, phases);
+                    else
+                    {
+                        for (int i = 0; i+2 < kv.Value.t.Count; i += 6)
+                        {
+                            var indices = kv.Value.t;
+                            var vertices = kv.Value.v;
+                            var point = (vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3;
+                            waves.Add(point+Vector3.up*.016f);
+                            phases.Add(new Vector2(Rr(0,1),Rr(0,1)));
+                        }
+                    }
+                    if (waves.Count > 0)
+                    {
+                        Vector4 flow = campaignRiver.HasValue ? new Vector4(0,0,.58f,0) : Vector4.zero;
+                        GlyphLayer.MakeWater(surface.transform,waves,phases,flow);
+                    }
                 }
             }
+            blocks.Clear();
             tLog += Lap("пол"); yield return null;
             Fields(); tLog += Lap("поля"); yield return null;
             if (!map.interior || map.rockOutline) yield return Rock(mats);
             tLog += Lap("скала");
             foreach (var g in passages) { PassageLook(mats, g); yield return null; }
             tLog += Lap("проходы");
-            if (map.authoredLayout) yield return BuildCampaignDecor(mats);
+            foreach (var e in map.ents) keepFree.Add(e.p);
+            if (map.authoredLayout)
+            {
+                keepFree.Add(map.layoutSpawn);
+                yield return BuildCampaignDecor(mats);
+            }
             Decor(mats); tLog += Lap("убранство");
             if (outdoor && (AreaOf("meadow") > 1 || AreaOf("forest") > 1))
             {
@@ -484,13 +531,13 @@ namespace AsciiHero
         const float BAND = 1.6f;
         // styles: 0 cave rock, 1 meadow (no rock: the forest stands there), 2 inn planks, 3 a mountain over a cave seen from outside
         static readonly float[] H_TOP = { 2.9f, 0f, 2.9f, 7f }, CREST = { 0.9f, 0f, 0f, 2.2f }, LEAN = { 0.1f, 0f, 0f, 0.5f }, ROUGH = { 1f, 0f, 0f, 1f }, BANDS = { 1.6f, 0f, 1.6f, 9f };
-        static byte Code(string b) { return (byte)(b == "meadow" || b == "forest" || b == "sand" || b == "road" || b == "bridge" ? 1 : b == "room" || b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
+        static byte Code(string b) { return (byte)(b == "meadow" || b == "forest" || b == "sand" || b == "road" || b == "bridge" || b == "water" ? 1 : b == "room" || b == "tavern" || b == "city" || b == "grim" ? 2 : 0); }
         float nOx, nOz;
         void Fields()
         {
             int n = gw * gh; const float INF = 1e9f;
             var dO = new float[n]; var dI = new float[n]; lab = new byte[n];
-            for (int q = 0; q < n; q++) { dO[q] = walk[q] ? 0 : INF; dI[q] = walk[q] ? INF : 0; lab[q] = walk[q] ? Code(cellBiome[q]) : (byte)0; }
+            for (int q = 0; q < n; q++) { dO[q] = walk[q] ? 0 : INF; dI[q] = walk[q] ? INF : 0; lab[q] = walk[q] || outdoor && cellBiome[q] == "water" ? Code(cellBiome[q]) : (byte)0; }
             const float D = 1.41421f;
             // two chamfer passes each way; the style of the nearest ground travels with the distance
             for (int pass = 0; pass < 2; pass++)
@@ -698,20 +745,29 @@ namespace AsciiHero
         }
         float WaterK(Vector2 m) { float k = 9; foreach (var p in pools) k = Mathf.Min(k, PoolK(p, m.x, m.y)); return k; }
         // location-local x, z -> map: x = -X, y = Z
-        public override bool HasWater => pools.Count > 0;
-        public override bool InWater(float x, float z) { return WaterK(new Vector2(-x, z)) < 0.97f; }
+        public override bool HasWater => pools.Count > 0 || campaignWaterBounds.Count > 0;
+        public override bool InWater(float x, float z) => Depth(x,z) > .005f;
         public override float Depth(float x, float z)
         {
+            if (shore != null) return CampaignDepth(new Vector2(-x,z));
             float d = 0; foreach (var p in pools) { float k = PoolK(p, -x, z); if (k < 0.97f) d = Mathf.Max(d, WaterDepth.Puddle((0.97f - k) / 0.97f, p.depth)); }
             return d;
         }
-        public override List<Bounds> MirrorWater() { return new List<Bounds>(); }
+        public override bool WaterIn(Rect world)
+        {
+            foreach (var box in campaignWaterBounds)
+            {
+                var min = box.min + origin;
+                if (world.Overlaps(new Rect(min.x,min.z,box.size.x,box.size.z))) return true;
+            }
+            return shore == null && HasWater;
+        }
         bool Free(Vector2 p, float r)
         {
             if (!Walk(p)) return false;
             foreach (var q in keepFree) if ((p - q).sqrMagnitude < 2.2f * 2.2f) return false;
             foreach (var c in colliders) if (c.circle && (new Vector2(-p.x - c.x, p.y - c.z)).magnitude < c.r + r + 0.15f) return false;
-            return WaterK(p) > 1.25f;
+            return (shore == null || CampaignShore(p) < -.38f) && WaterK(p) > 1.25f;
         }
         /// a random free spot on this ground whose distance from the rock is within [d0, d1]
         bool Spot(string biome, float d0, float d1, float r, out Vector2 p)
@@ -745,7 +801,6 @@ namespace AsciiHero
         void Decor(Mats mats)
         {
             var T = root.transform;
-            foreach (var e in map.ents) keepFree.Add(e.p);
             foreach (var g in passages) { var gp = g.P(region); var gn = g.N(region); keepFree.Add(gp); keepFree.Add(gp + gn * 1.5f); keepFree.Add(gp - gn * 1.5f); }
             float cave = AreaOf("cave"), meadow = AreaOf("meadow");
             Vector2 p;
@@ -1269,8 +1324,11 @@ namespace AsciiHero
         readonly List<Cull> cull = new List<Cull>(); float cullT;
         void CollectCull()
         {
+            var movingBirds = new HashSet<Transform>();
+            foreach (var bird in campaignBirds) movingBirds.Add(bird.rig.root);
             foreach (Transform ch in root.transform)
             {
+                if (movingBirds.Contains(ch)) continue;
                 Bounds b = new Bounds(ch.position, Vector3.one * 2); bool any = false;
                 foreach (var r in ch.GetComponentsInChildren<Renderer>(true)) { if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds); }
                 cull.Add(new Cull { go = ch.gameObject, c = b.center - origin, r = new Vector2(b.extents.x, b.extents.z).magnitude });
@@ -1281,6 +1339,7 @@ namespace AsciiHero
             if (inn != null) { inn.focus = focus; inn.Update(t); return; }
             foreach (var yard in tavernYards) yard.Update(t, focus, yardSound);
             UpdateButterflies(t);
+            UpdateCampaignLife(t);
             // the glowing mushrooms breathe; a drop reaches a puddle: a ring where it falls
             if (mpbC == null) mpbC = new MaterialPropertyBlock();
             foreach (var g in glowsC)

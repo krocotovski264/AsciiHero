@@ -5,14 +5,207 @@ namespace AsciiHero
 {
     public partial class StoryLocation
     {
-        bool CampaignReserved(Vector2 point)
+        readonly Dictionary<long,List<Rect>> reservedCampaignFootprints = new Dictionary<long,List<Rect>>();
+
+        void IndexCampaignProps()
         {
             foreach (var prop in map.layoutProps)
             {
-                if (prop.kind == "forest" || prop.kind == "pen") continue;
-                if (prop.rect.Contains(point)) return true;
+                if (prop.kind == "forest" || prop.kind == "pen" || prop.kind == "goose" || prop.kind == "chicken" ||
+                    prop.kind == "river" || prop.kind == "pond" || prop.kind == "reed" || prop.kind == "lily") continue;
+                var r = prop.rect;
+                for (int z = Mathf.FloorToInt(r.yMin / 10); z <= Mathf.FloorToInt(r.yMax / 10); z++)
+                for (int x = Mathf.FloorToInt(r.xMin / 10); x <= Mathf.FloorToInt(r.xMax / 10); x++)
+                {
+                    long key = Key(x,z);
+                    foreach (var extra in mapDecorationFootprints) if (extra.Contains(point)) return true;
+            if (!reservedCampaignFootprints.TryGetValue(key,out var list))
+                        reservedCampaignFootprints[key] = list = new List<Rect>();
+                    list.Add(r);
+                }
+            }
+        }
+
+        bool CampaignReserved(Vector2 point)
+        {
+            if (!reservedCampaignFootprints.TryGetValue(Key(Mathf.FloorToInt(point.x/10),Mathf.FloorToInt(point.y/10)),out var list))
+                return false;
+            foreach (var rect in list) if (rect.Contains(point)) return true;
+            return false;
+        }
+
+        static bool CampaignBuilding(string kind) => kind.StartsWith("house") || kind == "stable" ||
+            kind == "watchtower" || kind == "smithy" || kind == "inn" || kind == "hut" || kind == "belltower" || kind == "mill";
+
+        sealed class CampaignBird
+        {
+            public AnimalModel rig;
+            public Vector2 home, point, target;
+            public Rect? pen;
+            public float pace, phase, pause, call;
+            public bool goose, moving;
+        }
+
+        sealed class SwayingPlant
+        {
+            public Transform root;
+            public Quaternion rest;
+            public float phase, flexibility;
+            public Vector2 bend, velocity;
+        }
+
+        readonly List<CampaignBird> campaignBirds = new List<CampaignBird>();
+        readonly List<SwayingPlant> swayingPlants = new List<SwayingPlant>();
+        readonly List<Vector2> flowerPatches = new List<Vector2>();
+        System.Random lifeRandom;
+        float lastLifeT = -1;
+        float LifeRange(float min, float max) => Mathf.Lerp(min,max,(float)lifeRandom.NextDouble());
+
+        void RegisterSway(GameObject plant, float flexibility)
+        {
+            swayingPlants.Add(new SwayingPlant {
+                root=plant.transform, rest=plant.transform.localRotation, phase=Rr(0,6.28f),
+                flexibility=flexibility
+            });
+        }
+
+        void BuildCampaignWildlife(Mats mats)
+        {
+            lifeRandom = new System.Random(6119);
+            foreach (var prop in map.layoutProps)
+            {
+                if (prop.kind != "goose" && prop.kind != "chicken") continue;
+                bool goose = prop.kind == "goose";
+                Vector2 home = prop.rect.center;
+                Rect? pen = null;
+                foreach (var enclosure in map.layoutProps)
+                {
+                    if (enclosure.kind != "pen") continue;
+                    var r = enclosure.rect;
+                    if (DistanceToRect(home,r) > 2.4f) continue;
+                    pen = Rect.MinMaxRect(r.xMin+.6f,r.yMin+.6f,r.xMax-.6f,r.yMax-.6f);
+                    home = new Vector2(Mathf.Clamp(home.x,pen.Value.xMin,pen.Value.xMax-.01f),
+                        Mathf.Clamp(home.y,pen.Value.yMin,pen.Value.yMax-.01f));
+                    break;
+                }
+                var bird = new CampaignBird {
+                    home=home, point=home, target=home, pen=pen, goose=goose,
+                    pace=LifeRange(.43f,.77f), phase=LifeRange(0,6.28f), pause=LifeRange(.1f,1.8f), call=LifeRange(3f,18f)
+                };
+                if (!BirdCanStand(bird,home))
+                {
+                    bool found = false;
+                    for (int attempt = 0; attempt < 36 && !found; attempt++)
+                    {
+                        var p = home + new Vector2(LifeRange(-3f,3f),LifeRange(-3f,3f));
+                        if (!BirdCanStand(bird,p)) continue;
+                        bird.home = bird.point = bird.target = p;
+                        found = true;
+                    }
+                    if (!found) continue;
+                }
+                bird.rig = AnimalModel.Place(goose ? "duck" : "hen",mats,root.transform,MeadowPoint(bird.point));
+                if (bird.rig != null)
+                {
+                    bird.rig.root.localRotation = Quaternion.Euler(0,LifeRange(0,360),0);
+                    if (goose) bird.rig.root.localScale = new Vector3(1.09f,1.24f,1.12f);
+                    var skin = bird.rig.root.GetComponent<SkinnedMeshRenderer>();
+                    if (skin != null) skin.updateWhenOffscreen = true;
+                    campaignBirds.Add(bird);
+                }
+            }
+        }
+
+        bool BirdCanStand(CampaignBird bird, Vector2 p)
+        {
+            if (bird.pen.HasValue && !bird.pen.Value.Contains(p)) return false;
+            if (!Walk(p) || CampaignDepth(p) > (bird.goose ? .09f : .012f)) return false;
+            var local = new Vector2(-p.x,p.y);
+            return (CollideRaw(local,.19f)-local).sqrMagnitude < .0004f;
+        }
+
+        bool ChooseBirdTarget(CampaignBird bird)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                var target = bird.home + new Vector2(LifeRange(-3.8f,3.8f),LifeRange(-3.8f,3.8f));
+                if (!BirdCanStand(bird,target) || (target-bird.point).sqrMagnitude < .5f) continue;
+                if (!BirdCanStand(bird,Vector2.Lerp(bird.point,target,.35f)) ||
+                    !BirdCanStand(bird,Vector2.Lerp(bird.point,target,.72f))) continue;
+                bird.target = target;
+                return true;
             }
             return false;
+        }
+
+        void UpdateCampaignLife(float t)
+        {
+            float dt = lastLifeT < 0 ? 0 : Mathf.Clamp(t-lastLifeT,0,.045f);
+            lastLifeT = t;
+            if (dt <= 0) return;
+            Vector2 hero = new Vector2(focus.x,focus.z);
+            foreach (var bird in campaignBirds)
+            {
+                bool near = (new Vector2(-bird.point.x,bird.point.y)-hero).sqrMagnitude < 30f*30f;
+                if (bird.rig.root.gameObject.activeSelf != near) bird.rig.root.gameObject.SetActive(near);
+                if (!near) continue;
+                if (!bird.moving)
+                {
+                    bird.pause -= dt;
+                    if (bird.pause <= 0)
+                    {
+                        bird.moving = ChooseBirdTarget(bird);
+                        bird.pause = LifeRange(.7f,2.4f);
+                    }
+                }
+                float gait = 0;
+                if (bird.moving)
+                {
+                    var to = bird.target-bird.point;
+                    var step = Vector2.MoveTowards(bird.point,bird.target,bird.pace*dt);
+                    if (to.sqrMagnitude < .035f || !BirdCanStand(bird,step)) bird.moving = false;
+                    else
+                    {
+                        bird.rig.root.localRotation = Quaternion.RotateTowards(bird.rig.root.localRotation,
+                            Quaternion.LookRotation(L3(to)),220f*dt);
+                        bird.point = step;
+                        bird.phase += dt*(bird.goose ? 11f : 17f);
+                        gait = Mathf.Sin(bird.phase);
+                    }
+                }
+                bird.rig.root.localPosition = MeadowPoint(bird.point,Mathf.Abs(gait)*.018f);
+                if (bird.rig.head != null)
+                {
+                    bird.rig.head.localRotation = bird.moving ? Quaternion.Euler(5*gait,0,3*gait)
+                        : Quaternion.Euler(15*Mathf.Max(0,Mathf.Sin(t*4.5f+bird.phase)),8*Mathf.Sin(t*1.6f+bird.phase),0);
+                    bird.rig.left.localRotation = Quaternion.Euler(23*gait,0,0);
+                    bird.rig.right.localRotation = Quaternion.Euler(-23*gait,0,0);
+                }
+                bird.call -= dt;
+                if (bird.call <= 0)
+                {
+                    bird.call = LifeRange(15,38);
+                    yardSound?.Invoke(bird.goose ? "yard_duck" : "yard_hen",.47f,bird.rig.root.position);
+                }
+            }
+
+            if (swayingPlants.Count == 0) return;
+            var wind = Shader.GetGlobalVector("_AsciiWind");
+            var direction = new Vector2(wind.x,wind.y);
+            foreach (var plant in swayingPlants)
+            {
+                var p = plant.root.localPosition;
+                var away = new Vector2(p.x,p.z)-hero;
+                float squared = away.sqrMagnitude;
+                if (squared > 27f*27f) continue;
+                float gust = (.45f + .55f*Mathf.Sin(p.x*.62f+p.z*.51f-wind.w*.37f+plant.phase))*wind.z;
+                var target = direction * (gust*plant.flexibility);
+                if (squared < .9f)
+                    target += away.normalized*(1f-Mathf.Sqrt(squared)/.95f)*31f;
+                plant.velocity += ((target-plant.bend)*34f - plant.velocity*8f)*dt;
+                plant.bend += plant.velocity*dt;
+                plant.root.localRotation = Quaternion.Euler(plant.bend.y,0,-plant.bend.x)*plant.rest;
+            }
         }
 
         Vector2? campaignWard;
@@ -27,6 +220,7 @@ namespace AsciiHero
 
         System.Collections.IEnumerator BuildCampaignDecor(Mats mats)
         {
+            IndexCampaignProps();
             foreach (var wall in map.walls)
             {
                 if (!map.interior) break;
@@ -50,41 +244,32 @@ namespace AsciiHero
                         WaterMesh(root.transform, mats, pool);
                         drips.Add(new Vector3(pool.c.x, pool.c.y, Rr(0, 1)));
                         break;
-                    case "pond":
-                        var pond = new Pool { c = rect.center, rx = rect.width / 2, ry = rect.height / 2,
-                            depth = .32f };
-                        pools.Add(pond);
-                        WaterMesh(root.transform, mats, pond);
-                        for (int i = 0; i < 13; i++)
-                        {
-                            float angle = i * 2.4f;
-                            var reed = pond.c + new Vector2(Mathf.Cos(angle) * pond.rx, Mathf.Sin(angle) * pond.ry) * .99f;
-                            NatureLib.Place("reed", mats, root.transform, MeadowPoint(reed), Rr(0, 360), Rr(.65f, 1.15f));
-                        }
+                    case "pond": case "river": case "goose": case "chicken":
+                        // The bed, water mesh and roaming birds are built from the same outdoor layout.
                         break;
-                    case "river":
-                        CampaignBox(mats, root.transform, "Water", "WATER", L3(rect.center,-.12f),
-                            new Vector3(rect.width, .05f, rect.height));
+                    case "reed": case "lily":
+                    {
+                        var at = rect.center;
+                        if (CampaignShore(at) > .25f && prop.kind == "lily")
+                            NatureLib.Place("lily",mats,root.transform,L3(at,WATER_Y+.016f),prop.yaw,Rr(.72f,1.08f),null,false);
+                        else if (TryBankPosition(at,out var bank))
+                            PlaceBankReed(mats,bank);
                         break;
-                    case "dog": case "goose": case "chicken": case "doghouse":
-                        string animalAsset = prop.kind == "goose" ? "duck" : prop.kind == "chicken" ? "hen" :
-                            prop.kind == "doghouse" ? "kennel" : "dog";
-                        var animal = AnimalModel.Place(animalAsset, mats,
-                            root.transform, MeadowPoint(rect.center));
-                        if (animal != null) animal.root.localRotation = Quaternion.Euler(0,Rr(0,360),0);
+                    }
+                    case "dog": case "doghouse":
+                    {
+                        var animal = AnimalModel.Place(prop.kind == "doghouse" ? "kennel" : "dog",mats,
+                            root.transform,MeadowPoint(rect.center));
+                        if (animal != null) animal.root.localRotation = Quaternion.Euler(0,prop.yaw,0);
                         break;
+                    }
                     case "bridge":
-                        CampaignBox(mats, root.transform, "Bridge", "WOOD", L3(rect.center,-.07f),
-                            new Vector3(rect.width, .14f, rect.height));
-                        for (float x = rect.xMin + .2f; x < rect.xMax; x += .35f)
-                            CampaignBox(mats, root.transform, "Bridge plank", "FLOOR", L3(new Vector2(x, rect.center.y),-.015f),
-                                new Vector3(.33f, .07f, rect.height));
                         foreach (float z in new[] { rect.yMin + .12f, rect.yMax - .12f })
                         {
-                            CampaignBox(mats, root.transform, "Bridge railing", "BEAM", L3(new Vector2(rect.center.x,z),.7f),
+                            CampaignBox(mats,root.transform,"Bridge railing","BEAM",L3(new Vector2(rect.center.x,z),.89f),
                                 new Vector3(rect.width,.12f,.1f));
                             for (float x = rect.xMin + .25f; x < rect.xMax; x += 2)
-                                CampaignBox(mats, root.transform, "Bridge post", "WOOD", L3(new Vector2(x,z),.41f),
+                                CampaignBox(mats,root.transform,"Bridge post","WOOD",L3(new Vector2(x,z),.54f),
                                     new Vector3(.14f,.82f,.14f));
                         }
                         break;
@@ -159,49 +344,149 @@ namespace AsciiHero
             }
 
             if (!outdoor) yield break;
-            var ground = new List<Vector3>(1024);
-            var seeds = new List<float>(1024);
+            PlaceCampaignLandmarks(mats);
+            BuildCampaignWildlife(mats);
+            var ground = new List<Vector3>(2000);
+            var seeds = new List<float>(2000);
             for (float z = gy0; z < gy0 + gh * CELL; z += 10)
             for (float x = gx0; x < gx0 + gw * CELL; x += 10)
             {
                 ground.Clear();
                 seeds.Clear();
-                int grassCount = bounds.width > 220 ? 340 : 800;
-                for (int i = 0; i < grassCount; i++)
+                int columns = bounds.width > 220 ? 32 : 46;
+                float gap = 10f/columns;
+                for (int j = 0; j < columns; j++)
+                for (int i = 0; i < columns; i++)
                 {
-                    var p = new Vector2(x + Rr(0, 10), z + Rr(0, 10));
+                    var p = new Vector2(x+(i+Rr(.08f,.92f))*gap,z+(j+Rr(.08f,.92f))*gap);
                     string biome = BiomeAt(p);
-                    if ((biome != "meadow" && (biome != "forest" || i % 3 != 0)) ||
-                        !Walk(p) || CampaignReserved(p) || InTavernYard(L3(p)) || WaterK(p) < 1.12f) continue;
+                    bool verge = biome == "road" && Rr(0,1) < .24f && RoadVerge(p);
+                    if (biome != "meadow" && !verge && (biome != "forest" || (i+j)%3 == 0)) continue;
+                    if (!Walk(p) || CampaignShore(p) > -.13f || CampaignReserved(p) || InTavernYard(L3(p))) continue;
                     ground.Add(MeadowPoint(p));
-                    seeds.Add(Rr(0, 1));
+                    seeds.Add(Rr(0,1));
                 }
                 if (ground.Count > 0)
-                    GlyphLayer.MakeGrass(ground, seeds, root.transform,
-                        Mats.Hex(0x287f3d), Mats.Hex(0x80c75b), 1.35f);
+                    GlyphLayer.MakeGrass(ground,seeds,root.transform,Mats.Hex(0x287f3d),Mats.Hex(0x80c75b),1.52f);
 
                 int canopyCount = bounds.width > 220 ? 7 : 12;
                 for (int i = 0; i < canopyCount; i++)
                 {
-                    var p = new Vector2(x + Rr(.7f, 9.3f), z + Rr(.7f, 9.3f));
-                    if (BiomeAt(p) != "forest" || CampaignReserved(p) || PassageNearby(p) || !Walk(p)) continue;
-                    string tree = i % 4 == 0 ? "birch3" : i % 4 == 1 ? "oak3" : "pine2";
+                    var p = new Vector2(x+Rr(.7f,9.3f),z+Rr(.7f,9.3f));
+                    if (BiomeAt(p) != "forest" || CampaignReserved(p) || PassageNearby(p) || !Walk(p) || CampaignShore(p) > -.75f) continue;
+                    string tree = i%4 == 0 ? "birch3" : i%4 == 1 ? "oak3" : "pine2";
                     float width = Rr(2.6f,4.7f);
                     PlaceCampaignModel(mats,tree,new Rect(p.x-width/2,p.y-width/2,width,width),Rr(0,360));
                 }
 
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 5; i++)
                 {
-                    var p = new Vector2(x + Rr(0, 10), z + Rr(0, 10));
-                    if ((BiomeAt(p) != "meadow" && BiomeAt(p) != "forest") || CampaignReserved(p) || InTavernYard(L3(p)) ||
-                        WaterK(p) < 1.2f) continue;
-                    string kind = i == 0 ? "bush1" : i == 1 ? "flower3" : i == 2 ? "fern3" : "rock3";
-                    NatureLib.Place(kind, mats, root.transform, MeadowPoint(p), Rr(0, 360), Rr(.48f, .9f), null, false);
+                    var p = new Vector2(x+Rr(.8f,9.2f),z+Rr(.8f,9.2f));
+                    float bank = CampaignShore(p);
+                    if (bank > -1.15f && bank < .53f && Walk(p) && BiomeAt(p) != "bridge" && !CampaignReserved(p))
+                    {
+                        PlaceBankReed(mats,p);
+                        continue;
+                    }
+                    if (!FloraSpot(p)) continue;
+                    if (i < 2)
+                    {
+                        flowerPatches.Add(p);
+                        for (int f = 0; f < 4; f++)
+                        {
+                            var at = p + new Vector2(Rr(-.82f,.82f),Rr(-.82f,.82f));
+                            if (!FloraSpot(at)) continue;
+                            var flower = NatureLib.Place(f%2 == 0 ? "flowers" : "flower3",mats,root.transform,MeadowPoint(at),
+                                Rr(0,360),Rr(.72f,1.16f),null,false);
+                            RegisterSway(flower,8f);
+                        }
+                    }
+                    else NatureLib.Place(i == 2 ? "bush1" : i == 3 ? "fern3" : "rock3",mats,root.transform,
+                        MeadowPoint(p),Rr(0,360),Rr(.48f,.9f),null,false);
                 }
                 yield return null;
             }
             BuildMeadowInsects(mats);
         }
+
+        bool FloraSpot(Vector2 p)
+        {
+            string biome = BiomeAt(p);
+            return (biome == "meadow" || biome == "forest") && Walk(p) && !CampaignReserved(p)
+                && !InTavernYard(L3(p)) && CampaignShore(p) < -.45f && !PassageNearby(p);
+        }
+
+        bool RoadVerge(Vector2 p)
+        {
+            const float edge = .48f;
+            return BiomeAt(p+Vector2.right*edge) == "meadow" || BiomeAt(p-Vector2.right*edge) == "meadow"
+                || BiomeAt(p+Vector2.up*edge) == "meadow" || BiomeAt(p-Vector2.up*edge) == "meadow";
+        }
+
+        bool TryBankPosition(Vector2 center,out Vector2 bank)
+        {
+            bank = center;
+            float best = float.MaxValue;
+            for (float z = -3f; z <= 3f; z += .5f)
+            for (float x = -3f; x <= 3f; x += .5f)
+            {
+                float distance = x*x+z*z;
+                if (distance >= best) continue;
+                var p = center + new Vector2(x,z);
+                float edge = CampaignShore(p);
+                if (edge < -.85f || edge > .40f || !Walk(p) || BiomeAt(p) == "bridge" || CampaignReserved(p)) continue;
+                bank = p;
+                best = distance;
+            }
+            return best < float.MaxValue;
+        }
+
+        void PlaceBankReed(Mats mats, Vector2 p)
+        {
+            var reed = NatureLib.Place("reed",mats,root.transform,MeadowPoint(p),Rr(0,360),Rr(.87f,1.43f),null,false);
+            RegisterSway(reed,14f);
+        }
+
+        void PlaceCampaignLandmarks(Mats mats)
+        {
+            string[] structures = region.StartsWith("lake") ? new[] { "stable", "watchtower" }
+                : region.StartsWith("forest") ? new[] { "watchtower", "house4" }
+                : region.StartsWith("holupa") || region == "orc_village" ? new[] { "market1", "well" }
+                : new[] { "stable", "watchtower" };
+            foreach (var kind in structures)
+            {
+                for (int attempt = 0; attempt < 150; attempt++)
+                {
+                    var p = new Vector2(Rr(gx0,gx0+gw*CELL),Rr(gy0,gy0+gh*CELL));
+                    if (!Free(p,2f) || PassageNearby(p) || (TileBiomeAt(p) == "road") || InTavernYard(L3(p))) continue;
+                    var size = NatureLib.Size(kind);
+                    var half = new Vector2(size.x,size.z)*.43f;
+                    var r = new Rect(p-half,2f*half);
+                    bool available = true;
+                    for (int z = -1; z <= 1 && available; z++)
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        var q = p+new Vector2(x*half.x,z*half.y);
+                        var biome = BiomeAt(q);
+                        if (!Walk(q) || biome == "bridge" || biome == "road" || CampaignReserved(q) || CampaignShore(q) > -1.65f ||
+                            Mathf.Abs(Relief(q)-Relief(p)) > .38f)
+                        { available = false; break; }
+                    }
+                    if (!available) continue;
+                    PlaceCampaignModel(mats,kind,r,0);
+                    mapDecorationFootprints.Add(r);
+                    var seat = p+new Vector2(half.x+.66f,0);
+                    if (FloraSpot(seat))
+                    {
+                        NatureLib.Place("bench",mats,root.transform,MeadowPoint(seat),90,.85f);
+                        NatureLib.Place("crate",mats,root.transform,MeadowPoint(seat+Vector2.up*.66f),12,.76f);
+                    }
+                    break;
+                }
+            }
+        }
+
+        readonly List<Rect> mapDecorationFootprints = new List<Rect>();
 
         bool PassageNearby(Vector2 point)
         {
@@ -239,8 +524,7 @@ namespace AsciiHero
 
         void PlaceCampaignModel(Mats mats, string kind, Rect rect, float yaw)
         {
-            bool building = kind.StartsWith("house") || kind == "stable" || kind == "watchtower" ||
-                kind == "smithy" || kind == "inn";
+            bool building = CampaignBuilding(kind);
             var size = NatureLib.Size(kind);
             float scale = Mathf.Min(rect.width / Mathf.Max(.1f,size.x), rect.height / Mathf.Max(.1f,size.z));
             var holder = NatureLib.Place(kind, mats, root.transform, MeadowPoint(rect.center), yaw,

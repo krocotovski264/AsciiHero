@@ -40,15 +40,18 @@ namespace AsciiHero
                 };
                 var map = area.map;
                 map.authoredLayout = true;
+                map.layoutSpawn = area.spawn;
                 map.interior = area.kind == "interior";
                 map.rockOutline = MiniJson.N(entry, "rock") > 0;
                 map.authoredRelief = MiniJson.N(entry, "relief");
                 foreach (List<object> ground in MiniJson.L(entry, "ground"))
                 {
                     var rect = Rectangle(ground, 1);
+                    string biome = (string)ground[0];
+                    if (biome == "bridge") map.bridgeFootprints.Add(rect);
                     for (int j = Mathf.RoundToInt(rect.yMin / map.tile); j < Mathf.RoundToInt(rect.yMax / map.tile); j++)
                         for (int i = Mathf.RoundToInt(rect.xMin / map.tile); i < Mathf.RoundToInt(rect.xMax / map.tile); i++)
-                            map.tiles.Add(new StoryMap.Tile { i = i, j = j, b = (string)ground[0], s = "F" });
+                            map.tiles.Add(new StoryMap.Tile { i = i, j = j, b = biome, s = "F" });
                 }
                 foreach (List<object> row in MiniJson.L(entry, "walls"))
                     map.walls.Add(new StoryMap.Wall { a = Point(row), b = Point(row, 2) });

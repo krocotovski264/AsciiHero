@@ -22,6 +22,7 @@ namespace AsciiHero
         internal void VisitYardAnimals(Action<Vector3> visit)
         {
             foreach (var yard in tavernYards) yard.VisitAnimals(visit);
+            foreach (var bird in campaignBirds) visit(bird.rig.root.position);
         }
 
         bool InTavernYard(Vector3 local)
@@ -213,7 +214,10 @@ namespace AsciiHero
         {
             float dt = lastT < 0 ? 0 : Mathf.Clamp(t-lastT,0,.055f);
             lastT = t;
-            if (dt <= 0 || (root.localPosition-focus).sqrMagnitude > 26f*26f) return;
+            var yardFocus = Quaternion.Inverse(root.localRotation)*(focus-root.localPosition);
+            var nearest = new Vector2(Mathf.Clamp(yardFocus.x,footprint.xMin,footprint.xMax),
+                Mathf.Clamp(yardFocus.z,footprint.yMin,footprint.yMax));
+            if (dt <= 0 || (nearest-new Vector2(yardFocus.x,yardFocus.z)).sqrMagnitude > 26f*26f) return;
             foreach (var b in birds)
             {
                 if (b.wait > 0)

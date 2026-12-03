@@ -63,10 +63,11 @@ Shader "AsciiHero/Water"
             {
                 p -= _AsciiWindOff.zw;          // (from a point near the place: the wave fronts turn with the wind about it, not about the world's origin)
                 float2 wd = _AsciiWind.xy, wp; float str = _AsciiWind.z, run = _AsciiWind.w;
-                if (_WaterMode.x > 0.5)
-                {   // underground: no wind; a stream runs along its flow, still water only trembles
-                    float fl = length(_WaterMode.yz); wd = fl > 1e-3 ? _WaterMode.yz / fl : float2(1, 0);
-                    str = 0.05 + 0.5 * saturate(fl); run = t * (0.3 + 2.5 * fl);
+                float flow = length(_WaterMode.yz);
+                if (flow > 1e-3 || _WaterMode.x > 0.5)
+                {
+                    wd = flow > 1e-3 ? _WaterMode.yz / flow : float2(1, 0);
+                    str = 0.05 + 0.5 * saturate(flow); run = t * (0.3 + 2.5 * flow);
                 }
                 wp = float2(-wd.y, wd.x);
                 float2 q = float2(dot(p, wd), dot(p, wp));

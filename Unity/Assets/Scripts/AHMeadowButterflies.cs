@@ -34,8 +34,8 @@ namespace AsciiHero
             {
                 var m = new Vector2(Mathf.Lerp(gx0,gx0+gw*CELL,Rand()),
                     Mathf.Lerp(gy0,gy0+gh*CELL,Rand()));
-                if (!Walk(m) || BiomeAt(m) != "meadow" || WallDist(m) < .8f ||
-                    ClearedMeadow(m) || InTavernYard(L3(m))) continue;
+                if (!Walk(m) || BiomeAt(m) != "meadow" && BiomeAt(m) != "forest" || WallDist(m) < .8f ||
+                    ClearedMeadow(m) || InTavernYard(L3(m)) || CampaignShore(m) > -.5f) continue;
                 points.Add(MeadowPoint(m,Mathf.Lerp(.45f,1.55f,Rand())));
                 seeds.Add(new Vector2(0,Rand()));
             }
@@ -76,20 +76,25 @@ namespace AsciiHero
             for (int i = 0; i < colors.Length; i++) wings[i] = mats.Tint("LINEN",colors[i]);
             var dark = mats.Tint("LINEN",0x372b30);
 
-            int count = Mathf.Clamp(Mathf.RoundToInt(AreaOf("meadow")/140f),8,28);
+            float habitat = AreaOf("meadow") + AreaOf("forest") * .35f;
+            int count = Mathf.Clamp(Mathf.RoundToInt(habitat/95f),10,34);
             for (int i = 0; i < count; i++)
             {
                 Vector2 center = Vector2.zero;
                 bool found = false;
                 for (int attempt = 0; attempt < 100; attempt++)
                 {
-                    center = new Vector2(Rand(gx0,gx0+gw*CELL),Rand(gy0,gy0+gh*CELL));
-                    if (!Walk(center) || BiomeAt(center) != "meadow" || !Free(center,.55f) ||
-                        RoadD(center) < 2f || ClearedMeadow(center) || WallDist(center) < 1.9f) continue;
+                    center = flowerPatches.Count > 0 && attempt < 18
+                        ? flowerPatches[random.Next(flowerPatches.Count)] + new Vector2(Rand(-1f,1f),Rand(-1f,1f))
+                        : new Vector2(Rand(gx0,gx0+gw*CELL),Rand(gy0,gy0+gh*CELL));
+                    string biome = BiomeAt(center);
+                    if (!Walk(center) || biome != "meadow" && biome != "forest" || !Free(center,.55f) ||
+                        RoadD(center) < 2f || ClearedMeadow(center) || WallDist(center) < 1.1f || InTavernYard(L3(center))
+                        || CampaignReserved(center)) continue;
                     found = true;
                     break;
                 }
-                if (!found) break;
+                if (!found) continue;
 
                 var parent = new GameObject("Butterfly").transform;
                 parent.SetParent(holder,false);

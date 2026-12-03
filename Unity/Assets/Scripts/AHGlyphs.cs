@@ -186,6 +186,7 @@ namespace AsciiHero
             var m = new Mesh { name = "water", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             m.SetVertices(verts); m.SetUVs(0, corners); m.SetUVs(1, seeds); m.SetTriangles(tris, 0);
             m.RecalculateBounds(); var b = m.bounds; b.Expand(0.6f); m.bounds = b;
+            m.UploadMeshData(true);
             var go = new GameObject("Glyphs"); go.layer = LAYER; go.transform.SetParent(parent, false);      // ("Glyphs" under the water: GlyphLayer.Build leaves it alone)
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var wm = new Material(sh); wm.SetVector("_WaterMode", mode);
@@ -298,6 +299,7 @@ namespace AsciiHero
                 var m = new Mesh { name = "grass", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                 m.SetVertices(verts); m.SetUVs(0, corners); m.SetUVs(1, seeds); m.SetTriangles(tris, 0);
                 m.RecalculateBounds(); var b = m.bounds; b.Expand(new Vector3(1.2f, 1.2f, 1.2f)); m.bounds = b;      // (the blades stand up and lean out of the tile)
+                m.UploadMeshData(true);
                 var go = new GameObject("GrassTile"); go.layer = LAYER; go.transform.SetParent(root.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = m;
                 var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;

@@ -5,6 +5,192 @@ namespace AsciiHero
 {
     public partial class StoryLocation
     {
+        // Map layers are authored as overlapping rectangles. Resolve them once so a
+        // road or lake bed never draws coplanar triangles over the grass below it.
+        Rect? campaignRiver;
+        readonly List<Pool> campaignPonds = new List<Pool>();
+        readonly Dictionary<long,List<Rect>> levelFootprints = new Dictionary<long,List<Rect>>();
+        float[] shore;
+        int shoreX, shoreZ, shoreWidth, shoreHeight;
+        readonly List<Bounds> campaignWaterBounds = new List<Bounds>();
+
+        string CampaignBaseTile(Dictionary<long,string> layer, Vector2 p)
+        {
+            layer.TryGetValue(Key(Mathf.FloorToInt(p.x / map.tile), Mathf.FloorToInt(p.y / map.tile)), out var biome);
+            return biome;
+        }
+
+        void PrepareCampaignTerrain()
+        {
+            if (myTiles.Count == 0) return;
+            var layers = new Dictionary<long,string>();
+            var dry = new Dictionary<long,string>();
+            int minX = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxZ = int.MinValue;
+            foreach (var t in myTiles)
+            {
+                long key = Key(t.i,t.j);
+                layers[key] = t.b;
+                if (t.b != "road" && t.b != "water" && t.b != "bridge") dry[key] = t.b;
+                minX = Mathf.Min(minX,t.i); minZ = Mathf.Min(minZ,t.j);
+                maxX = Mathf.Max(maxX,t.i); maxZ = Mathf.Max(maxZ,t.j);
+            }
+            foreach (var prop in map.layoutProps)
+            {
+                var rect = prop.rect;
+                if (prop.kind == "river") campaignRiver = rect;
+                if (prop.kind == "pond") campaignPonds.Add(new Pool { c = rect.center, rx = rect.width*.5f, ry = rect.height*.5f });
+                if (CampaignBuilding(prop.kind) || prop.kind == "pen") LevelCampaignFootprint(rect);
+            }
+
+            shoreX = minX - 2; shoreZ = minZ - 2;
+            shoreWidth = maxX - minX + 5; shoreHeight = maxZ - minZ + 5;
+            var wet = new bool[shoreWidth * shoreHeight];
+            var unique = new List<StoryMap.Tile>(layers.Count);
+            bool anyWater = false;
+            for (int j = minZ; j <= maxZ; j++)
+            for (int i = minX; i <= maxX; i++)
+            {
+                long key = Key(i,j);
+                var p = new Vector2((i+.5f)*map.tile,(j+.5f)*map.tile);
+                bool hasGround = layers.TryGetValue(key,out var biome);
+                // The original plan leaves the river corridor empty between the
+                // two banks. Fill that gap with bed or land as the river bends.
+                if (!hasGround && (!campaignRiver.HasValue || !campaignRiver.Value.Contains(p))) continue;
+                float pinned = CampaignAnchorWeight(p);
+                var bend = new Vector2(
+                    1.65f*Mathf.Sin(p.y*.18f) + .55f*Mathf.Sin(p.y*.41f+p.x*.03f),
+                    1.55f*Mathf.Sin(p.x*.17f+.6f) + .47f*Mathf.Sin(p.x*.39f-p.y*.04f));
+                var shifted = p + bend * pinned;
+                string sample = CampaignBaseTile(layers,shifted) ?? biome;
+                bool bridge = biome == "bridge";
+                bool isWet = sample == "water";
+                if (bridge && !isWet)
+                {
+                    foreach (var deck in map.bridgeFootprints)
+                    {
+                        if (!deck.Contains(p)) continue;
+                        // Extend the channel beneath the deck from the adjoining
+                        // shoreline. The bridge remains a dry walking surface.
+                        var delta = deck.width > deck.height ? Vector2.up*(deck.height*.5f+map.tile)
+                            : Vector2.right*(deck.width*.5f+map.tile);
+                        isWet = CampaignBaseTile(layers,p+delta) == "water" || CampaignBaseTile(layers,p-delta) == "water";
+                        break;
+                    }
+                }
+                if (campaignRiver.HasValue)
+                {
+                    var r = campaignRiver.Value;
+                    float center = r.center.x + bend.x*1.65f*pinned;
+                    float halfWidth = r.width*.5f*(.92f+.12f*Mathf.Sin(p.y*.24f)*pinned);
+                    isWet |= p.y >= r.yMin && p.y < r.yMax && Mathf.Abs(p.x-center) < halfWidth;
+                }
+                foreach (var pond in campaignPonds) isWet |= PoolK(pond,p.x,p.y) < 1;
+                wet[(j-shoreZ)*shoreWidth + i-shoreX] = isWet;
+                anyWater |= isWet;
+                string surface = dry.TryGetValue(key,out var land) ? land : "meadow";
+                if (bridge) surface = "bridge";
+                else if (isWet) surface = "water";
+                else if (sample == "road") surface = "road";
+                unique.Add(new StoryMap.Tile { i=i, j=j, b=surface, s="F" });
+            }
+            myTiles.Clear(); myTiles.AddRange(unique);
+            tileIndex.Clear();
+            foreach (var t in unique) tileIndex.Add(Key(t.i,t.j),t);
+            if (anyWater) BuildShoreDistance(wet);
+        }
+
+        void LevelCampaignFootprint(Rect bounds)
+        {
+            for (int z = Mathf.FloorToInt((bounds.yMin-2f)/8f); z <= Mathf.FloorToInt((bounds.yMax+2f)/8f); z++)
+            for (int x = Mathf.FloorToInt((bounds.xMin-2f)/8f); x <= Mathf.FloorToInt((bounds.xMax+2f)/8f); x++)
+            {
+                long key = Key(x,z);
+                if (!levelFootprints.TryGetValue(key,out var list)) levelFootprints[key] = list = new List<Rect>();
+                list.Add(bounds);
+            }
+        }
+
+        static float DistanceToRect(Vector2 p, Rect r)
+        {
+            float x = Mathf.Max(0,Mathf.Max(r.xMin-p.x,p.x-r.xMax));
+            float z = Mathf.Max(0,Mathf.Max(r.yMin-p.y,p.y-r.yMax));
+            return Mathf.Sqrt(x*x+z*z);
+        }
+
+        float CampaignAnchorWeight(Vector2 p)
+        {
+            float weight = 1;
+            foreach (var passage in passages)
+            {
+                var offset = p-passage.P(region);
+                float distance = offset.magnitude;
+                if (passage.Style(region) == "house")
+                {
+                    var normal = passage.N(region);
+                    distance = TavernYard.LevelGroundDistance(
+                        Vector2.Dot(offset,new Vector2(normal.y,-normal.x)),-Vector2.Dot(offset,normal));
+                }
+                weight = Mathf.Min(weight,Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.7f,5.5f,distance)));
+            }
+            foreach (var bridge in map.bridgeFootprints)
+                weight = Mathf.Min(weight,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.2f,6f,DistanceToRect(p,bridge))));
+            return weight;
+        }
+
+        void BuildShoreDistance(bool[] wet)
+        {
+            const float far = 8f;
+            float diagonal = map.tile * 1.414214f;
+            shore = new float[wet.Length];
+            for (int y = 0; y < shoreHeight; y++)
+            for (int x = 0; x < shoreWidth; x++)
+            {
+                int q = y * shoreWidth + x;
+                bool edge = x > 0 && wet[q-1] != wet[q] || x+1 < shoreWidth && wet[q+1] != wet[q]
+                    || y > 0 && wet[q-shoreWidth] != wet[q] || y+1 < shoreHeight && wet[q+shoreWidth] != wet[q];
+                shore[q] = edge ? map.tile*.5f : far;
+            }
+            for (int direction = 1; direction >= -1; direction -= 2)
+            for (int j = 0; j < shoreHeight; j++)
+            for (int i = 0; i < shoreWidth; i++)
+            {
+                int x = direction == 1 ? i : shoreWidth-i-1;
+                int y = direction == 1 ? j : shoreHeight-j-1;
+                int q = y*shoreWidth+x;
+                void Step(int a,int b,float cost)
+                {
+                    if (a < 0 || a >= shoreWidth || b < 0 || b >= shoreHeight) return;
+                    int neighbor = b*shoreWidth+a;
+                    if (wet[neighbor] == wet[q]) shore[q] = Mathf.Min(shore[q],shore[neighbor]+cost);
+                }
+                Step(x-direction,y,map.tile);
+                Step(x,y-direction,map.tile);
+                Step(x-direction,y-direction,diagonal);
+                Step(x+direction,y-direction,diagonal);
+            }
+            for (int i = 0; i < shore.Length; i++) if (!wet[i]) shore[i] = -shore[i];
+        }
+
+        float CampaignShore(Vector2 point)
+        {
+            if (shore == null) return -8f;
+            float x = point.x/map.tile-shoreX-.5f, z = point.y/map.tile-shoreZ-.5f;
+            int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(z);
+            if (i < 0 || j < 0 || i+1 >= shoreWidth || j+1 >= shoreHeight) return -8f;
+            int q = j*shoreWidth+i;
+            return Mathf.Lerp(Mathf.Lerp(shore[q],shore[q+1],x-i),
+                Mathf.Lerp(shore[q+shoreWidth],shore[q+shoreWidth+1],x-i),z-j);
+        }
+
+        static float ChannelDepth(float shoreDistance) =>
+            1.55f * Mathf.SmoothStep(0,1,Mathf.Clamp01(shoreDistance/3.2f));
+
+        float CampaignDepth(Vector2 point)
+        {
+            if (TileBiomeAt(point) == "bridge") return 0;
+            return ChannelDepth(CampaignShore(point));
+        }
+
         // The same surface feeds the meshes, props, road ribbons and runtime grounding.
         float Relief(Vector2 p)
         {
@@ -12,25 +198,26 @@ namespace AsciiHero
 
             if (map.authoredLayout)
             {
-                float elevation = map.authoredRelief * (Mathf.Sin(p.x * .21f + p.y * .1f)
-                    + .45f * Mathf.Cos(p.x * .38f - p.y * .26f));
+                float range = Mathf.Max(.72f,map.authoredRelief * 2.4f);
+                float elevation = range * (.93f*Mathf.Sin(p.x*.115f+p.y*.13f)
+                    + .52f*Mathf.Cos(p.x*.24f-p.y*.18f)
+                    + .20f*Mathf.Sin(p.x*.55f)*Mathf.Sin(p.y*.42f));
                 foreach (var hill in map.layoutHills)
-                    elevation += hill.w * Landform(p, new Vector2(hill.x, hill.y), hill.z, hill.z * .85f);
-                if (map.authoredRelief == 0) return elevation;
-                float scale = 1;
-                foreach (var item in map.layoutProps)
-                    if (item.kind == "pond")
-                    {
-                        var bounds = item.rect;
-                        var offset = p - bounds.center;
-                        float t = new Vector2(2 * offset.x / bounds.width, 2 * offset.y / bounds.height).magnitude;
-                        float blend = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.85f,1.3f,t));
-                        elevation = Mathf.Lerp(-.24f,elevation,blend);
-                    }
-                foreach (var passage in passages)
-                    scale = Mathf.Min(scale,Mathf.SmoothStep(0,1,
-                        Mathf.InverseLerp(1.5f,4f,Vector2.Distance(p,passage.P(region)))));
-                return elevation * scale;
+                    elevation += hill.w * Landform(p,new Vector2(hill.x,hill.y),hill.z,hill.z*.85f);
+                float scale = CampaignAnchorWeight(p);
+                if (levelFootprints.TryGetValue(Key(Mathf.FloorToInt(p.x/8f),Mathf.FloorToInt(p.y/8f)),out var footprints))
+                    foreach (var footprint in footprints)
+                        scale = Mathf.Min(scale,Mathf.SmoothStep(0,1,DistanceToRect(p,footprint)*.5f));
+                elevation *= scale;
+                float signed = CampaignShore(p);
+                foreach (var deck in map.bridgeFootprints)
+                {
+                    if (p.x >= deck.xMin && p.x <= deck.xMax && p.y >= deck.yMin && p.y <= deck.yMax)
+                        return .17f;
+                }
+                if (signed > 0) return WATER_Y-ChannelDepth(signed);
+                return Mathf.Lerp(WATER_Y + Mathf.Min(.23f,-signed*.12f),elevation,
+                    Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,3.8f,-signed)));
             }
 
             float x = p.x, z = p.y;
@@ -70,7 +257,13 @@ namespace AsciiHero
 
         Vector3 MeadowPoint(Vector2 p, float offset = 0) => L3(p,Relief(p)+offset);
 
-        public Vector3 OnGround(float x, float z) => new Vector3(x,origin.y+Relief(new Vector2(origin.x-x,z-origin.z)),z);
+        public Vector3 OnGround(float x, float z)
+        {
+            var point = new Vector2(origin.x-x,z-origin.z);
+            float height = Relief(point);
+            if (shore != null && CampaignDepth(point) > 0) height = WATER_Y;
+            return new Vector3(x,origin.y+height,z);
+        }
 
         // The short edges keep the rendered surface within a few centimetres of the height field.
         void ReliefTriangle(MB mesh, Vector2 a, Vector2 b, Vector2 c, int levels, float offset = 0)
@@ -100,8 +293,13 @@ namespace AsciiHero
         void MeadowNormals(Mesh mesh, List<Vector3> positions)
         {
             var normals = new Vector3[positions.Count];
+            var samples = new Dictionary<Vector2,Vector3>();
             for (int i = 0; i < positions.Count; i++)
-                normals[i] = MeadowNormal(new Vector2(-positions[i].x,positions[i].z));
+            {
+                var point = new Vector2(-positions[i].x,positions[i].z);
+                if (!samples.TryGetValue(point,out var normal)) samples[point] = normal = MeadowNormal(point);
+                normals[i] = normal;
+            }
             mesh.normals = normals;
         }
 

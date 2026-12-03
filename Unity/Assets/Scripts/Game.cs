@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.58 · Unity";
+        public const string VERSION = "beta 0.1.59 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2266,7 +2266,10 @@ namespace AsciiHero
             ascii.SelfCheck();
             {   // the mirror only with water in sight (it draws the scene a second time)
                 var wl = loc != null && outdoor.Contains(loc) ? waterSeen : loc;
-                ascii.waterOn = world && wl != null && wl.HasWater; if (wl != null) ascii.waterY = wl.WaterY;
+                ascii.waterOn = world && wl != null && wl.HasWater;
+                if (wl is StoryLocation storyWater && storyWater.outdoor)
+                    ascii.waterOn = ascii.waterOn && storyWater.WaterIn(new Rect(pos.x-26f,pos.z-26f,52f,52f));
+                if (wl != null) ascii.waterY = wl.WaterY;
             }
             // (the editor: the picture fills the whole screen, shifted so the hero stands in the middle of the part left of the panel)
             ascii.shiftX = world ? 0 : (W0 - vr.width) / W0;
