@@ -14,43 +14,49 @@ namespace AsciiHero
     public partial class Game
     {
         // ================= the places =================
-        bool story; StoryMap smap; StoryLocation sMain; readonly List<StoryLocation> sLocs = new List<StoryLocation>();
-        readonly List<StoryPassage> sPass = new List<StoryPassage>();
+        bool story; StoryCampaign storyCampaign; readonly List<StoryLocation> sLocs = new List<StoryLocation>();
         readonly HashSet<string> sFlags = new HashSet<string>(), sDone = new HashSet<string>();
-        float passCd; string sBiome, yorickArrival; bool sHasSkull;
+        readonly HashSet<string> savedDeadFoes = new HashSet<string>(), savedOpenChests = new HashSet<string>();
+        float passCd; string sBiome; bool sHasSkull;
         const string YorickTravelPending = "yorick_travel_pending";
         static readonly Vector3 STORY_AT = new Vector3(0, 0, 4000);
 
         StoryLocation SLoc(string region) { foreach (var l in sLocs) if (l.region == region) return l; return null; }
 
-        void BuildStory() { Slicer.Run(BuildStoryCo()); }
-        /// the story's places, cut into frames under the loading (Slicer.Frames)
-        System.Collections.IEnumerator BuildStoryCo()
+        void PrepareStory()
         {
+            if (storyCampaign != null) return;
+            worldBuilt = true;
+            if (worldLightsRoot == null) SetupWorldLights();
             var campaign = StoryCampaign.Load();
-            yorickArrival = campaign.yorickArrival;
-            yield return null;
-            sPass.Clear();
-            sPass.AddRange(campaign.passages);
-            sLocs.Clear();
-            sMain = null;
-            for (int i = 0; i < campaign.areas.Count; i++)
+            LoadScenes();
+            storyCampaign = campaign;
+        }
+
+        string InitialStoryRegion => storyCampaign.areas[0].id;
+        StoryLocation sMain => SLoc(InitialStoryRegion);
+        static Vector3 StoryAreaOrigin(int index) => STORY_AT + Vector3.right * (500 * index);
+
+        System.Collections.IEnumerator BuildStoryLocationCo(string region)
+        {
+            if (SLoc(region) != null) yield break;
+            int index = storyCampaign.areas.FindIndex(candidate => candidate.id == region);
+            if (index < 0) throw new System.InvalidOperationException("Не найдена локация: " + region);
+            var area = storyCampaign.areas[index];
+            var at = StoryAreaOrigin(index);
+            var built = new StoryLocation[1];
+            bool complete = false;
+            try
             {
-                var area = campaign.areas[i];
-                var at = STORY_AT + Vector3.right * (500 * i);
-                StoryLocation l;
                 if (area.kind == "inn")
-                    l = StoryLocation.BuildInn(mats, area.map, area.id, sPass, at, 20 + i);
+                    built[0] = StoryLocation.BuildInn(mats, area.map, area.id, storyCampaign.passages, at, 20 + index);
                 else
                 {
-                    var built = new StoryLocation[1];
                     yield return StoryLocation.BuildCo(built, mats, area.map, area.id, null,
-                        true, sPass, at, 11 + i, area.kind == "out");
-                    l = built[0];
-                    l.spawn = l.ToWorld(area.spawn) - l.origin;
+                        true, storyCampaign.passages, at, 11 + index, area.kind == "out");
+                    built[0].spawn = built[0].ToWorld(area.spawn) - built[0].origin;
                 }
-                sLocs.Add(l);
-                if (sMain == null) sMain = l;
+                var l = built[0];
                 l.title = area.title;
                 string kind = area.kind;
                 if (kind == "out") { l.ambSky = Mats.Hex(0x8fa4d8) * 0.55f; l.ambEq = Mats.Hex(0x4a5a58) * 0.55f; l.ambGround = Mats.Hex(0x1a2414) * 0.55f; l.moonK = 1; l.heroLightK = 1.6f; l.exposure = 1.3f; }
@@ -60,89 +66,125 @@ namespace AsciiHero
                 l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
                 CollectGlows(l.root);
-                var LL = l; l.addRipple = (x, z, a) => AddRipple(x + LL.origin.x, z + LL.origin.z, a);
-                l.onDrip = (x, z) => Sound("drip", 0.5f, new Vector3(x + LL.origin.x, 0, z + LL.origin.z));
-            }
-            yield return null;
-            LoadScenes(); yield return null;
-            smap = campaign.story;
-            SpawnStoryThings();          // (while the places are on: the characters of what is switched off are not laid out)
-            storyFresh = true;
-            foreach (var l in sLocs) l.SetActive(false);
-        }
-        Vector3 SWorld(StoryLocation location, Vector2 point) => location.ToWorld(point);
+                l.addRipple = (x, z, strength) => AddRipple(x + l.origin.x, z + l.origin.z, strength);
+                l.onDrip = (x, z) => Sound("drip", 0.5f, new Vector3(x + l.origin.x, 0, z + l.origin.z));
 
-        StoryLocation SavedStoryLocation(string id, out bool relocated)
+                foreach (var entity in area.map.ents)
+                    if (entity.type == "hero") l.spawn = l.ToWorld(entity.p) - l.origin;
+                yield return SpawnStoryThings(l, area, 5 + index);
+                l.SetActive(false);
+                sLocs.Add(l);
+                complete = true;
+            }
+            finally
+            {
+                if (!complete && built[0] != null) DiscardStoryLocation(built[0]);
+            }
+        }
+
+        void DiscardStoryLocation(StoryLocation location)
         {
-            relocated = false;
-            if (string.IsNullOrEmpty(id) || !id.StartsWith("story:")) return null;
-            string region = id.Substring(6);
+            foes.RemoveAll(foe => foe.L == location);
+            folk.RemoveAll(person => person.L == location);
+            chests.RemoveAll(chest => chest.L == location);
+            if (skullL == location) { skullL = null; skullGo = null; }
+            if (location.root == null) return;
+            var root = location.root.transform;
+            glows.RemoveAll(glow => glow.t == null || glow.t.IsChildOf(root));
+            location.SetActive(false);
+            Destroy(location.root);
+        }
+
+        void WithStoryLocation(string region, System.Action<StoryLocation> enter)
+        {
             var current = SLoc(region);
-            if (current != null) return current;
-
-            // Saves from the earlier campaign keep inventory and quest flags. The rooms have
-            // different plans and origins, so resume at a safe spawn in the equivalent room.
-            relocated = true;
-            switch (region)
+            if (current != null) { enter(current); return; }
+            RunLoading("Загрузка локации", () => loadWork = BuildStoryLocationCo(region), () =>
             {
-                case "out0": return SLoc("meadow_2");
-                case "inn0": return SLoc("dragon_inn");
-                default: return sMain;
-            }
+                var loaded = SLoc(region);
+                if (loaded == null) ShowToast("Не удалось загрузить локацию");
+                else enter(loaded);
+            });
         }
 
-        void RestoreStoryPosition(SaveData save, StoryLocation location, bool relocated)
+        string SavedStoryRegion(SaveData save, out Vector2? movedPoint, out bool relocated)
         {
-            var at = relocated ? location.SpawnW : new Vector3(save.x, 0, save.z);
-            if (save.storyLayout == 0 && !relocated)
+            movedPoint = null;
+            relocated = false;
+            if (string.IsNullOrEmpty(save.loc) || !save.loc.StartsWith("story:")) return InitialStoryRegion;
+            string region = save.loc.Substring(6);
+            int index = storyCampaign.areas.FindIndex(candidate => candidate.id == region);
+            if (index < 0)
             {
-                var oldPoint = location.ToMap(at);
-                if (location.region == "rat_cave")
+                relocated = true;
+                switch (region)
                 {
-                    if (save.skull)
-                    {
-                        location = SLoc(yorickArrival) ?? location;
-                        at = location.SpawnW;
-                    }
-                    else at = location.ToWorld(oldPoint * 2f);
-                }
-                else if (location.region == "holupa" && oldPoint.x < 70f)
-                {
-                    location = SLoc("holupa_outskirts") ?? location;
-                    at = location.ToWorld(oldPoint);
+                    case "out0": return "meadow_2";
+                    case "inn0": return "dragon_inn";
+                    default: return InitialStoryRegion;
                 }
             }
-            StoryGo(location, at, save.heading);
+            if (save.storyLayout != 0) return region;
+
+            var origin = StoryAreaOrigin(index);
+            var point = new Vector2(origin.x - save.x, save.z - origin.z);
+            if (region == "rat_cave")
+            {
+                if (save.skull) { relocated = true; return storyCampaign.yorickArrival; }
+                movedPoint = point * 2f;
+            }
+            else if (region == "holupa" && point.x < 70f)
+            {
+                movedPoint = point;
+                return "holupa_outskirts";
+            }
+            return region;
         }
 
-        void StartStory(bool fresh)
+        void StartStory()
         {
-            worldBuilt = true;
-            try { if (tavern == null) SetupWorld(); if (smap == null) BuildStory(); }
-            catch (System.Exception e) { Debug.LogException(e); ShowToast("Не удалось собрать локацию"); return; }
-            if (fresh && sDone.Count > 0) { ResetStory(); }
+            if (sLast != null && sDone.Contains("wake")) { StoryGo(sLast, sLastPos, sLastHeading); return; }
+            RunLoading("Загрузка пещеры", () =>
+            {
+                PrepareStory();
+                loadWork = BuildStoryLocationCo(InitialStoryRegion);
+            }, () =>
+            {
+                var firstLocation = storyCampaign != null ? SLoc(InitialStoryRegion) : null;
+                if (firstLocation == null) { ShowToast("Не удалось загрузить пещеру"); return; }
+                EnterStoryStart(firstLocation);
+            });
+        }
+
+        void EnterStoryStart(StoryLocation location, bool newCharacter = true)
+        {
             bool first = !sDone.Contains("wake");
-            var hl = sMain; Vector3 at = sMain.SpawnW;
-            foreach (var e in smap.ents) if (e.type == "hero") { hl = SLoc(e.location); at = SWorld(hl, e.p); hl.spawn = at - hl.origin; }
-            if (!first && sLast != null) { StoryGo(sLast, sLastPos, sLastHeading); return; }
-            if (first) { RestoreBody(); if (player != null) player.SetLimbs(limbs); }
-            StoryGo(hl, at, Mathf.PI * 0.5f);
+            if (first && newCharacter) RestoreBody();
+            StoryGo(location, location.SpawnW, Mathf.PI * 0.5f);
             if (first) { player.PlayCut("wake", true); Play("wake"); }
         }
+
         StoryLocation sLast; Vector3 sLastPos; float sLastHeading; float visT;
         void ResetStory()
         {
-            foreach (var l in sLocs) if (l.root != null) Destroy(l.root);
-            sLocs.Clear(); smap = null; sMain = null; foes.Clear(); folk.Clear(); chests.Clear(); sFlags.Clear(); sDone.Clear(); sHasSkull = false; skullGo = null;
-            inventory.Remove("Череп Ёрика"); sLast = null; sDir = null; queue.Clear(); barks.Clear();
-            BuildStory();
+            if (story)
+            {
+                StoryHide();
+                loc = null; world = false;
+                if (worldLightsRoot != null) worldLightsRoot.SetActive(false);
+                editorRoot.SetActive(true);
+            }
+            foreach (var l in sLocs) DiscardStoryLocation(l);
+            sLocs.Clear(); sFlags.Clear(); sDone.Clear(); savedDeadFoes.Clear(); savedOpenChests.Clear();
+            sHasSkull = false; sLast = null; sDir = null; queue.Clear(); barks.Clear();
+            passCd = 0; grabT = 0; autoAfterScene = false; shownMeadowSign = null;
+            knives.Clear();
+            inventory.Remove("Череп Ёрика");
         }
 
         /// put the hero into one of the story's places (the others are switched off, as they are)
-        bool storyFresh;      // (the story was built and nothing has happened in it yet)
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
-            storyFresh = false;
             SaveCfg();
             story = true; world = true;
             if (tavern != null) { tavern.SetActive(false); bartenderChar.go.SetActive(false); }
@@ -244,13 +286,15 @@ namespace AsciiHero
                     ShowToast("Сначала одолей Большую Крысу");
                     continue;
                 }
-                var other = SLoc(g.Other(L.region)); if (other == null) continue;
                 passCd = 1.5f;
-                var op = g.P(other.region); var on = g.N(other.region);
-                var into = -on;               // into the other place
-                var target = other.ToWorld(op + into * 1.3f); float hd = Mathf.Atan2(-into.x, into.y);
                 string st = g.Style(L.region);
-                Reprint(() => { StoryGo(other, target, hd); autoT = 0; autoAfterScene = true; });          // (a new place: saved as he comes in)
+                WithStoryLocation(g.Other(L.region), other =>
+                {
+                    var into = -g.N(other.region);
+                    var target = other.ToWorld(g.P(other.region) + into * 1.3f);
+                    float heading = Mathf.Atan2(-into.x, into.y);
+                    Reprint(() => { StoryGo(other, target, heading); autoT = 0; autoAfterScene = true; });
+                });
                 if (st != "trail")
                     Sound(st == "hole" || st == "mouth" ? "hit_stone" : "door_open", 0.6f, pos);
                 return;
@@ -277,15 +321,12 @@ namespace AsciiHero
         GameObject skullGo; StoryLocation skullL; float skullYaw, skullYawT;
         static Mesh ratHead;
 
-        void SpawnStoryThings()
+        System.Collections.IEnumerator SpawnStoryThings(StoryLocation L, StoryCampaign.Area area, int seed)
         {
-            foes.Clear(); folk.Clear(); chests.Clear();
-            var R = new System.Random(5);
-            foreach (var e in smap.ents)
+            var R = new System.Random(seed);
+            foreach (var e in area.map.ents)
             {
-                var L = SLoc(e.location);
-                if (L == null) continue;
-                var w = SWorld(L, e.p);
+                var w = L.ToWorld(e.p);
                 try
                 {
                     if (e.type == "enemy")
@@ -295,7 +336,7 @@ namespace AsciiHero
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
                         var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f);
                         if (e.id == "heavy_knight") foe.hp = foe.maxHp *= 2;
-                        foes.Add(foe);
+                        RegisterStoryFoe(foe);
                     }
                     else if (e.type == "corpse")
                     {
@@ -306,7 +347,8 @@ namespace AsciiHero
                         skullL = L; skullGo = MeshGen.Obj(Cave.CaveMesh("skull", Vector3.one * 1.05f), mats["BONE"], L.root.transform, w - L.origin + Vector3.up * (e.height - .015f), Quaternion.identity, true, "Yorick");
                         GlyphLayer.Build(skullGo);
                         // turned away from where the hero wakes
-                        Vector3 heroAt = w; foreach (var h in smap.ents) if (h.type == "hero") heroAt = SWorld(L, h.p);
+                        Vector3 heroAt = L.SpawnW;
+                        if (sHasSkull) skullGo.SetActive(false);
                         var d = heroAt - w; skullYaw = skullYawT = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
                     }
                     else if (e.type == "npc" || e.type == "sleeping")
@@ -321,31 +363,33 @@ namespace AsciiHero
                                 f.act.StopCut();
                                 LaySleepingRat(f);
                             }
-                            foes.Add(f);
-                            continue;
+                            RegisterStoryFoe(f);
                         }
-                        bool female = e.name.Contains("Хозяйка") || e.name.Contains("Жена") ||
-                            e.name == "Жительница" || e.name.Contains("дриада");
-                        var cfgN = new CharConfig { sex = female ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = female ? 166 : 176, armor = "cloth", weapon = "none" };
-                        if (e.name.Contains("Хозяин") && L.inn != null) w = L.inn.bartender + L.origin;          // behind his counter
-                        var ch = Character.Build(cfgN, actorMats, e.name); ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
-                        if (e.name.Contains("Орк-") || e.name.Contains("орков") || e.name == "Шаман" ||
-                            e.name == "Житель общежития" || e.name.Contains("дриада"))
+                        else
                         {
-                            var skin = actorMats.Tint("SKIN", e.name.Contains("дриада") ? 0x7d9e67u : 0x84904bu);
-                            foreach (var renderer in ch.go.GetComponentsInChildren<Renderer>(true))
+                            bool female = e.name.Contains("Хозяйка") || e.name.Contains("Жена") ||
+                                e.name == "Жительница" || e.name.Contains("дриада");
+                            var cfgN = new CharConfig { sex = female ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = female ? 166 : 176, armor = "cloth", weapon = "none" };
+                            if (e.name.Contains("Хозяин") && L.inn != null) w = L.inn.bartender + L.origin;          // behind his counter
+                            var ch = Character.Build(cfgN, actorMats, e.name); ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
+                            if (e.name.Contains("Орк-") || e.name.Contains("орков") || e.name == "Шаман" ||
+                                e.name == "Житель общежития" || e.name.Contains("дриада"))
                             {
-                                var materials = renderer.sharedMaterials;
-                                bool changed = false;
-                                for (int i = 0; i < materials.Length; i++)
-                                    if (materials[i] == actorMats["SKIN"]) { materials[i] = skin; changed = true; }
-                                if (changed) renderer.sharedMaterials = materials;
+                                var skin = actorMats.Tint("SKIN", e.name.Contains("дриада") ? 0x7d9e67u : 0x84904bu);
+                                foreach (var renderer in ch.go.GetComponentsInChildren<Renderer>(true))
+                                {
+                                    var materials = renderer.sharedMaterials;
+                                    bool changed = false;
+                                    for (int i = 0; i < materials.Length; i++)
+                                        if (materials[i] == actorMats["SKIN"]) { materials[i] = skin; changed = true; }
+                                    if (changed) renderer.sharedMaterials = materials;
+                                }
                             }
+                            GlyphLayer.Build(ch.go);
+                            var fo = new Folk { id = e.id, name = e.name, ch = ch, act = new MotionActor(ch), L = L, p = w, yaw = (float)R.NextDouble() * 6.28f, drunk = e.name.Contains("Пьяница") };
+                            fo.scene = e.name.Contains("Купец") ? "merchant" : e.name.Contains("Хозяйка") ? "hostess" : e.name.Contains("Пьяница") ? "drunkard" : null;
+                            folk.Add(fo); L.colliders.Add(Collider2.Circle(w.x - L.origin.x, w.z - L.origin.z, 0.3f));
                         }
-                        GlyphLayer.Build(ch.go);
-                        var fo = new Folk { id = e.id, name = e.name, ch = ch, act = new MotionActor(ch), L = L, p = w, yaw = (float)R.NextDouble() * 6.28f, drunk = e.name.Contains("Пьяница") };
-                        fo.scene = e.name.Contains("Купец") ? "merchant" : e.name.Contains("Хозяйка") ? "hostess" : e.name.Contains("Пьяница") ? "drunkard" : null;
-                        folk.Add(fo); L.colliders.Add(Collider2.Circle(w.x - L.origin.x, w.z - L.origin.z, 0.3f));
                     }
                     else if (e.type == "item" && e.name.StartsWith("Труп"))
                     {   // the knights' pieces by the waking place lie together: one knight in a full set, on his bones
@@ -353,12 +397,16 @@ namespace AsciiHero
                         L.piles.Add(DeadKnight(L, w, (float)R.NextDouble() * 360, new List<int> { 0, 1, 2, 3, 4 }));
                     }
                     else if (e.type == "item" || e.type == "letter")
-                        chests.Add(MakeChest(e, L, w, (float)R.NextDouble() * 360));
+                    {
+                        var chest = MakeChest(e, L, w, (float)R.NextDouble() * 360);
+                        if (savedOpenChests.Contains(chest.id)) { chest.open = true; chest.openT = 1; }
+                        chests.Add(chest);
+                    }
                 }
                 catch (System.Exception ex) { Debug.LogWarning("Не удалось поставить «" + e.name + "»: " + ex.Message); }
+                yield return null;
             }
             // the arena: two who came before, still in their armour (it can be taken off them)
-            foreach (var L in sLocs)
             foreach (var c in L.Arenas)
             {
                 for (int k = 0; k < 2; k++)
@@ -367,9 +415,19 @@ namespace AsciiHero
                     if (!L.Walk(m)) continue;
                     float yaw = (float)R.NextDouble() * 360;
                     L.piles.Add(DeadKnight(L, L.ToWorld(m), yaw, new List<int> { 0, 1, 2, 3, 4 }));
+                    yield return null;
                 }
             }
         }
+        void RegisterStoryFoe(Foe foe)
+        {
+            if (savedDeadFoes.Contains(foe.id))
+            {
+                foe.hp = 0; foe.gone = true; foe.ch.go.SetActive(false);
+            }
+            foes.Add(foe);
+        }
+
         static void LaySleepingRat(Foe rat)
         {
             var root = rat.ch.go.transform;
@@ -1208,8 +1266,8 @@ namespace AsciiHero
                 }
                 int dmg = cfg.weapon == "none" ? 6 : 10;
                 f.hp -= dmg; f.stagger = f.Boss ? 0.12f : 0.35f; Sound("hit_flesh", 0.7f, f.p);
-                if (f.Boss) mind.Hit();
                 if (!f.noticed) Notice(f);
+                if (f.Boss) mind.Hit();
                 f.lastSeen = pos; f.seenT = 0;
                 if (!f.Boss && !f.hurtBark && f.kind == "rat" && Random.value < 0.6f) { f.hurtBark = true; Bark(f.ch.go.transform, "rat_hurt"); }
                 if (f.Dead && f.kind == "zombie" && !f.fortitudeUsed && Random.value < 0.5f)
@@ -1223,7 +1281,11 @@ namespace AsciiHero
         {
             BestMark(f.kind, true);
             f.ch.go.transform.position = f.p;          // (out of the crouch: he falls from where he stands)
-            f.deadT = 0; f.act.guardHeld = false; f.act.PlayCut("die", false, false, 1, true); SpawnPuff(f.p + Vector3.up * 0.8f, 0.06f, Vector3.up * 0.4f, 0.8f);
+            f.deadT = 0;
+            f.act.guardHeld = false; f.act.atkHeld = false;
+            f.act.ResetSim();
+            f.act.PlayCut("die", false, false, 1, true);
+            SpawnPuff(f.p + Vector3.up * 0.8f, 0.06f, Vector3.up * 0.4f, 0.8f);
             Sound("plates", 0.6f, f.p);
             if (f.Boss) { Play("boss_dead"); autoAfterScene = true; }
         }
@@ -1312,22 +1374,24 @@ namespace AsciiHero
             inventory.Add("Череп Ёрика");
             ShowToast("Череп Ёрика теперь с тобой");
             Sound("cloth", 0.5f, pos);
-            if (string.IsNullOrEmpty(yorickArrival)) return;
+            if (string.IsNullOrEmpty(storyCampaign.yorickArrival)) return;
             if (sDir == null) player.PlayCut("pickup");
             sFlags.Add(YorickTravelPending);
         }
 
         void TravelWithYorick()
         {
-            if (!sFlags.Contains(YorickTravelPending) || (!player.CutHeld && player.CutProgress < .97f)) return;
-            var meadow = SLoc(yorickArrival);
-            if (meadow == null) return;
-            sFlags.Remove(YorickTravelPending);
+            if (loadBusy || passCd > 0 || !sFlags.Contains(YorickTravelPending) ||
+                (!player.CutHeld && player.CutProgress < .97f)) return;
             passCd = 1.5f;
-            player.StopCut();
-            Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
-            autoT = 0;
-            AutoSave(true);
+            WithStoryLocation(storyCampaign.yorickArrival, meadow =>
+            {
+                sFlags.Remove(YorickTravelPending);
+                player.StopCut();
+                Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
+                autoT = 0;
+                AutoSave(true);
+            });
         }
 
         MeadowSign shownMeadowSign;
@@ -1343,10 +1407,10 @@ namespace AsciiHero
                 if (sign != null) ShowToast(sign.Label(sceneCam));
             }
             var m = L.ToMap(pos);
-            foreach (var e in smap.ents)
+            foreach (var e in storyCampaign.story.ents)
             {
-                if (e.type != "trigger" || SLoc(e.location) != L) continue;
-                var tw = SWorld(L, e.p); if ((new Vector2(tw.x - pos.x, tw.z - pos.z)).magnitude > (L.inn != null ? 2.5f : 4.5f)) continue;
+                if (e.type != "trigger" || e.location != L.region) continue;
+                var tw = L.ToWorld(e.p); if ((new Vector2(tw.x - pos.x, tw.z - pos.z)).magnitude > (L.inn != null ? 2.5f : 4.5f)) continue;
                 string s = e.name.Contains("черепом") ? "skull" : e.name.Contains("выбор") ? "choice" : e.name.Contains("трактире") ? "tavern_argument" : null;
                 if (s != null && !sDone.Contains(s) && (s != "skull" || !LivingBoss(L))) Play(s);
             }
@@ -1486,7 +1550,9 @@ namespace AsciiHero
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
             HeroHitsFoes(); UpdateFoes(dt); UpdateKnives(dt); UpdateFolk(dt); UpdateChests(dt); UpdateSkull(dt);
-            StoryTriggers(); StoryPassages(dt); UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt);
+            StoryTriggers(); StoryPassages(dt);
+            if (loadBusy) return;
+            UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt);
             hero.go.transform.position = pos + Vector3.down * heroSink;
         }
 
@@ -1808,29 +1874,28 @@ namespace AsciiHero
         /// what the story keeps in a save: the scenes seen, the choices made, the dead, the chests opened, the skull
         void StorySaveInto(SaveData d)
         {
-            if (smap == null) return;
+            if (storyCampaign == null) return;
             d.storyDone = new List<string>(sDone).ToArray(); d.storyFlags = new List<string>(sFlags).ToArray();
-            var dead = new List<string>(); foreach (var f in foes) if (f.Dead) dead.Add(f.id); d.deadFoes = dead.ToArray();
-            var op = new List<string>(); foreach (var c in chests) if (c.open) op.Add(c.id); d.openChests = op.ToArray();
+            foreach (var foe in foes) if (foe.Dead) savedDeadFoes.Add(foe.id);
+            foreach (var chest in chests) if (chest.open) savedOpenChests.Add(chest.id);
+            d.deadFoes = new List<string>(savedDeadFoes).ToArray();
+            d.openChests = new List<string>(savedOpenChests).ToArray();
             d.skull = sHasSkull; d.yorickIdle = yorickIdleN; d.storyLayout = 1;
         }
-        void StoryLoadFrom(SaveData d)
+        void RestoreStoryState(SaveData d)
         {
-            try { if (tavern == null) SetupWorld(); if (smap == null) BuildStory(); else if (!storyFresh) ResetStory(); }      // (just built under the loading: not built a second time)
-            catch (System.Exception e) { Debug.LogException(e); ShowToast("Не удалось собрать локацию"); return; }
-            inventory.Clear(); if (d.items != null) inventory.AddRange(d.items);
-            if (d.storyDone != null) foreach (var x in d.storyDone) sDone.Add(x);
-            if (d.storyFlags != null) foreach (var x in d.storyFlags) sFlags.Add(x);
-            if (d.deadFoes != null) foreach (var f in foes) if (System.Array.IndexOf(d.deadFoes, f.id) >= 0) { f.hp = 0; f.gone = true; f.ch.go.SetActive(false); }
-            if (d.openChests != null) foreach (var c in chests) if (System.Array.IndexOf(d.openChests, c.id) >= 0) { c.open = true; c.openT = 1; }
-            sHasSkull = d.skull; if (sHasSkull && skullGo != null) skullGo.SetActive(false);
+            if (d.storyDone != null) sDone.UnionWith(d.storyDone);
+            if (d.storyFlags != null) sFlags.UnionWith(d.storyFlags);
+            if (d.deadFoes != null) savedDeadFoes.UnionWith(d.deadFoes);
+            if (d.openChests != null) savedOpenChests.UnionWith(d.openChests);
+            sHasSkull = d.skull;
             yorickIdleN = d.yorickIdle;
-            StartStory(false);
+            if (d.clock > 0) gameClock = d.clock;
         }
         /// a new game: the story from its start, a new hero to make (the saves in the slots stay)
         void NewGame()
         {
-            if (smap != null) ResetStory();
+            ResetStory();
             sLast = null; gameClock = Sky.DAY_S * 0.585f; inventory.Clear(); RestoreBody();
             yorickIdleN = 0; yorickFirstLimb = false; yorickLost2.Clear(); autoT = 0;
             PlayerPrefs.SetInt("char_made", 0); PlayerPrefs.Save();

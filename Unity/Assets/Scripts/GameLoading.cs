@@ -51,7 +51,8 @@ namespace AsciiHero
         void LoadStep(float dt)
         {
             dt = Mathf.Min(dt, 1 / 15f);                         // (after a long frame the bar runs on, it does not leap)
-            loadShown = Mathf.MoveTowards(loadShown, loadTarget, dt * LOAD_PACE);
+            float pace = loadBusy && loadTarget >= 1f ? 2.5f : LOAD_PACE;
+            loadShown = Mathf.MoveTowards(loadShown, loadTarget, dt * pace);
         }
         /// the bar is smoke: the part done is a billow of the interface's smoke growing from the left, a thin trace
         /// shows how far it has to go, motes break off its head and rise
@@ -91,6 +92,7 @@ namespace AsciiHero
         void RunLoading(string label, params System.Action[] steps) { if (!loadBusy) StartCoroutine(LoadingCo(label, steps)); }
         IEnumerator LoadingCo(string label, System.Action[] steps)
         {
+            ResetStick(); lastLeftTapT = -9;
             loadBusy = true; loadLabel = label; loadShown = 0; loadTarget = 0.06f; loadFade = 1; motes.Clear();
             yield return null; yield return null;            // (the dark and the bar are on the screen before the work begins)
             // under the dark nothing of the world is drawn: every frame of the loading is only the bar (the world being

@@ -26,13 +26,20 @@ namespace AsciiHero
         public static System.Collections.IEnumerator Frames(System.Collections.IEnumerator work)
         {
             var st = new Stack<System.Collections.IEnumerator>(); st.Push(work); Mark();
-            while (st.Count > 0)
+            try
             {
-                var top = st.Peek();
-                if (!top.MoveNext()) { st.Pop(); continue; }
-                var sub = top.Current as System.Collections.IEnumerator;
-                if (sub != null) { st.Push(sub); continue; }
-                if (Due) { yield return null; Mark(); }
+                while (st.Count > 0)
+                {
+                    var top = st.Peek();
+                    if (!top.MoveNext()) { (st.Pop() as System.IDisposable)?.Dispose(); continue; }
+                    var sub = top.Current as System.Collections.IEnumerator;
+                    if (sub != null) { st.Push(sub); continue; }
+                    if (Due) { yield return null; Mark(); }
+                }
+            }
+            finally
+            {
+                while (st.Count > 0) (st.Pop() as System.IDisposable)?.Dispose();
             }
         }
         public static void Run(System.Collections.IEnumerator work)
@@ -63,9 +70,9 @@ namespace AsciiHero
                 while (true) { l.Add(Val(s, ref i)); Ws(s, ref i); if (s[i] == ',') { i++; continue; } i++; return l; }
             }
             if (c == '"') return Str(s, ref i);
-            if (s.Substring(i).StartsWith("true")) { i += 4; return true; }
-            if (s.Substring(i).StartsWith("false")) { i += 5; return false; }
-            if (s.Substring(i).StartsWith("null")) { i += 4; return null; }
+            if (s[i] == 't' && string.CompareOrdinal(s, i, "true", 0, 4) == 0) { i += 4; return true; }
+            if (s[i] == 'f' && string.CompareOrdinal(s, i, "false", 0, 5) == 0) { i += 5; return false; }
+            if (s[i] == 'n' && string.CompareOrdinal(s, i, "null", 0, 4) == 0) { i += 4; return null; }
             int a = i; while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
             return double.Parse(s.Substring(a, i - a), CultureInfo.InvariantCulture);
         }

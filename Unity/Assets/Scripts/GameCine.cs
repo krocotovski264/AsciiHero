@@ -70,9 +70,8 @@ namespace AsciiHero
             CineLog("cine: " + cineName + " " + Screen.width + "x" + Screen.height);
             Application.runInBackground = true;
             // the story's open land, the hero standing in it
-            worldBuilt = true;
-            if (tavern == null) SetupWorld();
-            if (smap == null) BuildStory();
+            PrepareStory();
+            yield return Slicer.Frames(BuildStoryLocationCo(InitialStoryRegion));
             inMenu = false; menuPage = 0;
             var L = sMain;
             StoryGo(L, L.SpawnW, 0);

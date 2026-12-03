@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.57 · Unity";
+        public const string VERSION = "beta 0.1.58 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -352,6 +352,7 @@ namespace AsciiHero
         class Debris { public GameObject go; public Vector3 v, w; public float r, t, trail = 0.12f, life = 5f; public bool rest, spark, keep; public List<Renderer> glyphs = new List<Renderer>(); public MaterialPropertyBlock mpb = new MaterialPropertyBlock(); }
         class Puff { public GameObject go; public Vector3 v; public float t, life; public List<Renderer> glyphs = new List<Renderer>(); public MaterialPropertyBlock mpb = new MaterialPropertyBlock(); }
         readonly List<Puff> puffs = new List<Puff>();
+        readonly Dictionary<float, GameObject> puffTemplates = new Dictionary<float, GameObject>();
         struct Seg { public string a, b; public float r; public int kind; public Seg(string a, string b, float r, int kind) { this.a = a; this.b = b; this.r = r; this.kind = kind; } }
         static Seg[] ArmSegs(string s) { return new[] { new Seg("upperarm01." + s, "lowerarm01." + s, 0.05f, 0), new Seg("lowerarm01." + s, "wrist." + s, 0.042f, 0), new Seg("wrist." + s, null, 0.03f, 2) }; }
         static Seg[] LegSegs(string s) { return new[] { new Seg("upperleg01." + s, "lowerleg01." + s, 0.078f, 0), new Seg("lowerleg01." + s, "foot." + s, 0.058f, 0), new Seg("foot." + s, null, 0.04f, 3) }; }
@@ -400,8 +401,16 @@ namespace AsciiHero
         void SpawnPuff(Vector3 p, float size, Vector3 v, float life = 0)
         {
             if (puffs.Count > 90) return;
-            var go = MeshGen.Obj(MeshGen.Sphere(size, 10, 7), actorMats["SHADOW"], null, p, Quaternion.identity, false, "Puff");
-            GlyphLayer.Build(go);
+            if (!puffTemplates.TryGetValue(size, out var template))
+            {
+                template = MeshGen.Obj(MeshGen.Sphere(size, 10, 7), actorMats["SHADOW"], transform,
+                    Vector3.zero, Quaternion.identity, false, "PuffTemplate");
+                GlyphLayer.Build(template);
+                template.SetActive(false);
+                puffTemplates.Add(size, template);
+            }
+            var go = Instantiate(template, p, Quaternion.identity);
+            go.SetActive(true);
             var f = new Puff { go = go, v = v, life = life > 0 ? life : 0.9f + size * 4 }; GlyphsOf(go, f.glyphs);
             f.mpb.SetFloat("_GlyphPuff", 0.001f); foreach (var r in f.glyphs) if (r != null) r.SetPropertyBlock(f.mpb);
             puffs.Add(f);
@@ -1261,7 +1270,7 @@ namespace AsciiHero
                 if (any)
                 {   // a game is going: go on with the newest save, or start again (asked first)
                     float hw = (bw - 8 * k) / 2;
-                    if (Button(new Rect(cx - bw / 2, y, hw, bh), "ПРОДОЛЖИТЬ")) { int ns = NewestSave(); if (ns != -2) RunLoading("Загрузка сохранения", () => { worldBuilt = true; if (tavern == null) SetupWorld(); }, () => { if (smap == null) loadWork = BuildStoryCo(); }, () => LoadGame(ns)); }
+                    if (Button(new Rect(cx - bw / 2, y, hw, bh), "ПРОДОЛЖИТЬ")) { int ns = NewestSave(); if (ns != -2) LoadGame(ns); }
                     if (Button(new Rect(cx - bw / 2 + hw + 8 * k, y, hw, bh), "НОВАЯ ИГРА")) confirmNew = true;
                 }
                 else if (Button(new Rect(cx - bw / 2, y, bw, bh), "ИГРАТЬ")) NewGame();
@@ -1528,6 +1537,7 @@ namespace AsciiHero
             InputHub.Poll();
             LogHub.Pump();
             if (!ready) { HandlePointers(0); return; }
+            if (loadBusy) return;
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             if (rebuildPending) { rebuildPending = false; Rebuild(); }
@@ -2018,6 +2028,7 @@ namespace AsciiHero
             hero.go.transform.rotation = Quaternion.Euler(0, (player.heading - player.spinYaw + idleYaw) * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
             StoryUpdate(dt);
+            if (loadBusy) return;
             // the lake: every step in the water sends out a ring (standing still, now and then a small one)
             if (loc.HasWater)
             {
@@ -2261,7 +2272,7 @@ namespace AsciiHero
             ascii.shiftX = world ? 0 : (W0 - vr.width) / W0;
             var rr0 = world ? vr : new Rect(0, 0, W0, vr.height);
             ascii.SetSize(Mathf.RoundToInt(rr0.width), Mathf.RoundToInt(rr0.height), cell * dp);
-            ascii.SetEnabled(!(inMenu && !world) || perfRun);         // (behind the main menu the landscape is drawn instead: the scene is not rendered at all)
+            ascii.SetEnabled((!loadBusy || loadFade < 1f) && (!(inMenu && !world) || perfRun));         // (behind the main menu the landscape is drawn instead: the scene is not rendered at all)
             // the backpack's projection of the hero: its own small ASCII render of the figure in the studio
             if (projAscii != null)
             {
@@ -2716,7 +2727,7 @@ namespace AsciiHero
             if (Button(new Rect(x0, bottom, setDev ? (cw - 30 * k) / 6 : bw3, 32 * k), "СЛУЧ.")) Randomize();
             if (!setDev)
             {   // the game: the first location (the test places are the developer's)
-                if (Button(new Rect(x0 + bw3 + 6 * k, bottom, cw - bw3 - 6 * k, 32 * k), "В ПУТЬ ▶", true)) { PlayerPrefs.SetInt("char_made", 1); PlayerPrefs.Save(); RunLoading("Мир собирается", () => { worldBuilt = true; if (tavern == null) SetupWorld(); }, () => { if (smap == null) loadWork = BuildStoryCo(); }, () => StartStory(false)); }
+                if (Button(new Rect(x0 + bw3 + 6 * k, bottom, cw - bw3 - 6 * k, 32 * k), "В ПУТЬ ▶", true)) { PlayerPrefs.SetInt("char_made", 1); PlayerPrefs.Save(); StartStory(); }
                 return;
             }
             float bw4 = (cw - 30 * k) / 6;
@@ -2724,7 +2735,7 @@ namespace AsciiHero
             if (Button(new Rect(x0 + (bw4 + 6 * k) * 2, bottom, bw4, 32 * k), "ПОЛЕ ▶", true)) EnterWorld(1);
             if (Button(new Rect(x0 + (bw4 + 6 * k) * 3, bottom, bw4, 32 * k), "ЛЕС ▶", true)) EnterWorld(3);
             if (Button(new Rect(x0 + (bw4 + 6 * k) * 4, bottom, bw4, 32 * k), "ПЕЩЕРА ▶", true)) EnterWorld(2);
-            if (Button(new Rect(x0 + (bw4 + 6 * k) * 5, bottom, bw4, 32 * k), "СЮЖЕТ ▶", true)) StartStory(false);
+            if (Button(new Rect(x0 + (bw4 + 6 * k) * 5, bottom, bw4, 32 * k), "СЮЖЕТ ▶", true)) StartStory();
         }
 
         // the world: no interface on the screen at all (the controls are invisible); a tap on the hero opens the backpack
@@ -3403,6 +3414,49 @@ namespace AsciiHero
             try { d = JsonUtility.FromJson<SaveData>(System.IO.File.ReadAllText(SavePath(i))); }
             catch (System.Exception e) { ShowToast("Не удалось загрузить"); Debug.LogException(e); return; }
             if (d == null) return;
+            bool storySave = d.loc != null && d.loc.StartsWith("story:");
+            if (storySave || !setDev)
+            {
+                string region = null;
+                Vector2? movedPoint = null;
+                bool relocated = false;
+                RunLoading("Загрузка сохранения", () =>
+                {
+                    PrepareStory();
+                    region = SavedStoryRegion(d, out movedPoint, out relocated);
+                    ResetStory();
+                    RestoreStoryState(d);
+                    loadWork = BuildStoryLocationCo(region);
+                }, () =>
+                {
+                    var location = SLoc(region);
+                    if (location == null) { ShowToast("Не удалось загрузить сохранение"); return; }
+                    ApplySavedHero(d);
+                    if (storySave)
+                    {
+                        if (sDone.Add("wake")) sDone.Add("letter");
+                        player.StopCut();
+                        letterOn = false;
+                        Vector3 at = movedPoint.HasValue ? location.ToWorld(movedPoint.Value)
+                            : relocated ? location.SpawnW : new Vector3(d.x, 0, d.z);
+                        StoryGo(location, at, d.heading);
+                    }
+                    else EnterStoryStart(location, false);
+                    ShowToast("Загружено: " + SlotName(i));
+                });
+                return;
+            }
+
+            ApplySavedHero(d);
+            EnterWorld(d.loc == "tavern" ? 0 : d.loc == "cave" ? 2 : d.loc == "forest" ? 3 : 1);
+            pos = new Vector3(d.x, 0, d.z); heroTrail = pos; player.heading = d.heading; player.ResetSim();
+            hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, d.heading * Mathf.Rad2Deg, 0);
+            camTgt = pos + Vector3.up * .6f;
+            ShowToast("Загружено: " + SlotName(i));
+        }
+
+        void ApplySavedHero(SaveData d)
+        {
             cfg.sex = d.sex == "f" ? 'f' : 'm'; cfg.build = Mathf.Clamp(d.build, 0, 3); cfg.height = Mathf.Clamp(d.height, Body.DevMin(0), Body.DevMax(0));
             foreach (var a in Character.ARMORS) if (a[0] == d.armor) cfg.armor = d.armor;
             foreach (var w in Character.WEAPONS) if (w[0] == d.weapon) cfg.weapon = d.weapon;
@@ -3415,26 +3469,6 @@ namespace AsciiHero
             inventory.Clear(); if (d.items != null) inventory.AddRange(d.items);
             invOpen = false; menuFromWorld = false; inMenu = false; respawnT = 0; dashT = 99; presetIx = -1;
             Rebuild();
-            if (d.loc != null && d.loc.StartsWith("story:") || !setDev)
-            {   // the story: its place, where he stood (without the developer's mode an old save of the test world starts the story)
-                StoryLoadFrom(d); if (!story) return;
-                if (d.clock > 0) gameClock = d.clock;
-                var sl = SavedStoryLocation(d.loc, out bool relocated);
-                if (sl != null)
-                {
-                    if (!sDone.Contains("wake"))
-                    {
-                        sDone.Add("wake"); sDone.Add("letter"); player.StopCut(); sDir = null; letterOn = false;
-                    }
-                    RestoreStoryPosition(d, sl, relocated);
-                }
-                ShowToast("Загружено: " + SlotName(i)); return;
-            }
-            EnterWorld(d.loc == "tavern" ? 0 : d.loc == "cave" ? 2 : d.loc == "forest" ? 3 : 1);
-            pos = new Vector3(d.x, 0, d.z); heroTrail = pos; player.heading = d.heading; player.ResetSim();
-            hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, d.heading * Mathf.Rad2Deg, 0);
-            camTgt = pos + Vector3.up * .6f;
-            ShowToast("Загружено: " + SlotName(i));
         }
         /// the newest of the saves (the autosave or a slot), -2 if there is none
         int NewestSave()
