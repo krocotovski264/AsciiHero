@@ -43,6 +43,8 @@ namespace AsciiHero
         /// of cameras into rtReflFull (0.8 of the output size); the water's surfaces show it (AsciiHero/WaterRefl)
         public bool reflections; public bool waterOn; public float waterY;
         Camera reflCam, reflGlyphCam; RenderTexture rtReflCol, rtReflFull;
+        int viewWidth, viewHeight;
+        readonly Camera[] reflectionCameras = new Camera[2];
         /// "retyping": the last picture is kept and a front runs out from a point of the screen; behind it the new place,
         /// on it a band of characters flicking through the alphabet, ahead of it the old picture (doors between places)
         RenderTexture rtTrans; float transT = 9f; Vector2 transO;
@@ -158,6 +160,8 @@ namespace AsciiHero
             {   // the mirrored cameras: their own lit target, and the winding flips in a mirror
                 GL.invertCulling = true;
                 Shader.SetGlobalFloat(ND_PASS, 0f); Shader.SetGlobalFloat(REFL_PASS, 1f);
+                Shader.SetGlobalFloat("_WaterReflOn",0f);
+                Shader.SetGlobalFloat("_WaterSceneReflOn",0f);
                 Shader.SetGlobalTexture("_AsciiLitTex", rtReflCol); Shader.SetGlobalFloat("_AsciiDepthLit", 1);
                 Shader.SetGlobalFloat("_AsciiExposure", exposure); Shader.SetGlobalFloat("_AsciiDepthRef", depthRef);
                 return;
@@ -166,6 +170,14 @@ namespace AsciiHero
             GL.invertCulling = false;
             Shader.SetGlobalFloat(REFL_PASS, 0f);
             Shader.SetGlobalFloat(ND_PASS, c == ndCam ? 1f : 0f);
+            // Set these for the camera actually drawing the scene. The backpack
+            // and skull previews have their own renderer and no water reflections.
+            bool mirror = reflGlyphCam != null && reflGlyphCam.enabled;
+            bool sceneMirror = reflCam != null && reflCam.enabled && !mirror;
+            Shader.SetGlobalFloat("_WaterReflOn",mirror ? 1f : 0f);
+            Shader.SetGlobalFloat("_WaterSceneReflOn",sceneMirror ? 1f : 0f);
+            if (mirror) Shader.SetGlobalTexture("_WaterReflTex",rtReflFull);
+            if (sceneMirror) Shader.SetGlobalTexture("_WaterSceneReflTex",rtReflCol);
             // what the shaders read of this renderer: its targets and settings (two renderers can draw in one frame)
             if (builtSurface && rtCol != null) { Shader.SetGlobalTexture("_AsciiLitTex", rtCol); Shader.SetGlobalTexture("_AsciiNDTex", rtND); }
             Shader.SetGlobalFloat("_AsciiDepthLit", depthFromLit && !dbgForceND && builtSurface ? 1 : 0);
@@ -176,33 +188,72 @@ namespace AsciiHero
             if (c != null && (c == reflCam || c == reflGlyphCam)) { GL.invertCulling = false; Shader.SetGlobalFloat(REFL_PASS, 0f); }
         }
         /// the mirrored cameras follow the main one each frame (reflected in the water plane, clipped at it)
-        void UpdateReflection()
+        internal void UpdateReflection()
         {
-            bool on = reflections && waterOn && enabledAll && builtSurface && rtReflFull != null && !plain;
-            Shader.SetGlobalFloat("_WaterReflOn", on ? 1 : 0);
-            if (reflCam == null) { if (!on) return; MakeReflectionCameras(); }
-            reflCam.enabled = on; reflGlyphCam.enabled = on && glyphCam.enabled;
-            if (!on) return;
-            Shader.SetGlobalTexture("_WaterReflTex", rtReflFull);
-            var R = Matrix4x4.identity; R.m11 = -1; R.m13 = 2 * waterY;            // the mirror y -> 2h - y
-            var view = cam.worldToCameraMatrix * R;
-            var cp = cam.transform.position; cp.y = 2 * waterY - cp.y;
-            foreach (var rc in new[] { reflCam, reflGlyphCam })
+            bool on = reflections && waterOn && enabledAll && (plain || rtCol != null)
+                && cam.transform.position.y > waterY + .02f;
+            bool glyphMirror = on && !plain && builtSurface && rtReflFull != null && glyphCam.enabled;
+            if (reflCam == null)
             {
-                rc.transform.position = cp;
-                rc.fieldOfView = cam.fieldOfView; rc.aspect = cam.aspect; rc.nearClipPlane = cam.nearClipPlane; rc.farClipPlane = cam.farClipPlane;
-                rc.worldToCameraMatrix = view; rc.ResetProjectionMatrix();
-                // an oblique near plane on the water: nothing under the surface shows in the mirror
-                Vector3 pos = view.MultiplyPoint(new Vector3(0, waterY + 0.015f, 0)), n = view.MultiplyVector(Vector3.up).normalized;
-                rc.projectionMatrix = rc.CalculateObliqueMatrix(new Vector4(n.x, n.y, n.z, -Vector3.Dot(pos, n)));
+                if (!on) return;
+                MakeReflectionCameras();
             }
-            reflCam.cullingMask = cam.cullingMask; reflGlyphCam.cullingMask = glyphCam.cullingMask;
+            reflCam.enabled = on;
+            reflGlyphCam.enabled = glyphMirror;
+            if (!on) return;
+
+            int width = plain ? viewWidth / 3 : rtCol.width * 4 / 5;
+            int height = plain ? viewHeight / 3 : rtCol.height * 4 / 5;
+            width = Mathf.Max(8,width);
+            height = Mathf.Max(8,height);
+            if (rtReflCol == null || rtReflCol.width != width || rtReflCol.height != height)
+            {
+                reflCam.targetTexture = null;
+                Free(ref rtReflCol);
+                var format = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
+                    ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32;
+                rtReflCol = RT(width,height,format,FilterMode.Bilinear,24,RenderTextureReadWrite.Linear);
+                reflCam.targetTexture = rtReflCol;
+            }
+
+            var mirror = Matrix4x4.identity;
+            mirror.m11 = -1;
+            mirror.m13 = 2 * waterY;
+            var view = cam.worldToCameraMatrix * mirror;
+            var position = cam.transform.position;
+            position.y = 2 * waterY - position.y;
+            var forward = Vector3.Reflect(cam.transform.forward,Vector3.up);
+            var up = Vector3.Reflect(cam.transform.up,Vector3.up);
+            var rotation = Quaternion.LookRotation(forward,up);
+            var planePoint = view.MultiplyPoint(new Vector3(0,waterY + .015f,0));
+            var normal = view.MultiplyVector(Vector3.up).normalized;
+            var plane = new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(planePoint,normal));
+            // An oblique near plane keeps terrain below the water and the water
+            // surface itself out of the reflection.
+            foreach (var rc in reflectionCameras)
+            {
+                if (!rc.enabled) continue;
+                rc.transform.SetPositionAndRotation(position,rotation);
+                rc.fieldOfView = cam.fieldOfView; rc.aspect = cam.aspect;
+                rc.nearClipPlane = cam.nearClipPlane; rc.farClipPlane = cam.farClipPlane;
+                rc.worldToCameraMatrix = view;
+                rc.ResetProjectionMatrix();
+                rc.projectionMatrix = rc.CalculateObliqueMatrix(plane);
+                rc.cullingMatrix = rc.projectionMatrix * view;
+            }
+            reflCam.cullingMask = cam.cullingMask;
+            reflGlyphCam.cullingMask = glyphCam.cullingMask;
         }
+
         void MakeReflectionCameras()
         {
-            reflCam = new GameObject("ReflCamera").AddComponent<Camera>(); Setup(reflCam, -5, false);
-            reflGlyphCam = new GameObject("ReflGlyphCamera").AddComponent<Camera>(); Setup(reflGlyphCam, -4, false);
-            reflCam.targetTexture = rtReflCol; reflGlyphCam.targetTexture = rtReflFull;
+            reflCam = new GameObject("ReflCamera").AddComponent<Camera>();
+            Setup(reflCam,-5,false);
+            reflGlyphCam = new GameObject("ReflGlyphCamera").AddComponent<Camera>();
+            Setup(reflGlyphCam,-4,false);
+            reflGlyphCam.targetTexture = rtReflFull;
+            reflectionCameras[0] = reflCam;
+            reflectionCameras[1] = reflGlyphCam;
         }
         /// switch the whole renderer on or off (its cameras stop rendering)
         public void SetEnabled(bool on)
@@ -227,6 +278,7 @@ namespace AsciiHero
         public void SetSize(int w, int h, float cellPx)
         {
             w = Mathf.Max(8, w); h = Mathf.Max(8, h);
+            viewWidth = w; viewHeight = h;
             float cw = Mathf.Max(3f, cellPx), chh = cw / 0.6f;
             int c = Mathf.Max(8, Mathf.FloorToInt(w / cw)), r = Mathf.Max(8, Mathf.FloorToInt(h / chh));
             Shader.SetGlobalFloat("_AsciiExposure", exposure);
@@ -258,9 +310,8 @@ namespace AsciiHero
                 rtFull = RT(W, H, lite, FilterMode.Bilinear, 16, RenderTextureReadWrite.Linear);
                 if (reflections)
                 {   // the mirror at 0.8 of the picture's resolution (its lit colour at 0.8 of the lit one)
-                    rtReflCol = RT(Mathf.Max(8, hw * 4 / 5), Mathf.Max(8, hh * 4 / 5), half, FilterMode.Bilinear, 24, RenderTextureReadWrite.Linear);
                     rtReflFull = RT(Mathf.Max(8, W * 4 / 5), Mathf.Max(8, H * 4 / 5), lite, FilterMode.Bilinear, 16, RenderTextureReadWrite.Linear);
-                    if (reflCam != null) { reflCam.targetTexture = rtReflCol; reflGlyphCam.targetTexture = rtReflFull; }
+                    if (reflGlyphCam != null) reflGlyphCam.targetTexture = rtReflFull;
                 }
                 formats = "глифы " + lite + ", свет " + half + " " + hw + "×" + hh; checkFrames = 12;
                 Shader.SetGlobalTexture("_AsciiLitTex", rtCol); Shader.SetGlobalTexture("_AsciiNDTex", rtND);
@@ -289,7 +340,6 @@ namespace AsciiHero
         // the ND camera follows the colour camera exactly
         void SyncND()
         {
-            UpdateReflection();
             bool lit = depthFromLit && !dbgForceND && builtSurface;
             ndCam.enabled = !lit && enabledAll; glyphCam.enabled = builtSurface && !dbgNoGlyphs && enabledAll;
             Shader.SetGlobalFloat("_AsciiDepthLit", lit ? 1 : 0);

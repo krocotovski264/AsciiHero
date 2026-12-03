@@ -29,6 +29,7 @@ Shader "AsciiHero/Water"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "AsciiWaterMotion.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _WaterCell; float4 _WaterMode;
                 float4 _WaterTintA, _WaterTintB;     // another water (w > 0): its deep and crest colours - a swamp's murk, acid ooze
@@ -43,45 +44,13 @@ Shader "AsciiHero/Water"
             SAMPLER(ascii_point_clamp_sampler); float _AsciiDepthLit;
             float _AsciiRows, _AsciiTime; float4 _GlyphInk[224];
             float4 _WxIce;      // x how far the ice has come in from the shore (0 .. 1 frozen over), y snow lying on it
-            float4 _AsciiWind; float4 _AsciiWindOff; float4 _WaterRip[8]; float4 _MoonDir; float4 _AsciiGrade; float _AsciiDayK;
+            float4 _WaterRip[8]; float4 _MoonDir; float4 _AsciiGrade; float _AsciiDayK;
             float4 _WaterBody[16]; float _WaterBodyN; float4 _WaterTrees[8]; float _WaterTreeN;
             float _WaterReflOn, _AsciiReflPass; TEXTURE2D(_WaterReflTex); SAMPLER(sampler_WaterReflTex);
             TEXTURE2D(_AsciiSkyMap); SAMPLER(sampler_AsciiSkyMap);
 
-            float WHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-            float WNoise(float2 p)
-            {
-                float2 i = floor(p), f = frac(p); float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(WHash(i), WHash(i + float2(1, 0)), u.x), lerp(WHash(i + float2(0, 1)), WHash(i + float2(1, 1)), u.x), u.y);
-            }
-
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 local : TEXCOORD0; float3 col : TEXCOORD1; float2 glyph : TEXCOORD2; };
-
-            // the water height at p (m, small) and its slope (d/dx, d/dz)
-            float3 Waves(float2 p, float t)
-            {
-                p -= _AsciiWindOff.zw;          // (from a point near the place: the wave fronts turn with the wind about it, not about the world's origin)
-                float2 wd = _AsciiWind.xy, wp; float str = _AsciiWind.z, run = _AsciiWind.w;
-                float flow = length(_WaterMode.yz);
-                if (flow > 1e-3 || _WaterMode.x > 0.5)
-                {
-                    wd = flow > 1e-3 ? _WaterMode.yz / flow : float2(1, 0);
-                    str = 0.05 + 0.5 * saturate(flow); run = t * (0.3 + 2.5 * flow);
-                }
-                wp = float2(-wd.y, wd.x);
-                float2 q = float2(dot(p, wd), dot(p, wp));
-                // gust patches carried downwind: where the air hits, the chop is stronger
-                float g = smoothstep(0.25, 0.85, WNoise(float2(q.x - run, q.y) * float2(0.35, 0.25) + 5.3));
-                float amp = (0.15 + 0.85 * str) * (0.35 + 0.9 * g);
-                // a long swell downwind and two shorter trains a little across it, each moving with its own speed
-                float k1 = 2.4, k2 = 4.3, k3 = 6.1;
-                float2 d2 = normalize(wd + wp * 0.45), d3 = normalize(wd - wp * 0.6);
-                float a1 = dot(p, wd) * k1 - t * 1.9 - run * 0.6, a2 = dot(p, d2) * k2 - t * 2.6 - run * 0.9, a3 = dot(p, d3) * k3 - t * 3.1;
-                float h = 0.5 * sin(a1) + 0.3 * sin(a2) + 0.2 * sin(a3);
-                float2 s = 0.5 * k1 * cos(a1) * wd + 0.3 * k2 * cos(a2) * d2 + 0.2 * k3 * cos(a3) * d3;
-                return float3(h, s) * amp;
-            }
 
             Varyings vert (Attributes i)
             {
@@ -89,7 +58,8 @@ Shader "AsciiHero/Water"
                 float t = _AsciiTime, rs = i.seed.y;
                 float3 p = TransformObjectToWorld(i.positionOS.xyz);
                 float shore = i.seed.x;                          // 0 in the middle .. 1 at the shore
-                float3 w = Waves(p.xz, t) * (1.0 - 0.6 * shore);
+                bool frozen = _WaterMode.x < 0.5 && _WxIce.x > 0.0 && shore > 1.0 - _WxIce.x;
+                float3 w = frozen ? float3(0, 0, 0) : WaterWaves(p.xz, t, _WaterMode.xyz) * (1.0 - 0.65 * shore);
                 // rings from the hero's steps
                 float ring = 0, best = 0; float2 rsl = 0, bdv = float2(1, 0);
                 [unroll] for (int k = 0; k < 8; k++)
@@ -107,7 +77,7 @@ Shader "AsciiHero/Water"
                 float3 V = normalize(p - _WorldSpaceCameraPos);
                 // the mirror is tilted only a little by the waves, so the moon and the stars stay sharp (the waves show in the
                 // characters of the water itself)
-                float3 N = normalize(float3(-w.y * 0.045, 1.0, -w.z * 0.045));     // (the rings do not tilt it: that swept the reflected ray across the coloured sky - rainbow rings)
+                float3 N = normalize(float3(-w.y * 0.52, 1.0, -w.z * 0.52));     // (the rings do not tilt it: that swept the reflected ray across the coloured sky - rainbow rings)
                 float3 R = reflect(V, N);
                 float fres = 0.35 + 0.65 * pow(1.0 - saturate(dot(-V, N)), 3.0);
                 // the sky in the reflection: looked up in the night-sky map by the reflected direction (the moon, its halo,
@@ -163,7 +133,7 @@ Shader "AsciiHero/Water"
                 float3 deep = float3(0.09, 0.17, 0.34), crest = float3(0.33, 0.52, 0.78);
                 if (_WaterMode.x > 0.5) { deep = float3(0.05, 0.09, 0.11) * (1.0 - 0.5 * _WaterMode.w); crest = float3(0.2, 0.3, 0.34); }
                 if (_WaterTintA.w > 0.5) { deep = _WaterTintA.rgb; crest = _WaterTintB.rgb; }
-                float lvl = saturate(0.42 + w.x * 4.2 + ring * 1.3 + foam * 0.8);
+                float lvl = saturate(0.42 + w.x * 8.5 + length(w.yz) * 0.28 + ring * 1.3 + foam * 0.65);
                 float skyL = dot(sky, float3(0.3, 0.5, 0.2));
                 float3 wcol = lerp(deep, crest, lvl) * (0.55 + 0.6 * lvl) + lit * 1.6;
                 wcol += sky * 0.5 * fres; wcol *= 0.75 + 0.35 * fres;
@@ -193,12 +163,12 @@ Shader "AsciiHero/Water"
                     row = 11.0; gi = 13.0 + floor(WHash(floor(p.xz * 11.0)) * 2.0);      // '%' '#'
                     col = float3(0.10, 0.26, 0.13) * (0.8 + 0.4 * fres) + sky * 0.15;
                 }
-                else if (skyL > 0.5 && ring < 0.3)
+                else if (_AsciiDayK < 0.4 && skyL > 0.5 && ring < 0.3)
                 {   // the moon
                     row = 9.0; gi = skyL > 0.85 ? 7.0 : skyL > 0.7 ? 6.0 : 5.0;
                     col = sky * (1.05 + 0.45 * fres);
                 }
-                else if (skyL > 0.09 && ring < 0.25 && best < 0.26)
+                else if (_AsciiDayK < 0.32 && skyL > 0.16 && lvl < 0.62 && ring < 0.25 && best < 0.26)
                 {   // stars, the halo, the brighter parts of the Milky Way
                     row = 9.0; gi = skyL > 0.32 ? 3.0 : skyL > 0.17 ? 2.0 : 1.0;
                     col = sky * (1.4 + 0.8 * fres);
@@ -215,17 +185,18 @@ Shader "AsciiHero/Water"
                     float rk = saturate(ring * 1.6);          // where a ring passes: whiter, no tint
                     col = lerp(col, dot(col, float3(0.3, 0.5, 0.2)) * 0.8 + 0.15, rk * 0.4);
                 }
-                if (_WaterMode.x < 0.5 && _WxIce.x > 0.0 && shore > 1.0 - _WxIce.x)
+                if (frozen)
                 {   // frozen: a still crust of ice, lines of cracks and the odd glint, white where snow lies on it
                     float cr = WHash(floor(p.xz * 6.0) + 3.1);
                     row = 11.0; gi = cr > 0.88 ? 10.0 : cr > 0.55 ? 3.0 : 8.0;
                     float sn = _WxIce.y * step(0.3, WHash(floor(p.xz * 2.5) + 7.7));
                     col = lerp(float3(0.40, 0.52, 0.64), float3(0.80, 0.85, 0.93), sn) * (0.55 + 0.5 * _AsciiDayK) + lit * 1.2 + sky * 0.25 * fres * (1.0 - sn);
                 }
-                if (_WaterReflOn > 0.5)
+                if (_WaterReflOn > 0.5 && !frozen)
                 {
-                    float3 rf = SAMPLE_TEXTURE2D_LOD(_WaterReflTex, sampler_WaterReflTex, suv, 0).rgb;
-                    col *= 1.0 - 0.7 * saturate(dot(rf, float3(0.3, 0.5, 0.2)) * 2.5);
+                    float2 uv = clamp(suv + WaterReflectionOffset(w.yz), 0.002, 0.998);
+                    float3 rf = SAMPLE_TEXTURE2D_LOD(_WaterReflTex, sampler_WaterReflTex, uv, 0).rgb;
+                    col *= 1.0 - 0.52 * saturate(dot(rf, float3(0.3, 0.5, 0.2)) * 2.5) * (1.0 - saturate(ring));
                 }
                 float sceneZ = dz > 1e-4 ? dz * 12.0 : 1e5;
                 bool vis = VisK(mul(UNITY_MATRIX_I_V, float4(pVS, 1.0)).xyz) > 0.5 && _AsciiReflPass < 0.5 && -pVS.z <= sceneZ + 0.08 && all(suv >= 0.0) && all(suv <= 1.0) && shore < 1.02;
@@ -234,6 +205,8 @@ Shader "AsciiHero/Water"
                 float4 ink = _GlyphInk[(int)(row * 16.0 + gi + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
                 o.local = lc;
+                // Keep depth tests on the surface; the drawn crests rise with the wind.
+                pVS.y += w.x * 0.72;
                 pVS.xy += (lc - 0.5) * _WaterCell.xy;
                 o.positionCS = vis ? TransformWViewToHClip(pVS) : float4(2, 2, 2, 1);
                 return o;

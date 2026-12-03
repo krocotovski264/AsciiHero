@@ -6,6 +6,7 @@ Shader "AsciiHero/Lit"
 {
     Properties
     {
+        _WaterSurface ("Water surface, flow direction, indoor", Vector) = (0,0,0,0)
         _RoadBlend ("Road blend", Float) = 0
         _RoadGround ("Road ground", Color) = (0,0,0,1)
         _Color ("Color", Color) = (1,1,1,1)
@@ -34,9 +35,13 @@ Shader "AsciiHero/Lit"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "AsciiWeather.hlsl"
+        #include "AsciiWaterMotion.hlsl"
+        TEXTURE2D(_WaterSceneReflTex); SAMPLER(sampler_WaterSceneReflTex);
+        float _WaterSceneReflOn;
         float4 _WaterRip[8];
         CBUFFER_START(UnityPerMaterial)
             float4 _Color;
+            float4 _WaterSurface;
             float4 _MainTex_ST;
             float _GearMaps;
             float _Glossiness;
@@ -100,13 +105,6 @@ Shader "AsciiHero/Lit"
             float4 _ClothMap2, _ClothMap3; // the cloak (_ClothMap.w = 1, x = the body's axis z): angles round the neck, over the shoulders, behind the arms, the shoulders' v; the elbows' v, 1/exponent of v, columns, rows
         float4 _ClothMap;             // skirt mesh: x = centre z, y = top y, z = bottom y, w = 1 for the cloak
         float _ClothSim;              // per renderer: 1 = this is the simulated skirt
-        float4 _AsciiWind; float4 _AsciiWindOff;   // xy: how far the air has carried the gusts (world xz), zw: the place's reference point            // xy = direction (world xz), z = strength
-        float WHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-        float WNoise(float2 p)      // smooth value noise, 0..1
-        {
-            float2 i = floor(p), f = frac(p); float2 u = f * f * (3.0 - 2.0 * f);
-            return lerp(lerp(WHash(i), WHash(i + float2(1, 0)), u.x), lerp(WHash(i + float2(0, 1)), WHash(i + float2(1, 1)), u.x), u.y);
-        }
         // the wind field (shared by grass, leaves): a coarse gust pattern carried downwind, with finer detail scrolling
         // faster over it (as in the 'Ghost of Tsushima' grass); _AsciiWind: xy direction, z strength (with lulls, from
         // the CPU), w the distance the air has travelled
@@ -335,6 +333,16 @@ Shader "AsciiHero/Lit"
                 s.alpha = 1;
 
                 half4 c = UniversalFragmentPBR(d, s);
+                if (_WaterSurface.x > 0.5 && _WaterSceneReflOn > 0.5)
+                {
+                    float3 wave = WaterWaves(i.positionWS.xz, _AsciiTime, float3(_WaterSurface.w, _WaterSurface.yz));
+                    float3 waveNormal = normalize(float3(-wave.y, 1, -wave.z));
+                    float fresnel = 1.0 - saturate(dot(waveNormal, d.viewDirectionWS));
+                    float2 uv = clamp(d.normalizedScreenSpaceUV + WaterReflectionOffset(wave.yz), 0.002, 0.998);
+                    half4 reflected = SAMPLE_TEXTURE2D(_WaterSceneReflTex, sampler_WaterSceneReflTex, uv);
+                    float strength = (0.50 + 0.38 * fresnel) * step(0.001, abs(reflected.a));
+                    c.rgb = lerp(c.rgb * (1.0 + wave.x * 2.8), reflected.rgb, strength);
+                }
                 // alpha: the view depth / 12 (what the characters test their visibility against, so no second "depth"
                 // camera is needed), negative on walls and floors (they get no outline)
                 return half4(c.rgb, (_AsciiFlat > 0.5 ? -1.0 : 1.0) * i.viewZ / 12.0);

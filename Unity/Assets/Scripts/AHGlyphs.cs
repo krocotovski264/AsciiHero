@@ -151,16 +151,6 @@ namespace AsciiHero
             var mat = new Material(sh); mat.SetVector("_FireSize", new Vector4(height, glyph, speed, 0));
             var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
-            // the mirror: the water surface itself, in the glyph layer, showing the reflected characters
-            var pmf = parent.GetComponent<MeshFilter>(); var rsh = Shader.Find("AsciiHero/WaterRefl");
-            if (pmf != null && rsh != null)
-            {
-                if (reflMat == null) reflMat = new Material(rsh);
-                var mg = new GameObject("Mirror"); mg.layer = LAYER; mg.transform.SetParent(parent, false);
-                mg.AddComponent<MeshFilter>().sharedMesh = pmf.sharedMesh;
-                var mr = mg.AddComponent<MeshRenderer>(); mr.sharedMaterial = reflMat;
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
-            }
             count += n;
             return go;
         }
@@ -193,6 +183,31 @@ namespace AsciiHero
             if (deep.a > 0) { wm.SetVector("_WaterTintA", new Vector4(deep.r, deep.g, deep.b, 1)); wm.SetVector("_WaterTintB", new Vector4(crest.r, crest.g, crest.b, 1)); }
             var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = wm;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            var surface = parent.GetComponent<MeshRenderer>();
+            var filter = parent.GetComponent<MeshFilter>();
+            if (surface != null && filter != null && filter.sharedMesh != null)
+            {
+                var properties = new MaterialPropertyBlock();
+                surface.GetPropertyBlock(properties);
+                properties.SetVector("_WaterSurface",new Vector4(1,mode.y,mode.z,mode.x));
+                surface.SetPropertyBlock(properties);
+
+                var mirrorShader = Shader.Find("AsciiHero/WaterRefl");
+                if (mirrorShader != null)
+                {
+                    if (reflMat == null) reflMat = new Material(mirrorShader);
+                    var mirror = new GameObject("Water reflection"); mirror.layer = LAYER;
+                    mirror.transform.SetParent(parent,false);
+                    mirror.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                    var renderer = mirror.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = reflMat;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    var mirrorProperties = new MaterialPropertyBlock();
+                    mirrorProperties.SetVector("_WaterMode",mode);
+                    renderer.SetPropertyBlock(mirrorProperties);
+                }
+            }
             count += n;
             return go;
         }
