@@ -18,8 +18,7 @@ namespace AsciiHero
                 for (int x = Mathf.FloorToInt(r.xMin / 10); x <= Mathf.FloorToInt(r.xMax / 10); x++)
                 {
                     long key = Key(x,z);
-                    foreach (var extra in mapDecorationFootprints) if (extra.Contains(point)) return true;
-            if (!reservedCampaignFootprints.TryGetValue(key,out var list))
+                    if (!reservedCampaignFootprints.TryGetValue(key,out var list))
                         reservedCampaignFootprints[key] = list = new List<Rect>();
                     list.Add(r);
                 }
@@ -28,6 +27,8 @@ namespace AsciiHero
 
         bool CampaignReserved(Vector2 point)
         {
+            foreach (var extra in mapDecorationFootprints)
+                if (extra.Contains(point)) return true;
             if (!reservedCampaignFootprints.TryGetValue(Key(Mathf.FloorToInt(point.x/10),Mathf.FloorToInt(point.y/10)),out var list))
                 return false;
             foreach (var rect in list) if (rect.Contains(point)) return true;
