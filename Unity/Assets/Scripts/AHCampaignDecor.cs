@@ -115,18 +115,20 @@ namespace AsciiHero
                         }
                         break;
                     case "hut":
-                        var at = MeadowPoint(rect.center);
+                    {
+                        var hutCenter = MeadowPoint(rect.center);
                         float radius = rect.width * .5f;
                         MeshGen.Obj(MeshGen.Cylinder(radius, radius, 2.45f, 18),
-                            NatureLib.SeeThrough(mats["WOOD"]), root.transform, at + Vector3.up * 1.225f, Quaternion.identity, true, "Hut wall");
+                            NatureLib.SeeThrough(mats["WOOD"]), root.transform, hutCenter + Vector3.up * 1.225f, Quaternion.identity, true, "Hut wall");
                         MeshGen.Obj(MeshGen.Cylinder(radius * 1.13f, .18f, 2.1f, 18),
-                            NatureLib.SeeThrough(mats["ROOF"]), root.transform, at + Vector3.up * 3.5f, Quaternion.identity, true, "Hut roof");
-                        colliders.Add(Collider2.Circle(at.x,at.z,radius));
-                        occluders.Add(new Vector4(at.x,at.z,radius,4.5f));
+                            NatureLib.SeeThrough(mats["ROOF"]), root.transform, hutCenter + Vector3.up * 3.5f, Quaternion.identity, true, "Hut roof");
+                        colliders.Add(Collider2.Circle(hutCenter.x,hutCenter.z,radius));
+                        occluders.Add(new Vector4(hutCenter.x,hutCenter.z,radius,4.5f));
                         var face = Quaternion.Euler(0,prop.yaw,0);
                         MeshGen.Obj(MeshGen.Box(1.13f,1.98f,.12f), mats["BEAM"], root.transform,
-                            at + face * new Vector3(0,.99f,radius), face, true, "Hut door");
+                            hutCenter + face * new Vector3(0,.99f,radius), face, true, "Hut door");
                         break;
+                    }
                     case "glow_tree":
                         PlaceCampaignModel(mats,"willow",rect,prop.yaw);
                         var lamp = new GameObject("Dryad light").transform;
