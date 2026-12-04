@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.67 · Unity";
+        public const string VERSION = "beta 0.1.68 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2054,7 +2054,8 @@ namespace AsciiHero
             float idleYaw = 0;
             if (player.idleYawW > 0) idleYaw = Mathf.DeltaAngle(player.heading*Mathf.Rad2Deg,0)*Mathf.Deg2Rad*player.idleYawW;   // waving: turned to the camera
             if (campaignMount != null) mountedLocation.Ride(campaignMount, pos, player.heading, mountedSpeed, dt, tNow, mountedLean);
-            hero.go.transform.rotation = Quaternion.Euler(0, (player.heading - player.spinYaw + idleYaw) * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
+            float facing = campaignMount == null ? player.heading - player.spinYaw + idleYaw : player.heading;
+            hero.go.transform.rotation = Quaternion.Euler(0, facing * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
             StoryUpdate(dt);
             if (loadBusy) return;

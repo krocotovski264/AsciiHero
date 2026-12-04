@@ -5,10 +5,11 @@ using UnityEngine;
 namespace AsciiHero
 {
     // The campaign horse uses its complete Meshy skin and animation rig.
-    // The compact asset stores the seven in-place takes at 30 fps.
+    // The compact asset stores the source clips retargeted to this skin at 30 fps.
     sealed class HorseRig
     {
-        enum Gait { Idle, IdleAlt, Walk, Canter, Sprint, TurnLeft, TurnRight }
+        enum Gait { Idle, IdleAlt, Walk, Canter, Sprint, TurnLeft, TurnRight,
+            WalkLeft, WalkRight, CanterLeft, CanterRight, SprintLeft, SprintRight }
 
         sealed class Take
         {
@@ -191,13 +192,28 @@ namespace AsciiHero
             }
             var clip = asset.takes[(int)gait];
             float naturalSpeed = gait == Gait.Walk ? 1.6f : gait == Gait.Canter ? 3.7f : 10.8f;
-            float rate = gait == Gait.Walk || gait == Gait.Canter || gait == Gait.Sprint ? Mathf.Clamp(speed/naturalSpeed,.44f,1.56f) : 1;
+            bool moving = gait == Gait.Walk || gait == Gait.Canter || gait == Gait.Sprint;
+            float rate = moving ? Mathf.Clamp(speed/naturalSpeed,.44f,1.56f) : 1;
+            Take turning = null;
+            float steer = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.72f,Mathf.Abs(turn)));
+            if (moving && steer > 0 && asset.takes.Length > (int)Gait.SprintRight)
+            {
+                int left = gait == Gait.Walk ? (int)Gait.WalkLeft
+                    : gait == Gait.Canter ? (int)Gait.CanterLeft : (int)Gait.SprintLeft;
+                turning = asset.takes[left+(turn > 0 ? 1 : 0)];
+            }
             phase = Mathf.Repeat(phase + dt*rate/clip.duration,1);
             transition = Mathf.MoveTowards(transition,1,dt*5);
             float weight = Mathf.SmoothStep(0,1,transition);
             for (int i = 0; i < joints.Length; i++)
             {
                 clip.Pose(phase,i,out var p,out var q);
+                if (turning != null)
+                {
+                    turning.Pose(phase,i,out var bankPosition,out var bankRotation);
+                    p = Vector3.Lerp(p,bankPosition,steer);
+                    q = Quaternion.Slerp(q,bankRotation,steer);
+                }
                 if (asset.parents[i] == 255)
                 {
                     p.x = asset.positions[i].x + Mathf.Clamp(p.x-asset.positions[i].x,-.065f,.065f);

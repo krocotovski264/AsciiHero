@@ -356,6 +356,7 @@ namespace AsciiHero
             for (int k = 0; k < nb; k++) if (map[k] >= 0) B[map[k]].localRotation = finQ[k];
             H.root.localPosition = rootPos + ro;
             Injuries(dt);
+            if (Mounted) StabilizeRiderTorso();
             Orb(t);
         }
         // ---------- inertial blending ----------
@@ -573,6 +574,21 @@ namespace AsciiHero
             for (int l = 0; l < 3; l++) if (!limbs[l]) m += (m.Length > 0 ? ", " : "") + nm[l];
             return " · без " + m;
         }
+        static readonly string[] RiderTorso = { "root", "spine01", "spine02", "spine03", "spine04", "spine05" };
+
+        void StabilizeRiderTorso()
+        {
+            // Ground attack captures can turn the pelvis and spine independently.
+            // Keep the seat forward, with only a small local twist during a cut.
+            float twist = Mathf.Lerp(1f, 6f, Mathf.Max(atkW, guard));
+            foreach (string name in RiderTorso)
+            {
+                if (!HumanDB.BI.TryGetValue(name,out int index)) continue;
+                var bone = H.bones[index];
+                bone.localRotation = Quaternion.RotateTowards(baseQ[index],bone.localRotation,name == "root" ? 0f : twist);
+            }
+        }
+
         void Injuries(float dt)
         {
             if (Mounted)
@@ -932,7 +948,7 @@ namespace AsciiHero
         void Lay(Quaternion[] Q, Vector3 aro, float w, bool yAbs, bool bash = false, bool upper = false)
         {
             BoneFlags();
-            float wl = upper ? 0 : w * (1 - wWalk); bool shield = ch.cfg.weapon == "shield";
+            float wl = upper || Mounted ? 0 : w * (1 - wWalk); bool shield = ch.cfg.weapon == "shield";
             for (int k = 0; k < MotionDB.nb; k++)
             {
                 float wk = w;
@@ -1080,7 +1096,13 @@ namespace AsciiHero
         {
             atkW = 0; grdW = 0; stW = 0; ovW = 0; spinYaw = 0; bashW = 0;
             int nb = MotionDB.nb; if (atkQ == null) { atkQ = new Quaternion[nb]; atkQ2 = new Quaternion[nb]; }
-            IdleUpdate(dt);
+            if (Mounted)
+            {
+                idleA = null;
+                PokeIdle();
+                idleW = idleYawW = 0;
+            }
+            else IdleUpdate(dt);
             // stance: with a weapon in both hands the body takes the guard the cuts start from (hilt low in front, point forward)
             if (stance > 0.01f && TwoHanded && limbs[2]) { Vector3 s0 = Vector3.zero; SamplePose(ATTACKS[1].a + STANCE_FRAME, atkQ, ref s0, null); Lay(atkQ, s0, stance, true); stW = stance; }
             if (guard > 0.01f && !UsesSword && ch.cfg.weapon != "shield" && limbs[2])
@@ -1117,6 +1139,7 @@ namespace AsciiHero
                 if (m < 1) { Vector3 r2 = Vector3.zero; SamplePose(fromBase + fromFr, atkQ2, ref r2, null); for (int k = 0; k < nb; k++) atkQ[k] = Quaternion.Slerp(atkQ2[k], atkQ[k], m); aro = Vector3.Lerp(r2, aro, m); }
             }
             Lay(atkQ, aro, w, true, C.bash); bashW = C.bash ? w : 0;
+            if (Mounted) return;
             float movementWeight = w*(1-wWalk);
             if (playerControlled && UsesSword && Legs == 2)
             {
@@ -1227,6 +1250,8 @@ namespace AsciiHero
                 case AttackDirection.Upward: type = 2; break;
                 default:
                     var list = new List<int>(AttackList(weapon));
+                    if (Mounted && list.Exists(x => ATTACKS[x].spin0 < 0))
+                        list.RemoveAll(x => ATTACKS[x].spin0 >= 0);
                     if (Velocity.magnitude > .5f && weapon != "spear" && weapon != "staff")
                     {
                         bool over = Mathf.Cos(phase*Mathf.PI*2) <= 0;

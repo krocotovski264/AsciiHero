@@ -14,7 +14,8 @@ from import_campaign_models import transform
 
 BASIS = np.diag([-1, 1, 1])
 FPS = 30
-CLIPS = ("idle", "idle-alt", "walk", "canter", "sprint", "turn-left", "turn-right")
+CLIPS = ("Idle", "Idle1", "Walk", "Canter", "Sprint", "Turn_Left", "Turn_Right",
+         "Walk_Left", "Walk_Right", "Canter_Left", "Canter_Right", "Sprint_Left", "Sprint_Right")
 
 
 class Model:
@@ -59,7 +60,65 @@ def native_rotation(rotation):
     return Rotation.from_matrix(BASIS @ rotation.as_matrix() @ BASIS).as_quat()
 
 
-def pack(rig, motion, intervals, height):
+def transfer_motion(motion, channels, target_names, target_parents, target_rest, frames, ratio):
+    """Apply motion-space rotation deltas to the current horse without changing its skin or bone lengths."""
+    root_name = "root"
+    source_rest, source_motion = {}, {}
+
+    def hierarchy(index, baked):
+        cache = source_motion if baked else source_rest
+        if index not in cache:
+            node = motion.nodes[index]
+            mat = transform(node)
+            rest_rot = Rotation.from_matrix(mat[:3,:3]).as_quat()
+            if baked:
+                q = channels.get((node.get("name"),"rotation"), np.broadcast_to(rest_rot,(frames,4)))
+                current = Rotation.from_quat(np.array(q,dtype=np.float64,copy=True))
+                if node.get("name") == root_name:
+                    relative = current * Rotation.from_quat(rest_rot).inv()
+                    forward = relative.apply([0,0,1])
+                    yaw = np.arctan2(forward[:,0],forward[:,2])
+                    current = Rotation.from_rotvec(np.column_stack((0*yaw,-yaw,0*yaw))) * current
+            else:
+                current = Rotation.from_quat(rest_rot)
+            if index in motion.parents:
+                current = hierarchy(motion.parents[index],baked) * current
+            cache[index] = current
+        return cache[index]
+
+    target_world_rest, target_world_anim, local = {}, {}, {}
+
+    def visit(i):
+        if i in local:
+            return local[i]
+        parent = target_parents[i]
+        parent_rest = Rotation.identity()
+        parent_anim = Rotation.identity(frames)
+        if parent != 255:
+            visit(parent)
+            parent_rest = target_world_rest[parent]
+            parent_anim = target_world_anim[parent]
+        position, rotation = target_rest[i]
+        target_world_rest[i] = parent_rest * rotation
+        name = target_names[i]
+        source_index = motion.by_name.get(name)
+        if source_index is None:
+            animated = parent_anim * rotation
+        else:
+            delta = hierarchy(source_index,True) * hierarchy(source_index,False).inv()
+            animated = delta * target_world_rest[i]
+        target_world_anim[i] = animated
+        translation = np.broadcast_to(position,(frames,3))
+        if name == root_name:
+            source_y = transform(motion.nodes[source_index])[1,3]
+            translation = translation.copy()
+            translation[:,1] += (channels[(name,"translation")][:,1]-source_y)*ratio
+        local[i] = translation,parent_anim.inv()*animated
+        return local[i]
+    return [visit(i) for i in range(len(target_names))]
+
+
+def pack(rig, motion, intervals, height, retarget=False):
     rigged = next(b for b in rig.nodes if "skin" in b and "mesh" in b)
     skin = rig.doc["skins"][rigged["skin"]]
     [primitive] = rig.doc["meshes"][rigged["mesh"]]["primitives"]
@@ -149,7 +208,7 @@ def pack(rig, motion, intervals, height):
             sampler = animation["samplers"][channel["sampler"]]
             path = channel["target"]["path"]
             name = motion.nodes[channel["target"]["node"]].get("name")
-            if name not in names or path not in ("rotation", "translation"):
+            if (not retarget and name not in names) or path not in ("rotation", "translation"):
                 continue
             interpolation = sampler.get("interpolation", "LINEAR")
             assert interpolation in ("STEP", "LINEAR")
@@ -165,24 +224,30 @@ def pack(rig, motion, intervals, height):
             channel_map[name, path] = sampled
         assert len(channel_map) >= len(names) // 2
         data.write(struct.pack("<Hf", frames, length))
-        local = []
-        for j, name in enumerate(names):
-            p0, r0 = rest[j]
-            positions = channel_map.get((name, "translation"), np.broadcast_to(p0, (frames, 3)))
-            rotations = channel_map.get((name, "rotation"), np.broadcast_to(r0.as_quat(), (frames, 4)))
-            rotations = Rotation.from_quat(rotations)
-            if parents[j] == 255:
-                basis = transform(rig.nodes[joints[j]]) @ np.linalg.inv(transform(motion.nodes[motion.by_name[name]]))
-                positions = positions @ basis[:3,:3].T + basis[:3,3]
-                # Path travel and heading belong to Unity. Preserve the small lateral
-                # sway on idle/walk, but strip authored planar motion on sprint/turns.
-                if clip_index >= 4:
-                    positions[:,[0,2]] = p0[[0,2]]
-                rotations = Rotation.from_matrix(basis[:3,:3]) * rotations
-                forward = rotations.apply([0,0,1])
-                yaw = np.arctan2(forward[:,0],forward[:,2])
-                rotations = Rotation.from_rotvec(np.column_stack((0*yaw,-yaw,0*yaw))) * rotations
-            local.append((positions,rotations))
+        if retarget:
+            source_mesh = next(n for n in motion.nodes if "mesh" in n and "skin" in n)
+            source_primitive = motion.doc["meshes"][source_mesh["mesh"]]["primitives"][0]
+            source_height = np.ptp(motion.array(source_primitive["attributes"]["POSITION"])[:,1])
+            local = transfer_motion(motion,channel_map,names,parents,rest,frames,height/(scale*source_height))
+        else:
+            local = []
+            for j, name in enumerate(names):
+                p0, r0 = rest[j]
+                positions = channel_map.get((name, "translation"), np.broadcast_to(p0, (frames, 3)))
+                rotations = channel_map.get((name, "rotation"), np.broadcast_to(r0.as_quat(), (frames, 4)))
+                rotations = Rotation.from_quat(rotations)
+                if parents[j] == 255:
+                    basis = transform(rig.nodes[joints[j]]) @ np.linalg.inv(transform(motion.nodes[motion.by_name[name]]))
+                    positions = positions @ basis[:3,:3].T + basis[:3,3]
+                    # Path travel and heading belong to Unity. Preserve the small lateral
+                    # sway on idle/walk, but strip authored planar motion on sprint/turns.
+                    if clip_index >= 4:
+                        positions[:,[0,2]] = p0[[0,2]]
+                    rotations = Rotation.from_matrix(basis[:3,:3]) * rotations
+                    forward = rotations.apply([0,0,1])
+                    yaw = np.arctan2(forward[:,0],forward[:,2])
+                    rotations = Rotation.from_rotvec(np.column_stack((0*yaw,-yaw,0*yaw))) * rotations
+                local.append((positions,rotations))
         matrices = np.einsum("jfab,jbc->jfac",world_poses(local),bind)
         ground_shift = np.empty(frames)
         for f in range(frames):
@@ -203,13 +268,16 @@ if __name__ == "__main__":
     parser.add_argument("animation")
     parser.add_argument("out", type=Path)
     parser.add_argument("--height", type=float, default=1.8)
-    parser.add_argument("--intervals", help="seven JSON tuples [animation index, start seconds, exclusive end seconds]")
+    parser.add_argument("--intervals", help="JSON tuples [animation index, start seconds, exclusive end seconds]")
+    parser.add_argument("--retarget", action="store_true", help="Transfer by bone name to the existing horse")
     args = parser.parse_args()
     mesh, motion = Model(args.rig), Model(args.animation)
     clips = motion.doc["animations"]
+    indexed = {clip.get("name","").removeprefix("horse_"): i for i,clip in enumerate(clips)}
+    indices = ([indexed[name] for name in CLIPS] if args.retarget and not args.intervals
+               else range(len(clips)))
     intervals = json.loads(args.intervals) if args.intervals else [
-        (i, 0, float(max(motion.array(s["input"])[-1, 0] for s in clip["samplers"])))
-        for i, clip in enumerate(clips)
+        (i,0,float(max(motion.array(s["input"])[-1,0] for s in clips[i]["samplers"])))
+        for i in indices
     ]
-    assert len(intervals) == len(CLIPS), [(c.get("name"), len(c["channels"])) for c in clips]
-    args.out.write_bytes(pack(mesh, motion, intervals, args.height))
+    args.out.write_bytes(pack(mesh,motion,intervals,args.height,args.retarget))

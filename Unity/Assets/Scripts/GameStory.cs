@@ -407,10 +407,10 @@ namespace AsciiHero
             float shift = Mathf.Sin(tNow*.86f);
             seat += animal.forward*(stride*.026f*moving + .025f*gallop) +
                 animal.right*(Mathf.Sin(phase*.5f)*moving*.019f - mountedLean*.045f);
+            hero.go.transform.rotation = animal.rotation;
             var pelvisOnGround = pelvis.position + ground - hero.go.transform.position;
             var seatTarget = Vector3.Lerp(pelvisOnGround,seat,seated) + Vector3.up*(.16f*transfer);
             hero.go.transform.position += seatTarget-pelvis.position;
-            hero.go.transform.rotation = animal.rotation;
 
             float attack = player.RidingArmFreedom;
             void TurnBone(string bone, Vector3 axis, float degrees)
@@ -418,12 +418,11 @@ namespace AsciiHero
                 var b = h.Bone(bone);
                 if (b != null) b.rotation = Quaternion.AngleAxis(degrees,axis)*b.rotation;
             }
-            float roll = -mountedLean * 13f + stride*moving*3.8f;
+            float roll = -mountedLean * 8f + stride*moving*2.7f;
             float pitch = gallop*18f + moving*4f + stride*moving*4.8f + breath*(1-moving)*1.8f + transfer*18f;
             TurnBone("root",animal.right,pitch*.34f);
             TurnBone("spine03",animal.right,pitch*.57f);
             TurnBone("spine03",animal.forward,roll*.7f*(1-attack*.62f)+side*transfer*11f);
-            TurnBone("spine04",Vector3.up,shift*(1-moving)*4f*(1-attack));
             TurnBone("neck01",animal.right,-pitch*.32f);
             TurnBone("head",Vector3.up,(shift*(1-moving)*9f + mountedLean*16f)*(1-attack*.75f));
             for (int i = 0; i < 2; i++)
