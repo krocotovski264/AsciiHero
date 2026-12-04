@@ -9,7 +9,7 @@ namespace AsciiHero
         {
             public Bounds bounds;
             public Color32 color;
-            public bool foliage;
+            public bool foliage, backdrop;
         }
 
         readonly List<MapProp> mapProps = new List<MapProp>();
@@ -25,13 +25,15 @@ namespace AsciiHero
                 if (mat == null || name == "Ground" || name == "Rock" ||
                     (renderer.gameObject.layer == GlyphLayer.LAYER && name != "Leaves")) continue;
 
-                bool skip = false, innRoof = false;
+                bool skip = false, innRoof = false, backdrop = false;
                 for (var t = renderer.transform.parent; t != null && t != root.transform; t = t.parent)
                 {
                     if (t.name.StartsWith("WallLow") || t.name == "Meadow butterflies") { skip = true; break; }
                     if (t.name == "inn") innRoof = true;
+                    if (t.name == "WoodlandBackdrop") backdrop = true;
                 }
-                if (skip || mat.name.StartsWith("FLOOR") || mat.name.StartsWith("CAVEFLOOR")) continue;
+                if (skip || name == "Road pebbles" || shore != null && name == "Water" ||
+                    mat.name.StartsWith("FLOOR") || mat.name.StartsWith("CAVEFLOOR")) continue;
 
                 int kind = 8;
                 Color color = mat.HasProperty("_Color") ? mat.color : Mats.Hex(0xb28b5c);
@@ -52,7 +54,7 @@ namespace AsciiHero
 
                 Color32 ink = color;
                 ink.a = (byte)(kind*16);
-                mapProps.Add(new MapProp { bounds=renderer.bounds,color=ink,foliage=foliage });
+                mapProps.Add(new MapProp { bounds=renderer.bounds,color=ink,foliage=foliage,backdrop=backdrop });
             }
             // Draw the larger surfaces first so small yard and furnishing details remain visible.
             mapProps.Sort((a,b) => (b.bounds.size.x*b.bounds.size.z).CompareTo(a.bounds.size.x*a.bounds.size.z));
@@ -60,14 +62,15 @@ namespace AsciiHero
 
         internal Texture2D DrawLocationMap(out Rect world)
         {
-            const float density = 5f;
+            const float density = 5f, forestRim = 5.5f;
             var area = WorldRect;
+            if (outdoor && map.authoredLayout)
+                area = Rect.MinMaxRect(origin.x - campaignGroundBounds.xMax, origin.z + campaignGroundBounds.yMin,
+                    origin.x - campaignGroundBounds.xMin, origin.z + campaignGroundBounds.yMax);
             if (outdoor)
             {
-                area = Rect.MinMaxRect(area.xMin-5,area.yMin-5,area.xMax+5,area.yMax+5);
-                foreach (var prop in mapProps)
-                    area = Rect.MinMaxRect(Mathf.Min(area.xMin,prop.bounds.min.x),Mathf.Min(area.yMin,prop.bounds.min.z),
-                        Mathf.Max(area.xMax,prop.bounds.max.x),Mathf.Max(area.yMax,prop.bounds.max.z));
+                area = Rect.MinMaxRect(area.xMin - forestRim, area.yMin - forestRim,
+                    area.xMax + forestRim, area.yMax + forestRim);
             }
             world = area;
             int width = Mathf.Clamp(Mathf.CeilToInt(area.width*density),4,1024);
@@ -98,12 +101,12 @@ namespace AsciiHero
                     {
                         elevations[index] = Relief(m);
                         if (InTavernYard(local)) pixels[index] = Ink(0x79674a,1);
-                        else if (biome == "water" || InWater(local.x,local.z) && biome != "bridge") pixels[index] = Ink(0x5c9aab,3);
+                        else if (biome != "bridge" && (shore != null ? CampaignShore(m) > 0 : biome == "water" || InWater(local.x,local.z))) pixels[index] = Ink(0x5c9aab,3);
                         else if (biome == "road" || biome == "bridge") pixels[index] = Ink(0xb99967,4);
                         else if (biome == "forest") pixels[index] = Ink(0x356344,5);
                         else if (biome == "sand") pixels[index] = Ink(0x9f8963,1);
                         else if (biome != null) pixels[index] = Ink(0x497042,2);
-                        else if (LabAt(m.x,m.y) == 1 && -SdfAt(m.x,m.y) <= 15f) pixels[index] = Ink(0x294a31,5);
+                        else if (LabAt(m.x,m.y) == 1 && -SdfAt(m.x,m.y) <= forestRim && !campaignScenery.ContainsKey(Key(Mathf.FloorToInt(m.x/map.tile), Mathf.FloorToInt(m.y/map.tile)))) pixels[index] = Ink(0x294a31,5);
                     }
                     else if (inn != null && area.Contains(p)) pixels[index] = Ink(0x715740,1);
                     else if (biome != null) pixels[index] = InWater(local.x,local.z) ? Ink(0x527c9b,3) : Ink(0x514b55,1);
@@ -170,6 +173,7 @@ namespace AsciiHero
                         Vector2 p = Sample(i,j);
                         float dx = (p.x-b.center.x)/rx, dz = (p.y-b.center.z)/rz;
                         if (prop.foliage && dx*dx+dz*dz > 1f) continue;
+                        if (prop.backdrop && -SdfAt(origin.x - p.x, p.y - origin.z) > forestRim) continue;
                         pixels[j*width+i] = prop.color;
                     }
             }

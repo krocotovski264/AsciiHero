@@ -36,7 +36,7 @@ Shader "AsciiHero/Leaves"
             float _AsciiLeafClear;     // 0..1: the hero is in the forest - the crowns clear from the whole screen but a 15 % rim       // per field of blades: its two colours and height (grass, wheat)
             float4 _AsciiPush[4];      // points of the body that press the grass: xyz, radius (0 = none)
             float _AsciiGrassThin;     // settings: the share of blades that is not drawn (0 = all)
-            float4 _AsciiWind; float4 _AsciiWindOff;   // xy: how far the air has carried the gusts (world xz), zw: the place's reference point         // wind: xy = direction (world xz), z = strength 0..1.5, w = unused
+            #include "AsciiWind.hlsl"
 
             // the season over the foliage (_AsciiSeason: x autumn, y winter, z spring, w snow lying)
             float4 _AsciiSeason;
@@ -51,21 +51,6 @@ Shader "AsciiHero/Leaves"
                 float3 spr = frac(s * 9.7) > 0.86 ? float3(0.95, 0.62, 0.78) * (l * 2.0 + 0.12) : g * 1.12 + float3(0.02, 0.05, 0.0);
                 return lerp(g, spr, _AsciiSeason.z);
             }
-            float WHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-            float WNoise(float2 p)      // smooth value noise, 0..1
-            {
-                float2 i = floor(p), f = frac(p); float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(WHash(i), WHash(i + float2(1, 0)), u.x), lerp(WHash(i + float2(0, 1)), WHash(i + float2(1, 1)), u.x), u.y);
-            }
-            // the wind field (shared by grass, leaves): a coarse gust pattern carried downwind, with finer detail scrolling
-            // faster over it (as in the 'Ghost of Tsushima' grass); _AsciiWind: xy direction, z strength (with lulls, from
-            // the CPU), w the distance the air has travelled
-            float WindGust(float2 p)
-            {
-                float2 r = p - _AsciiWindOff.zw - _AsciiWindOff.xy;
-                return smoothstep(0.38, 0.78, WNoise(r * 0.09 + 3.1));
-            }
-
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; float2 nrm : TEXCOORD2; float3 dir : TEXCOORD3; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 local : TEXCOORD0; float3 col : TEXCOORD1; float2 gi : TEXCOORD2; };     // gi: column, row
 
@@ -74,11 +59,9 @@ Shader "AsciiHero/Leaves"
                 Varyings o;
                 float3 a = TransformObjectToWorld(i.positionOS.xyz);
                 float s = i.seed.x, hk = i.seed.y, ny = i.nrm.x; bool wood = i.nrm.y > 0.5;     // wood: a bush's stem and branches          // seed, height in the crown 0..1, normal's up part
-                // sway: the whole crown leans with the gusts (more at the top), each cluster flutters on its own
-                float2 wd = _AsciiWind.xy; float ws = _AsciiWind.z;
-                float g = WindGust(a.xz) * saturate(ws * 1.2);
-                float fl = sin(_AsciiTime * (1.2 + 0.5 * frac(s * 3.3)) + s * 40.0);
-                float2 sway = wd * (0.012 * saturate(ws) + 0.035 * g) * (0.3 + hk) + float2(-wd.y, wd.x) * fl * (0.008 * saturate(ws));
+                float3 bend = FoliageMotion(a, (0.24 + 0.76 * hk) * (wood ? 0.18 : 1.0), s * 31.0, _AsciiTime);
+                a.y += bend.y;
+                float2 sway = bend.xz;
                 float push = 0;
                 for (int k = 0; k < 4; k++)
                 {

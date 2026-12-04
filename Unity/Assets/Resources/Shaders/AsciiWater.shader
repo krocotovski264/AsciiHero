@@ -84,12 +84,11 @@ Shader "AsciiHero/Water"
                 // the stars and the Milky Way are painted in it)
                 float2 skyUV = float2(atan2(R.x, R.z) / 6.2832 + 0.5, saturate(asin(saturate(R.y)) / 1.5708));
                 float3 sky = SAMPLE_TEXTURE2D_LOD(_AsciiSkyMap, sampler_AsciiSkyMap, skyUV, 0.6).rgb;
-                {   // by day the water shows a pale sky (grey under clouds) instead of the night one
-                    float sh = saturate(R.y);
-                    float3 daySky = lerp(float3(0.30, 0.38, 0.50), float3(0.12, 0.22, 0.42), sh) * lerp(1.0, 0.55, saturate((1.0 - _AsciiGrade.w) * 3.0));
-                    sky = lerp(sky, daySky, _AsciiDayK);
-                }
+                float cover = WaterCloudCover(R, t);
+                float3 nightCloud = float3(0.11, 0.15, 0.24) * (0.70 + 0.55 * cover);
+                sky = lerp(lerp(sky, nightCloud, cover * 0.71), DayWaterSky(R, cover), _AsciiDayK);
                 if (_WaterMode.x > 0.5) sky = float3(0.004, 0.005, 0.008);       // a cave: the vault above is dark
+                float skyStrength = lerp(0.40 + 0.47 * fres, 0.54 + 0.46 * fres, _AsciiDayK);
                 // what else the reflected ray meets first: the hero (spheres along his bones) and the trees (trunk and two
                 // spheres of crown each). Seen from the water, a crown is seen from below: leaves with gaps of sky in them.
                 float hitT = 1e5; int hitK = 0; float3 hitP = 0;
@@ -133,10 +132,10 @@ Shader "AsciiHero/Water"
                 float3 deep = float3(0.09, 0.17, 0.34), crest = float3(0.33, 0.52, 0.78);
                 if (_WaterMode.x > 0.5) { deep = float3(0.05, 0.09, 0.11) * (1.0 - 0.5 * _WaterMode.w); crest = float3(0.2, 0.3, 0.34); }
                 if (_WaterTintA.w > 0.5) { deep = _WaterTintA.rgb; crest = _WaterTintB.rgb; }
-                float lvl = saturate(0.42 + w.x * 8.5 + length(w.yz) * 0.28 + ring * 1.3 + foam * 0.65);
+                float lvl = saturate(0.42 + w.x * 5.0 + length(w.yz) * 0.18 + ring * 1.3 + foam * 0.65);
                 float skyL = dot(sky, float3(0.3, 0.5, 0.2));
                 float3 wcol = lerp(deep, crest, lvl) * (0.55 + 0.6 * lvl) + lit * 1.6;
-                wcol += sky * 0.5 * fres; wcol *= 0.75 + 0.35 * fres;
+                wcol += sky * skyStrength; wcol *= 0.75 + 0.35 * fres;
                 if (best > 0.26)
                 {
                     // a ring: drawn with line characters following its curve, as a circle would be drawn in ASCII
@@ -180,7 +179,10 @@ Shader "AsciiHero/Water"
                     if (ring > 0.35) gi = 9.0;
                     col = lerp(deep, crest, lvl) * (0.55 + 0.6 * lvl) + lit * 1.6;
                     col += float3(0.5, 0.5, 0.5) * (saturate(ring) * 0.3 + foam * 0.45);
-                    col += sky * 0.5 * fres;
+                    float skyInk = saturate((skyL - 0.16) * 2.2);
+                    if (_WaterMode.x < 0.5 && ring < 0.28 && skyInk > 0.22)
+                        gi = max(gi, lerp(5.0, 10.0, floor(skyInk * 5.0) / 5.0));
+                    col += sky * skyStrength;
                     col *= 0.75 + 0.35 * fres;
                     float rk = saturate(ring * 1.6);          // where a ring passes: whiter, no tint
                     col = lerp(col, dot(col, float3(0.3, 0.5, 0.2)) * 0.8 + 0.15, rk * 0.4);

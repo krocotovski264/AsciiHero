@@ -7,7 +7,11 @@ namespace AsciiHero
     {
         // Map layers are authored as overlapping rectangles. Resolve them once so a
         // road or lake bed never draws coplanar triangles over the grass below it.
+        const float CampaignWaterLevel = -.55f;
+        const float CampaignSceneryReach = 22f;
         Rect? campaignRiver;
+        Rect campaignGroundBounds;
+        readonly Dictionary<long,StoryMap.Tile> campaignScenery = new Dictionary<long,StoryMap.Tile>();
         readonly List<Pool> campaignPonds = new List<Pool>();
         readonly Dictionary<long,List<Rect>> levelFootprints = new Dictionary<long,List<Rect>>();
         float[] shore;
@@ -42,8 +46,14 @@ namespace AsciiHero
                 if (CampaignBuilding(prop.kind) || prop.kind == "pen") LevelCampaignFootprint(rect);
             }
 
-            shoreX = minX - 2; shoreZ = minZ - 2;
-            shoreWidth = maxX - minX + 5; shoreHeight = maxZ - minZ + 5;
+            campaignGroundBounds = Rect.MinMaxRect(minX * map.tile, minZ * map.tile,
+                (maxX + 1) * map.tile, (maxZ + 1) * map.tile);
+            int reach = Mathf.CeilToInt(CampaignSceneryReach / map.tile);
+            int padding = reach + 2;
+            shoreX = minX - padding;
+            shoreZ = minZ - padding;
+            shoreWidth = maxX - minX + padding * 2 + 1;
+            shoreHeight = maxZ - minZ + padding * 2 + 1;
             var wet = new bool[shoreWidth * shoreHeight];
             var unique = new List<StoryMap.Tile>(layers.Count);
             bool anyWater = false;
@@ -96,7 +106,48 @@ namespace AsciiHero
             myTiles.Clear(); myTiles.AddRange(unique);
             tileIndex.Clear();
             foreach (var t in unique) tileIndex.Add(Key(t.i,t.j),t);
+            // Project the resolved edge cross-section out into scenery. A slight
+            // transverse bend leaves the seam at the actual road or water mouth.
+            for (int j = minZ - reach; j <= maxZ + reach; j++)
+            for (int i = minX - reach; i <= maxX + reach; i++)
+            {
+                if (i >= minX && i <= maxX && j >= minZ && j <= maxZ) continue;
+                int edgeX = Mathf.Clamp(i, minX, maxX);
+                int edgeZ = Mathf.Clamp(j, minZ, maxZ);
+                int dx = i - edgeX, dz = j - edgeZ;
+                // Keep the broad open edge of the large lakes across the corners.
+                if (dx == 0 || dz == 0)
+                {
+                    float d = (Mathf.Abs(dx) + Mathf.Abs(dz)) * map.tile;
+                    int bend = Mathf.RoundToInt((1.0f - Mathf.Cos(d * .22f)) * .7f / map.tile);
+                    if (dx != 0) edgeZ += dx > 0 ? bend : -bend;
+                    else edgeX += dz > 0 ? -bend : bend;
+                    edgeX = Mathf.Clamp(edgeX, minX, maxX);
+                    edgeZ = Mathf.Clamp(edgeZ, minZ, maxZ);
+                }
+                int source = (edgeZ - shoreZ) * shoreWidth + edgeX - shoreX;
+                bool water = wet[source];
+                bool road = TileAt(edgeX, edgeZ) == "road";
+                bool bank = false;
+                int bankReach = Mathf.CeilToInt(2.4f / map.tile);
+                if (!water && !road && (dx == 0 || dz == 0))
+                {
+                    int stride = dx == 0 ? 1 : shoreWidth;
+                    for (int n = 1; n <= bankReach && !bank; n++)
+                    {
+                        int along = dx == 0 ? edgeX : edgeZ;
+                        int lo = dx == 0 ? minX : minZ, hi = dx == 0 ? maxX : maxZ;
+                        bank = (along - n >= lo && wet[source - n * stride])
+                            || (along + n <= hi && wet[source + n * stride]);
+                    }
+                }
+                if (!water && !road && !bank) continue;
+                wet[(j - shoreZ) * shoreWidth + i - shoreX] = water;
+                campaignScenery.Add(Key(i, j), new StoryMap.Tile { i = i, j = j, b = water ? "water" : road ? "road" : "meadow", s = "F" });
+            }
             if (anyWater) BuildShoreDistance(wet);
+
+            string TileAt(int i, int j) => tileIndex.TryGetValue(Key(i, j), out var tile) ? tile.b : null;
         }
 
         void LevelCampaignFootprint(Rect bounds)
@@ -187,7 +238,8 @@ namespace AsciiHero
 
         float CampaignDepth(Vector2 point)
         {
-            if (TileBiomeAt(point) == "bridge") return 0;
+            string tile = TileBiomeAt(point);
+            if (tile == null || tile == "bridge") return 0;
             return ChannelDepth(CampaignShore(point));
         }
 
@@ -215,9 +267,11 @@ namespace AsciiHero
                     if (p.x >= deck.xMin && p.x <= deck.xMax && p.y >= deck.yMin && p.y <= deck.yMax)
                         return .17f;
                 }
-                if (signed > 0) return WATER_Y-ChannelDepth(signed);
-                return Mathf.Lerp(WATER_Y + Mathf.Min(.23f,-signed*.12f),elevation,
-                    Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,3.8f,-signed)));
+                if (signed > 0) return CampaignWaterLevel - ChannelDepth(signed);
+                if (shore == null) return elevation;
+                float bank = CampaignWaterLevel + Mathf.Min(.46f, -signed * .39f);
+                float rise = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 3.2f, -signed));
+                return Mathf.Lerp(bank, Mathf.Max(CampaignWaterLevel + .36f, elevation), rise);
             }
 
             float x = p.x, z = p.y;
@@ -261,7 +315,7 @@ namespace AsciiHero
         {
             var point = new Vector2(origin.x-x,z-origin.z);
             float height = Relief(point);
-            if (shore != null && CampaignDepth(point) > 0) height = WATER_Y;
+            if (shore != null && CampaignDepth(point) > 0) height = CampaignWaterLevel;
             return new Vector3(x,origin.y+height,z);
         }
 
@@ -280,6 +334,66 @@ namespace AsciiHero
             ReliefTriangle(mesh,ab,b,bc,levels-1,offset);
             ReliefTriangle(mesh,ca,bc,c,levels-1,offset);
             ReliefTriangle(mesh,ab,bc,ca,levels-1,offset);
+        }
+
+        void CampaignWaterTriangle(MB mesh, Vector2 a, Vector2 b, Vector2 c, int levels)
+        {
+            if (levels > 0)
+            {
+                var ab = (a + b) * .5f;
+                var bc = (b + c) * .5f;
+                var ca = (c + a) * .5f;
+                CampaignWaterTriangle(mesh, a, ab, ca, levels - 1);
+                CampaignWaterTriangle(mesh, ab, b, bc, levels - 1);
+                CampaignWaterTriangle(mesh, ca, bc, c, levels - 1);
+                CampaignWaterTriangle(mesh, ab, bc, ca, levels - 1);
+                return;
+            }
+
+            // Clip the horizontal surface to the same sampled shoreline as the bed.
+            float da = CampaignShore(a), db = CampaignShore(b), dc = CampaignShore(c);
+            if (da <= 0 && db <= 0 && dc <= 0) return;
+            if (da > 0 && db > 0 && dc > 0)
+            {
+                Emit(a, b, c);
+                return;
+            }
+            // Rotate the triangle so A is the only corner on its side of the waterline.
+            if ((db > 0) != (dc > 0))
+            {
+                if ((da > 0) == (dc > 0)) { (a, b, c) = (b, c, a); (da, db, dc) = (db, dc, da); }
+                else { (a, b, c) = (c, a, b); (da, db, dc) = (dc, da, db); }
+            }
+            var abEdge = Vector2.Lerp(a, b, da / (da - db));
+            var acEdge = Vector2.Lerp(a, c, da / (da - dc));
+            if (da > 0) Emit(a, abEdge, acEdge);
+            else { Emit(abEdge, b, c); Emit(abEdge, c, acEdge); }
+
+            void Emit(Vector2 x, Vector2 y, Vector2 z) =>
+                TriUp(mesh, L3(x, CampaignWaterLevel), L3(y, CampaignWaterLevel), L3(z, CampaignWaterLevel));
+        }
+
+        void CampaignRoadPebble(Vector2 tileCenter, System.Random random)
+        {
+            if (random.NextDouble() > map.tile * map.tile * .57f) return;
+            float size = .034f + .034f * (float)random.NextDouble();
+            float angle = (float)random.NextDouble() * Mathf.PI * 2;
+            var center = tileCenter + new Vector2((float)random.NextDouble() - .5f, (float)random.NextDouble() - .5f) * (map.tile * .62f);
+            var peak = MeadowPoint(center, size * .72f);
+            var mesh = Block("ROADPEBBLE", center);
+            var last = Edge(4);
+            for (int i = 0; i < 5; i++)
+            {
+                var next = Edge(i);
+                TriUp(mesh, last, peak, next);
+                last = next;
+            }
+
+            Vector3 Edge(int i)
+            {
+                float a = angle + i * Mathf.PI * 2 / 5;
+                return MeadowPoint(center + new Vector2(Mathf.Cos(a), Mathf.Sin(a) * .74f) * size, .002f);
+            }
         }
 
         Vector3 MeadowNormal(Vector2 p)

@@ -413,7 +413,10 @@ namespace AsciiHero
             // Use finer triangles outdoors and keep the floor outlines from the map.
             int reliefLevels = outdoor ? Mathf.Max(0,Mathf.CeilToInt(Mathf.Log(map.tile/.63f,2))) : 0;
             int floorTiles = 0;
-            foreach (var t in myTiles)
+            var floor = new List<StoryMap.Tile>(myTiles);
+            floor.AddRange(campaignScenery.Values);
+            var roadRandom = new System.Random(81651);
+            foreach (var t in floor)
             {
                 if (++floorTiles % 512 == 0) yield return null;
                 var poly = map.Poly(t);
@@ -421,16 +424,22 @@ namespace AsciiHero
                 string floorMaterial = campaign && t.b == "water" ? "MUD" : FloorMat(t.b);
                 var mb = Block(floorMaterial,poly[0]);
                 Vector2 center = poly[0] + Vector2.one*(map.tile*.5f);
-                MB water = campaign && shore != null && CampaignShore(center) > -map.tile
-                    ? Block("WATER",poly[0]) : null;
+                float shoreDistance = campaign ? CampaignShore(center) : -8f;
+                bool submerged = shoreDistance > map.tile * 1.5f && t.b == "water";
+                MB water = shoreDistance > -map.tile ? Block("WATER", poly[0]) : null;
+                if (campaign && t.b == "road") CampaignRoadPebble(center, roadRandom);
                 for (int k = 1; k + 1 < poly.Count; k++)
                 {
                     if (water != null)
-                        TriUp(water,L3(poly[0],WATER_Y),L3(poly[k+1],WATER_Y),L3(poly[k],WATER_Y));
+                    {
+                        if (submerged)
+                            TriUp(water, L3(poly[0], CampaignWaterLevel), L3(poly[k+1], CampaignWaterLevel), L3(poly[k], CampaignWaterLevel));
+                        else CampaignWaterTriangle(water, poly[0], poly[k+1], poly[k], reliefLevels);
+                    }
                     if (!campaign && t.b == "water")
                         TriUp(mb,L3(poly[0],-.12f),L3(poly[k+1],-.12f),L3(poly[k],-.12f));
                     else if (outdoor)
-                        ReliefTriangle(mb,poly[0],poly[k+1],poly[k],reliefLevels);
+                        ReliefTriangle(mb,poly[0],poly[k+1],poly[k],shoreDistance > 3.2f + map.tile ? 0 : reliefLevels);
                     else TriUp(mb,L3(poly[0]),L3(poly[k+1]),L3(poly[k]));
                 }
             }
@@ -455,13 +464,16 @@ namespace AsciiHero
             foreach (var kv in blocks)
             {
                 string matName = kv.Key.Split(':')[0];
+                if (kv.Value.v.Count == 0) continue;
+                bool pebbles = matName == "ROADPEBBLE";
                 var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(kv.Value.v); m.SetTriangles(kv.Value.t, 0);
-                if (outdoor && matName != "WATER") MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
+                if (outdoor && matName != "WATER" && !pebbles) MeadowNormals(m,kv.Value.v); else m.RecalculateNormals();
                 m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
                 bool waterSurface = matName == "WATER";
-                var material = waterSurface && shore != null ? mats.Tint("WATER",0x254655) : mats[matName];
-                var surface = MeshGen.Obj(m,material,T,Vector3.zero,Quaternion.identity,false,
-                    waterSurface ? "Water" : "Ground");
+                var material = pebbles ? mats.Tint("ROCK", 0x777065)
+                    : waterSurface && shore != null ? mats.Tint("WATER", 0x254655) : mats[matName];
+                var surface = MeshGen.Obj(m, material, T, Vector3.zero, Quaternion.identity, false,
+                    waterSurface ? "Water" : pebbles ? "Road pebbles" : "Ground");
                 if (Slicer.Due) yield return null;
                 if (matName == "WATER")
                 {
@@ -478,7 +490,10 @@ namespace AsciiHero
                             var at = new Vector2(-x,z);
                             float shoreDistance = CampaignShore(at);
                             if (shoreDistance <= .07f || TileBiomeAt(at) == "bridge") continue;
-                            waves.Add(new Vector3(x,WATER_Y+.016f,z));
+                            if (!campaignGroundBounds.Contains(at) &&
+                                ((Mathf.RoundToInt((x - bounds.min.x - .12f) / spacing) & 1) != 0 ||
+                                 (Mathf.RoundToInt((z - bounds.min.z - .12f) / spacing) & 1) != 0)) continue;
+                            waves.Add(new Vector3(x,CampaignWaterLevel+.012f,z));
                             phases.Add(new Vector2(1f-Mathf.Clamp01(shoreDistance/3.2f),Rr(0,1)));
                         }
                     }
@@ -495,7 +510,7 @@ namespace AsciiHero
                     }
                     if (waves.Count > 0)
                     {
-                        Vector4 flow = campaignRiver.HasValue ? new Vector4(0,0,.58f,0) : Vector4.zero;
+                        Vector4 flow = campaignRiver.HasValue || region == "wild_lands" ? new Vector4(0, 0, .45f, 0) : Vector4.zero;
                         GlyphLayer.MakeWater(surface.transform,waves,phases,flow);
                     }
                 }
@@ -746,6 +761,7 @@ namespace AsciiHero
         float WaterK(Vector2 m) { float k = 9; foreach (var p in pools) k = Mathf.Min(k, PoolK(p, m.x, m.y)); return k; }
         // location-local x, z -> map: x = -X, y = Z
         public override bool HasWater => pools.Count > 0 || campaignWaterBounds.Count > 0;
+        public override float WaterY => shore != null ? CampaignWaterLevel : WATER_Y;
         public override bool InWater(float x, float z) => Depth(x,z) > .005f;
         public override float Depth(float x, float z)
         {
@@ -1041,7 +1057,9 @@ namespace AsciiHero
             bool Reserved(Vector2 m)
             {
                 if (InTavernYard(L3(m)) || map.authoredLayout && CampaignReserved(m)) return true;
-                if (otherTiles.Contains(Key(Mathf.FloorToInt(m.x/map.tile), Mathf.FloorToInt(m.y/map.tile)))) return true;
+                long key = Key(Mathf.FloorToInt(m.x / map.tile), Mathf.FloorToInt(m.y / map.tile));
+                if (otherTiles.Contains(key) || campaignScenery.ContainsKey(key)) return true;
+                if (CampaignShore(m) > -.18f) return true;
                 foreach (var passage in passages)
                     if ((m-passage.P(region)).sqrMagnitude < 3.8f*3.8f) return true;
                 return RoadD(m) < 1.65f;

@@ -85,31 +85,13 @@ Shader "AsciiHero/Glyph"
             float4 _ClothMap2, _ClothMap3; // the cloak (_ClothMap.w = 1, x = the body's axis z): angles round the neck, over the shoulders, behind the arms, the shoulders' v; the elbows' v, 1/exponent of v, columns, rows
             float4 _ClothMap;             // skirt mesh: x = centre z, y = top y, z = bottom y, w = 1 for the cloak
             float _ClothSim;              // per renderer: 1 = this is the simulated skirt
-            float4 _AsciiWind; float4 _AsciiWindOff;   // xy: how far the air has carried the gusts (world xz), zw: the place's reference point            // xy = direction (world xz), z = strength
-            float WHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-            float WNoise(float2 p)      // smooth value noise, 0..1
-            {
-                float2 i = floor(p), f = frac(p); float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(WHash(i), WHash(i + float2(1, 0)), u.x), lerp(WHash(i + float2(0, 1)), WHash(i + float2(1, 1)), u.x), u.y);
-            }
-            // the wind field (shared by grass, leaves): a coarse gust pattern carried downwind, with finer detail scrolling
-            // faster over it (as in the 'Ghost of Tsushima' grass); _AsciiWind: xy direction, z strength (with lulls, from
-            // the CPU), w the distance the air has travelled
-            float WindGust(float2 p)
-            {
-                float2 r = p - _AsciiWindOff.zw - _AsciiWindOff.xy;
-                return smoothstep(0.38, 0.78, WNoise(r * 0.09 + 3.1));
-            }
+            #include "AsciiWind.hlsl"
             float3 ClothWS(float3 ws, float3 os)
             {
                 if (_GlyphCloth > 1.5)
-                {   // leaves: the crown leans downwind with the gusts, every bit of it flutters
-                    float2 wd = _AsciiWind.xy; float st = _AsciiWind.z, t = _AsciiTime;
-                    float gust = WindGust(ws.xz);     // the same gusts as over the grass
-                    float hk = saturate(ws.y / 3.5);
-                    float3 sway = float3(wd.x, 0, wd.y) * st * (0.04 + 0.11 * gust) * hk;
-                    float3 fl = float3(sin(t * 5.3 + dot(ws, float3(4.1, 2.3, 3.7))), 0.6 * sin(t * 6.1 + dot(ws, float3(2.9, 3.3, 1.7))), cos(t * 4.7 + dot(ws, float3(1.3, 3.9, 2.1))));
-                    return ws + sway + fl * (0.012 + 0.025 * st * gust) * hk;
+                {
+                    float height = clamp(os.y * 0.34 + 0.22, 0.12, 1.0);
+                    return ws + FoliageMotion(ws, height, os.x * 8.0 + os.z * 6.0, _AsciiTime);
                 }
                 if (_GlyphCloth < 0.5 || _ClothSim < 0.5) return ws;
                 if (_ClothMap.w > 0.5)

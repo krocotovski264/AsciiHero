@@ -252,7 +252,7 @@ namespace AsciiHero
                     {
                         var at = rect.center;
                         if (CampaignShore(at) > .25f && prop.kind == "lily")
-                            NatureLib.Place("lily",mats,root.transform,L3(at,WATER_Y+.016f),prop.yaw,Rr(.72f,1.08f),null,false);
+                            NatureLib.Place("lily",mats,root.transform,L3(at,CampaignWaterLevel+.016f),prop.yaw,Rr(.72f,1.08f),null,false);
                         else if (TryBankPosition(at,out var bank))
                             PlaceBankReed(mats,bank);
                         break;
@@ -349,23 +349,26 @@ namespace AsciiHero
             BuildCampaignWildlife(mats);
             var ground = new List<Vector3>(2000);
             var seeds = new List<float>(2000);
+            var grassRandom = new System.Random(70473);
+            float GrassRandom() => (float)grassRandom.NextDouble();
             for (float z = gy0; z < gy0 + gh * CELL; z += 10)
             for (float x = gx0; x < gx0 + gw * CELL; x += 10)
             {
                 ground.Clear();
                 seeds.Clear();
-                int columns = bounds.width > 220 ? 32 : 46;
+                int columns = campaignGroundBounds.width > 220 ? 44 : 60;
                 float gap = 10f/columns;
                 for (int j = 0; j < columns; j++)
                 for (int i = 0; i < columns; i++)
                 {
-                    var p = new Vector2(x+(i+Rr(.08f,.92f))*gap,z+(j+Rr(.08f,.92f))*gap);
+                    var p = new Vector2(x + (i + .15f + .7f * GrassRandom()) * gap,
+                        z + (j + .15f + .7f * GrassRandom()) * gap);
                     string biome = BiomeAt(p);
-                    bool verge = biome == "road" && Rr(0,1) < .24f && RoadVerge(p);
-                    if (biome != "meadow" && !verge && (biome != "forest" || (i+j)%3 == 0)) continue;
+                    bool verge = biome == "road" && GrassRandom() < .28f && RoadVerge(p);
+                    if (biome != "meadow" && biome != "forest" && !verge) continue;
                     if (!Walk(p) || CampaignShore(p) > -.13f || CampaignReserved(p) || InTavernYard(L3(p))) continue;
-                    ground.Add(MeadowPoint(p));
-                    seeds.Add(Rr(0,1));
+                    ground.Add(MeadowPoint(p, .018f));
+                    seeds.Add(GrassRandom());
                 }
                 if (ground.Count > 0)
                     GlyphLayer.MakeGrass(ground,seeds,root.transform,Mats.Hex(0x287f3d),Mats.Hex(0x80c75b),1.52f);

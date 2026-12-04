@@ -41,8 +41,7 @@ Shader "AsciiHero/Grass"
             float4 _GrassA, _GrassB; float _GrassH;
             float4 _AsciiPush[4];
             float _AsciiGrassThin;
-            float4 _AsciiWind;         // xy direction (world xz), z strength 0..1.5, w the distance the air has run
-            float4 _AsciiWindOff;      // xy: the air's travel (world xz), zw: the place's reference point
+            #include "AsciiWind.hlsl"
             float4 _AsciiSeason;
 
             // ---- the lesson's settings (fixed here) ----
@@ -50,10 +49,7 @@ Shader "AsciiHero/Grass"
             #define HEIGHT_BLEND  0.85                  // how high the bottom colour reaches up the blade
             #define TERRAIN_K     0.3                  // how much of the ground's colour the blade takes
             #define SHADOW_COL    float3(0.42, 0.52, 0.85)
-            #define SWAY_SCALE    0.55                  // the sway noise (per metre)
             #define SWAY_K        0.10                  // the sway's bend
-            #define WAVE_SCALE    0.09                  // the wind waves' noise (per metre)
-            #define WAVE_CONTRAST float2(0.38, 0.78)    // smoothstep edges of the wave
             #define WAVE_K        0.75                  // how far a wave bends the blade over
             #define WAVE_LIGHT    float3(0.20, 0.22, 0.12)
 
@@ -68,12 +64,6 @@ Shader "AsciiHero/Grass"
                 float3 spr = frac(s * 9.7) > 0.86 ? float3(0.95, 0.62, 0.78) * (l * 2.0 + 0.12) : g * 1.12 + float3(0.02, 0.05, 0.0);
                 return lerp(g, spr, _AsciiSeason.z);
             }
-            float WHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-            float WNoise(float2 p)
-            {
-                float2 i = floor(p), f = frac(p); float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(WHash(i), WHash(i + float2(1, 0)), u.x), lerp(WHash(i + float2(0, 1)), WHash(i + float2(1, 1)), u.x), u.y);
-            }
 
             struct Attributes { float4 positionOS : POSITION; float2 bt : TEXCOORD0; float2 seed : TEXCOORD1; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 col : TEXCOORD1; float glyph : TEXCOORD2; };
@@ -86,14 +76,14 @@ Shader "AsciiHero/Grass"
                 float h = (0.18 + 0.25 * s) * _GrassH;
 
                 // the air: both noises live in the wind's own frame and run downwind with it
-                float2 wd = _AsciiWind.xy, wp = float2(-wd.y, wd.x); float ws = _AsciiWind.z, run = _AsciiWind.w;
+                float2 wd = _AsciiWind.xy, wp = float2(-wd.y, wd.x); float ws = _AsciiWind.z;
                 // (in the world's own axes, carried by the air; the old frame turned with the wind about the world's origin
                 // 4 km away, so a slow drift of the direction swept the noise over the field at tens of metres a second)
-                float2 q = a.xz - _AsciiWindOff.zw - _AsciiWindOff.xy;
+                float2 q = WindCoordinates(a.xz);
                 // wind waves (the wind texture): a contrast step over a large noise
-                float wave = smoothstep(WAVE_CONTRAST.x, WAVE_CONTRAST.y, WNoise(q * WAVE_SCALE + 3.1)) * saturate(ws * 1.2);
+                float wave = WindGust(a.xz) * saturate(ws * 1.2);
                 // sway (the gradient noise): a small bend in any direction, the same for neighbours
-                float2 sw = float2(WNoise(q * SWAY_SCALE + 21.3), WNoise(q * SWAY_SCALE + 7.7)) - 0.5;
+                float2 sw = float2(WindNoise(q * 0.5 + 21.3), WindNoise(q * 0.5 + 7.7)) - 0.5;
                 float stiff = 0.75 + 0.5 * frac(s * 7.77);
                 float2 lean = (wd * (0.06 + 0.1 * ws + WAVE_K * wave) + (sw.x * wd + sw.y * wp) * SWAY_K * 2.0) / stiff;
                 // the hero presses the blades aside

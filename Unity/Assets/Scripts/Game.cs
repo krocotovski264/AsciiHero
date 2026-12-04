@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.61 · Unity";
+        public const string VERSION = "beta 0.1.62 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1750,7 +1750,7 @@ namespace AsciiHero
         bool previewClothActive;
         ICloth cloak; readonly List<Renderer> cloakRs = new List<Renderer>(); MaterialPropertyBlock clothMpb;
         readonly Sky skyS = new Sky(); bool skyOpen; GameObject precipGo;
-        Vector3 windV; Vector2 windOff; float windA = 0.7f, windStr = 0.3f, windTarget = 0.4f, windPhaseT, windRun; int windPhase = 1;
+        Vector3 windV; Vector2 windOff; float windA = 0.7f, windStr = 0.3f, windTarget = 0.4f, windPhaseT; int windPhase = 1;
         class Piece { public string kind = ""; public List<Renderer> rs = new List<Renderer>(); public float delay, om = 11, zeta = 0.45f, lift = 0.3f, wob, turns = 1, side; public Vector3 axis = Vector3.up; }
         readonly List<Piece> pieces = new List<Piece>(); MaterialPropertyBlock shiftMpb;
         const float DASH_DIST = 2.0f, DASH_T = 0.1f; float dashAnim = 0.4f, dashSettle = 0;
@@ -2055,23 +2055,25 @@ namespace AsciiHero
                 {
                     float r = Random.value;
                     if (windPhase == 2 || r < 0.3f) { windPhase = 0; windTarget = 0.05f + 0.12f * Random.value; windPhaseT = 2f + 4f * Random.value; }        // lull
-                    else if (r < 0.7f) { windPhase = 1; windTarget = 0.4f + 0.3f * Random.value; windPhaseT = 3f + 5f * Random.value; }                   // breeze
-                    else { windPhase = 2; windTarget = 0.9f + 0.5f * Random.value; windPhaseT = 1.5f + 2.5f * Random.value; }                            // gust
+                    else if (r < 0.7f) { windPhase = 1; windTarget = 0.28f + 0.20f * Random.value; windPhaseT = 3f + 5f * Random.value; }                   // breeze
+                    else { windPhase = 2; windTarget = 0.54f + 0.19f * Random.value; windPhaseT = 1.5f + 2.5f * Random.value; }                            // gust
                 }
-                float wT = WeatherWind(windTarget);
-                windStr += (wT - windStr) * (1 - Mathf.Exp(-dt / (wT > windStr ? 0.7f : 1.6f)));        // rises quicker than it dies away
-                windA += dt * (0.03f * Mathf.Sin(tNow * 0.031f) + (windPhase == 2 ? 0.06f * Mathf.Sin(tNow * 0.9f) : 0));
+                float wT = Mathf.Min(.78f, WeatherWind(windTarget));
+                windStr += (wT - windStr) * (1 - Mathf.Exp(-dt / (wT > windStr ? 2.2f : 2.8f)));        // rises quicker than it dies away
+                windA += dt * (0.018f * Mathf.Sin(tNow * 0.031f));
                 if (cineWindOn) { windStr = cineWindStr; windA = cineWindA; }          // (a cinematic sets its own wind)
-                float windSp = 2.5f + 4.5f * windStr;       // m/s the gusts travel over the grass (2.7 in a lull .. 9 in a gust)
-                windRun += dt * windSp;
+                float windSp = 1.25f + 2.35f * windStr;
                 Vector2 wd = new Vector2(Mathf.Cos(windA), Mathf.Sin(windA));
-                Shader.SetGlobalVector("_AsciiWind", new Vector4(wd.x, wd.y, windStr, windRun));
+                Shader.SetGlobalVector("_AsciiWind", new Vector4(wd.x, wd.y, windStr, 0));
                 // the gusts are carried along the wind as a plain shift in world axes, measured from the place's own origin:
                 // the pattern used to be laid out in a frame turned with the wind about the world's origin (the story's
                 // places are 4 km from it), so the slow wander of the direction swept it over the grass at 80..360 m/s
-                windOff += wd * (dt * windSp); if (windOff.sqrMagnitude > 4e6f) windOff = Vector2.zero;
-                var wref = loc != null ? loc.origin : Vector3.zero;
-                Shader.SetGlobalVector("_AsciiWindOff", new Vector4(windOff.x, windOff.y, wref.x, wref.z));
+                windOff += wd * (dt * windSp);
+                const float windPeriod = 2560f; // AsciiWind.hlsl
+                windOff.x = Mathf.Repeat(windOff.x + windPeriod * .5f, windPeriod) - windPeriod * .5f;
+                windOff.y = Mathf.Repeat(windOff.y + windPeriod * .5f, windPeriod) - windPeriod * .5f;
+                Vector2 reference = loc != null ? loc.WorldRect.center : Vector2.zero;
+                Shader.SetGlobalVector("_AsciiWindOff", new Vector4(windOff.x, windOff.y, reference.x, reference.y));
                 windV = new Vector3(wd.x, 0, wd.y) * (windStr * 2.4f);
             }
             // grass is pressed down by the body itself - the feet, the pelvis over it, a weapon swept low - not by a collision circle
@@ -2269,7 +2271,7 @@ namespace AsciiHero
                 ascii.waterOn = world && wl != null && wl.HasWater;
                 if (wl is StoryLocation storyWater && storyWater.outdoor)
                     ascii.waterOn = ascii.waterOn && storyWater.WaterIn(new Rect(pos.x-26f,pos.z-26f,52f,52f));
-                if (wl != null) ascii.waterY = wl.WaterY;
+                if (wl != null) ascii.waterY = wl.origin.y + wl.WaterY;
             }
             // (the editor: the picture fills the whole screen, shifted so the hero stands in the middle of the part left of the panel)
             ascii.shiftX = world ? 0 : (W0 - vr.width) / W0;

@@ -37,7 +37,7 @@ Shader "AsciiHero/Lit"
         #include "AsciiWeather.hlsl"
         #include "AsciiWaterMotion.hlsl"
         TEXTURE2D(_WaterSceneReflTex); SAMPLER(sampler_WaterSceneReflTex);
-        float _WaterSceneReflOn;
+        float _WaterSceneReflOn, _AsciiDayK, _AsciiMidday;
         float4 _WaterRip[8];
         CBUFFER_START(UnityPerMaterial)
             float4 _Color;
@@ -105,24 +105,12 @@ Shader "AsciiHero/Lit"
             float4 _ClothMap2, _ClothMap3; // the cloak (_ClothMap.w = 1, x = the body's axis z): angles round the neck, over the shoulders, behind the arms, the shoulders' v; the elbows' v, 1/exponent of v, columns, rows
         float4 _ClothMap;             // skirt mesh: x = centre z, y = top y, z = bottom y, w = 1 for the cloak
         float _ClothSim;              // per renderer: 1 = this is the simulated skirt
-        // the wind field (shared by grass, leaves): a coarse gust pattern carried downwind, with finer detail scrolling
-        // faster over it (as in the 'Ghost of Tsushima' grass); _AsciiWind: xy direction, z strength (with lulls, from
-        // the CPU), w the distance the air has travelled
-        float WindGust(float2 p)
-        {
-                float2 r = p - _AsciiWindOff.zw - _AsciiWindOff.xy;
-                return smoothstep(0.38, 0.78, WNoise(r * 0.09 + 3.1));
-            }
         float3 ClothWS(float3 ws, float3 os)
         {
             if (_Cloth > 1.5)
-            {   // leaves: the crown leans downwind with the gusts, every bit of it flutters
-                float2 wd = _AsciiWind.xy; float st = _AsciiWind.z, t = _AsciiTime;
-                float gust = WindGust(ws.xz);     // the same gusts as over the grass
-                float hk = saturate(ws.y / 3.5);
-                float3 sway = float3(wd.x, 0, wd.y) * st * (0.04 + 0.11 * gust) * hk;
-                float3 fl = float3(sin(t * 5.3 + dot(ws, float3(4.1, 2.3, 3.7))), 0.6 * sin(t * 6.1 + dot(ws, float3(2.9, 3.3, 1.7))), cos(t * 4.7 + dot(ws, float3(1.3, 3.9, 2.1))));
-                return ws + sway + fl * (0.012 + 0.025 * st * gust) * hk;
+            {
+                float height = clamp(os.y * 0.34 + 0.22, 0.12, 1.0);
+                return ws + FoliageMotion(ws, height, os.x * 8.0 + os.z * 6.0, _AsciiTime);
             }
             if (_Cloth < 0.5 || _ClothSim < 0.5) return ws;
             if (_ClothMap.w > 0.5)
@@ -250,7 +238,22 @@ Shader "AsciiHero/Lit"
                         if (matId == 30.0 || matId == 50.0) {
                             float road = matId == 50.0 ? (_RoadBlend > 0.5 ? smoothstep(0.0,1.0,i.uv.x) : 1.0) : 0.0;
                             float3 meadow = lerp(soil, float3(0.075,0.14,0.045), smoothstep(0.35,0.8,clods)*0.55);
-                            albedo.rgb = lerp(meadow, soil * float3(1.25,1.12,0.92), road);
+                            albedo.rgb = meadow;
+                            if (road > 0.001)
+                            {
+                                float2 gravel = p * 5.5;
+                                float2 cell = floor(gravel);
+                                float pebbleSeed = WHash(cell + 12.9);
+                                float2 pebble = frac(gravel) - lerp(0.32, 0.67, float2(pebbleSeed, WHash(cell + 38.2)));
+                                float shape = length(pebble * float2(1.0, 1.45));
+                                float stone = (1.0 - smoothstep(0.17, 0.25, shape)) * step(0.63, pebbleSeed);
+                                float track = WNoise(p * 1.25 + 9.3);
+                                float3 roadSoil = soil * float3(1.18, 1.08, 0.94) * lerp(0.88, 1.09, track);
+                                float3 stoneColour = lerp(float3(0.19, 0.17, 0.14), float3(0.36, 0.33, 0.28), saturate(0.5 - 2.4 * pebble.y));
+                                roadSoil = lerp(roadSoil, stoneColour, stone * 0.86);
+                                albedo.rgb = lerp(meadow, roadSoil, road);
+                            }
+                            albedo.rgb = lerp(albedo.rgb, lerp(float3(0.11, 0.09, 0.066), albedo.rgb, 0.55), _AsciiMidday);
                         } else albedo.rgb *= 0.72 + 0.38 * broad + 0.25 * grain + 0.20 * grit;
                     }
                     else if (matId == 16.0 || matId == 32.0 || matId == 34.0 || matId == 35.0)
@@ -333,15 +336,31 @@ Shader "AsciiHero/Lit"
                 s.alpha = 1;
 
                 half4 c = UniversalFragmentPBR(d, s);
-                if (_WaterSurface.x > 0.5 && _WaterSceneReflOn > 0.5)
+                if (_AsciiFlat > 0.5 && _AsciiActor < 0.5 && (matId == 30.0 || matId == 50.0 || matId == 36.0 || matId == 59.0))
+                {
+                    float luminance = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+                    c.rgb *= rcp(1.0 + _AsciiMidday * 0.80 * luminance);
+                }
+                if (_WaterSurface.x > 0.5)
                 {
                     float3 wave = WaterWaves(i.positionWS.xz, _AsciiTime, float3(_WaterSurface.w, _WaterSurface.yz));
                     float3 waveNormal = normalize(float3(-wave.y, 1, -wave.z));
                     float fresnel = 1.0 - saturate(dot(waveNormal, d.viewDirectionWS));
-                    float2 uv = clamp(d.normalizedScreenSpaceUV + WaterReflectionOffset(wave.yz), 0.002, 0.998);
-                    half4 reflected = SAMPLE_TEXTURE2D(_WaterSceneReflTex, sampler_WaterSceneReflTex, uv);
-                    float strength = (0.50 + 0.38 * fresnel) * step(0.001, abs(reflected.a));
-                    c.rgb = lerp(c.rgb * (1.0 + wave.x * 2.8), reflected.rgb, strength);
+                    float3 water = c.rgb * (1.0 + wave.x * 2.0);
+                    if (_WaterSurface.w < 0.5 && _AsciiDayK > 0.01)
+                    {
+                        float3 skyRay = reflect(-d.viewDirectionWS, normalize(float3(-wave.y * 0.5, 1, -wave.z * 0.5)));
+                        float3 sky = DayWaterSky(skyRay, WaterCloudCover(skyRay, _AsciiTime));
+                        water = lerp(water, sky * sky * 0.44, _AsciiDayK * (0.55 + 0.35 * fresnel));
+                    }
+                    if (_WaterSceneReflOn > 0.5)
+                    {
+                        float2 uv = clamp(d.normalizedScreenSpaceUV + WaterReflectionOffset(wave.yz), 0.002, 0.998);
+                        half4 reflected = SAMPLE_TEXTURE2D(_WaterSceneReflTex, sampler_WaterSceneReflTex, uv);
+                        float strength = (0.50 + 0.38 * fresnel) * step(0.001, abs(reflected.a));
+                        water = lerp(water, reflected.rgb, strength);
+                    }
+                    c.rgb = water;
                 }
                 // alpha: the view depth / 12 (what the characters test their visibility against, so no second "depth"
                 // camera is needed), negative on walls and floors (they get no outline)

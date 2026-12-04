@@ -54,8 +54,8 @@ namespace AsciiHero
         public bool IsDay => todW[1] + todW[0] * 0.6f + todW[2] * 0.6f > 0.5f;
 
         static readonly Color[] SUN_COL = { Mats.Hex(0xffc89a), Mats.Hex(0xfff4e2), Mats.Hex(0xff9a5a), Mats.Hex(0x8aa6ff) };
-        static readonly float[] SUN_I = { 0.85f, 1.35f, 0.75f, 0.3f };
-        static readonly float[] AMB_K = { 2.0f, 3.4f, 1.7f, 1.0f };
+        static readonly float[] SUN_I = { 0.85f, 1.16f, 0.75f, 0.3f };
+        static readonly float[] AMB_K = { 2.0f, 2.65f, 1.7f, 1.0f };
         static readonly float[] HERO_K = { 0.55f, 0.35f, 0.7f, 1.0f };
         static readonly float[] EXP_K = { 1.0f, 0.92f, 1.0f, 1.0f };
         static readonly Color[] GRADE = { new Color(1.05f, 0.97f, 0.92f), new Color(1, 1, 1), new Color(1.12f, 0.88f, 0.76f), new Color(1, 1, 1) };
@@ -101,12 +101,15 @@ namespace AsciiHero
             Shader.SetGlobalVector("_AsciiSeason", new Vector4(seasW[2], seasW[3], seasW[0], snowCover));
             Shader.SetGlobalFloat("_AsciiWet", wet);
             Shader.SetGlobalFloat("_AsciiDayK", day);
+            Shader.SetGlobalFloat("_AsciiMidday", todW[1]);
+            Shader.SetGlobalVector("_AsciiSkySun", new Vector4(sunDir.x, sunDir.y, sunDir.z, overcast));
+            Shader.SetGlobalColor("_AsciiSkySunColor", sunCol);
         }
         /// indoors and in the editor: no weather, no tint
         public static void Neutral()
         {
             Shader.SetGlobalVector("_AsciiGrade", new Vector4(1, 1, 1, 1)); Shader.SetGlobalVector("_AsciiPrecip", Vector4.zero); Shader.SetGlobalVector("_AsciiPrecipW", Vector4.zero);
-            Shader.SetGlobalVector("_AsciiSeason", Vector4.zero); Shader.SetGlobalFloat("_AsciiWet", 0); Shader.SetGlobalFloat("_AsciiDayK", 0);
+            Shader.SetGlobalVector("_AsciiSeason", Vector4.zero); Shader.SetGlobalFloat("_AsciiWet", 0); Shader.SetGlobalFloat("_AsciiDayK", 0); Shader.SetGlobalFloat("_AsciiMidday", 0);
             Shader.SetGlobalVector("_WxGround", new Vector4(-1, -1, -1, 0)); Shader.SetGlobalVector("_WxState", Vector4.zero); Shader.SetGlobalVector("_WxActor", Vector4.zero); Shader.SetGlobalVector("_WxTrailRect", Vector4.zero); Shader.SetGlobalVector("_WxIce", Vector4.zero);
         }
         /// the precipitation leans with the wind (in screen cells per cell of fall)
