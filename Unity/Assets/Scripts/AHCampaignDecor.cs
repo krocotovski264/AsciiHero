@@ -39,13 +39,15 @@ namespace AsciiHero
         static bool CampaignBuilding(string kind) => kind.StartsWith("house") || kind == "stable" ||
             kind == "watchtower" || kind == "smithy" || kind == "inn" || kind == "hut" || kind == "belltower" || kind == "mill";
 
-        sealed class CampaignBird
+        internal sealed class CampaignAnimal
         {
             public AnimalModel rig;
             public Vector2 home, point, target;
             public Rect? pen;
             public float pace, phase, pause, call;
-            public bool goose, moving;
+            public string model;
+            public bool goose, bird, moving, ridden;
+            public float radius;
         }
 
         sealed class SwayingPlant
@@ -56,11 +58,14 @@ namespace AsciiHero
             public Vector2 bend, velocity;
         }
 
-        readonly List<CampaignBird> campaignBirds = new List<CampaignBird>();
+        readonly List<CampaignAnimal> campaignAnimals = new List<CampaignAnimal>();
         readonly List<SwayingPlant> swayingPlants = new List<SwayingPlant>();
         readonly List<Vector2> flowerPatches = new List<Vector2>();
         System.Random lifeRandom;
         float lastLifeT = -1;
+        Transform campaignStatue;
+        Vector3 statueRest;
+        float statueProgress;
         float LifeRange(float min, float max) => Mathf.Lerp(min,max,(float)lifeRandom.NextDouble());
 
         void RegisterSway(GameObject plant, float flexibility)
@@ -76,13 +81,16 @@ namespace AsciiHero
             lifeRandom = new System.Random(6119);
             foreach (var prop in map.layoutProps)
             {
-                if (prop.kind != "goose" && prop.kind != "chicken") continue;
-                bool goose = prop.kind == "goose";
+                bool goose = prop.kind == "goose", birdModel = goose || prop.kind == "chicken";
+                if (!birdModel && prop.kind != "dog" && prop.kind != "cat" && prop.kind != "hare" &&
+                    prop.kind != "rideable-pig" && prop.kind != "riding-horse") continue;
+                string model = prop.kind == "chicken" ? "hen" : prop.kind;
+                bool large = model == "rideable-pig" || model == "riding-horse";
                 Vector2 home = prop.rect.center;
                 Rect? pen = null;
                 foreach (var enclosure in map.layoutProps)
                 {
-                    if (enclosure.kind != "pen") continue;
+                    if (enclosure.kind != "pen" || !birdModel) continue;
                     var r = enclosure.rect;
                     if (DistanceToRect(home,r) > 2.4f) continue;
                     pen = Rect.MinMaxRect(r.xMin+.6f,r.yMin+.6f,r.xMax-.6f,r.yMax-.6f);
@@ -90,50 +98,83 @@ namespace AsciiHero
                         Mathf.Clamp(home.y,pen.Value.yMin,pen.Value.yMax-.01f));
                     break;
                 }
-                var bird = new CampaignBird {
-                    home=home, point=home, target=home, pen=pen, goose=goose,
-                    pace=LifeRange(.43f,.77f), phase=LifeRange(0,6.28f), pause=LifeRange(.1f,1.8f), call=LifeRange(3f,18f)
+                var bird = new CampaignAnimal {
+                    home=home, point=home, target=home, pen=pen, goose=goose, bird=birdModel, model=model,
+                    radius=large ? .44f : .19f,
+                    pace=birdModel ? LifeRange(.43f,.77f) : LifeRange(.65f,1.10f),
+                    phase=LifeRange(0,6.28f), pause=LifeRange(.1f,1.8f), call=LifeRange(3f,18f)
                 };
-                if (!BirdCanStand(bird,home))
+                if (!AnimalCanStand(bird,home))
                 {
                     bool found = false;
                     for (int attempt = 0; attempt < 36 && !found; attempt++)
                     {
                         var p = home + new Vector2(LifeRange(-3f,3f),LifeRange(-3f,3f));
-                        if (!BirdCanStand(bird,p)) continue;
+                        if (!AnimalCanStand(bird,p)) continue;
                         bird.home = bird.point = bird.target = p;
                         found = true;
                     }
                     if (!found) continue;
                 }
-                bird.rig = AnimalModel.Place(goose ? "duck" : "hen",mats,root.transform,MeadowPoint(bird.point));
+                bird.rig = AnimalModel.PlaceCampaign(model, mats, root.transform, MeadowPoint(bird.point), birdModel);
+                if (bird.rig == null && birdModel)
+                    bird.rig = AnimalModel.Place(goose ? "duck" : "hen",mats,root.transform,MeadowPoint(bird.point));
                 if (bird.rig != null)
                 {
                     bird.rig.root.localRotation = Quaternion.Euler(0,LifeRange(0,360),0);
-                    if (goose) bird.rig.root.localScale = new Vector3(1.09f,1.24f,1.12f);
-                    var skin = bird.rig.root.GetComponent<SkinnedMeshRenderer>();
-                    if (skin != null) skin.updateWhenOffscreen = true;
-                    campaignBirds.Add(bird);
+                    campaignAnimals.Add(bird);
                 }
             }
         }
 
-        bool BirdCanStand(CampaignBird bird, Vector2 p)
+        internal CampaignAnimal MountNear(Vector3 world)
+        {
+            CampaignAnimal nearest = null;
+            float best = 2.15f * 2.15f;
+            foreach (var animal in campaignAnimals)
+            {
+                if (animal.model != "riding-horse" && animal.model != "rideable-pig") continue;
+                if (animal.ridden || animal.pen.HasValue) continue;
+                var delta = animal.rig.root.position - world;
+                float distance = delta.x*delta.x + delta.z*delta.z;
+                if (distance >= best || !SightW(world, animal.rig.root.position)) continue;
+                nearest = animal; best = distance;
+            }
+            return nearest;
+        }
+
+        internal void Ride(CampaignAnimal animal, Vector3 at, float heading, float speed, float dt, float time)
+        {
+            animal.point = ToMap(at);
+            animal.rig.root.localPosition = at - origin;
+            animal.rig.root.localRotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
+            animal.phase += dt * speed * (animal.model == "riding-horse" ? 7f : 9f);
+            animal.rig.AnimateCampaign(animal.model, animal.phase, time, speed > .13f);
+        }
+
+        internal void ReleaseMount(CampaignAnimal animal)
+        {
+            animal.ridden = false; animal.moving = false;
+            animal.home = animal.target = animal.point;
+            animal.pause = 1.7f;
+        }
+
+        bool AnimalCanStand(CampaignAnimal bird, Vector2 p)
         {
             if (bird.pen.HasValue && !bird.pen.Value.Contains(p)) return false;
             if (!Walk(p) || CampaignDepth(p) > (bird.goose ? .09f : .012f)) return false;
             var local = new Vector2(-p.x,p.y);
-            return (CollideRaw(local,.19f)-local).sqrMagnitude < .0004f;
+            return (CollideRaw(local,bird.radius)-local).sqrMagnitude < .0004f;
         }
 
-        bool ChooseBirdTarget(CampaignBird bird)
+        bool ChooseAnimalTarget(CampaignAnimal bird)
         {
             for (int i = 0; i < 10; i++)
             {
                 var target = bird.home + new Vector2(LifeRange(-3.8f,3.8f),LifeRange(-3.8f,3.8f));
-                if (!BirdCanStand(bird,target) || (target-bird.point).sqrMagnitude < .5f) continue;
-                if (!BirdCanStand(bird,Vector2.Lerp(bird.point,target,.35f)) ||
-                    !BirdCanStand(bird,Vector2.Lerp(bird.point,target,.72f))) continue;
+                if (!AnimalCanStand(bird,target) || (target-bird.point).sqrMagnitude < .5f) continue;
+                if (!AnimalCanStand(bird,Vector2.Lerp(bird.point,target,.35f)) ||
+                    !AnimalCanStand(bird,Vector2.Lerp(bird.point,target,.72f))) continue;
                 bird.target = target;
                 return true;
             }
@@ -146,17 +187,17 @@ namespace AsciiHero
             lastLifeT = t;
             if (dt <= 0) return;
             Vector2 hero = new Vector2(focus.x,focus.z);
-            foreach (var bird in campaignBirds)
+            foreach (var bird in campaignAnimals)
             {
                 bool near = (new Vector2(-bird.point.x,bird.point.y)-hero).sqrMagnitude < 30f*30f;
                 if (bird.rig.root.gameObject.activeSelf != near) bird.rig.root.gameObject.SetActive(near);
-                if (!near) continue;
+                if (!near || bird.ridden) continue;
                 if (!bird.moving)
                 {
                     bird.pause -= dt;
                     if (bird.pause <= 0)
                     {
-                        bird.moving = ChooseBirdTarget(bird);
+                        bird.moving = ChooseAnimalTarget(bird);
                         bird.pause = LifeRange(.7f,2.4f);
                     }
                 }
@@ -165,7 +206,7 @@ namespace AsciiHero
                 {
                     var to = bird.target-bird.point;
                     var step = Vector2.MoveTowards(bird.point,bird.target,bird.pace*dt);
-                    if (to.sqrMagnitude < .035f || !BirdCanStand(bird,step)) bird.moving = false;
+                    if (to.sqrMagnitude < .035f || !AnimalCanStand(bird,step)) bird.moving = false;
                     else
                     {
                         bird.rig.root.localRotation = Quaternion.RotateTowards(bird.rig.root.localRotation,
@@ -175,7 +216,8 @@ namespace AsciiHero
                         gait = Mathf.Sin(bird.phase);
                     }
                 }
-                bird.rig.root.localPosition = MeadowPoint(bird.point,Mathf.Abs(gait)*.018f);
+                bird.rig.root.localPosition = MeadowPoint(bird.point);
+                bird.rig.AnimateCampaign(bird.model, bird.phase, t, bird.moving);
                 if (bird.rig.head != null)
                 {
                     bird.rig.head.localRotation = bird.moving ? Quaternion.Euler(5*gait,0,3*gait)
@@ -184,10 +226,21 @@ namespace AsciiHero
                     bird.rig.right.localRotation = Quaternion.Euler(-23*gait,0,0);
                 }
                 bird.call -= dt;
-                if (bird.call <= 0)
+                if (bird.bird && bird.call <= 0)
                 {
                     bird.call = LifeRange(15,38);
                     yardSound?.Invoke(bird.goose ? "yard_duck" : "yard_hen",.47f,bird.rig.root.position);
+                }
+            }
+
+            if (campaignStatue != null && statueProgress < 1f)
+            {
+                var at = new Vector2(statueRest.x, statueRest.z);
+                if (statueProgress > 0 || (at-hero).sqrMagnitude < 9f)
+                {
+                    statueProgress = Mathf.MoveTowards(statueProgress, 1, dt*.7f);
+                    campaignStatue.localPosition = statueRest + Vector3.down * Mathf.Lerp(.25f, 0, Mathf.SmoothStep(0, 1, statueProgress));
+                    campaignStatue.localRotation = Quaternion.Euler(0, 16 * (1f - statueProgress), 2f * Mathf.Sin(statueProgress * Mathf.PI));
                 }
             }
 
@@ -258,10 +311,23 @@ namespace AsciiHero
                             PlaceBankReed(mats,bank);
                         break;
                     }
-                    case "dog": case "doghouse":
+                    case "dog": case "cat": case "hare": case "rideable-pig": case "riding-horse":
+                        break;
+                    case "earth-ratman-statue":
                     {
-                        var animal = AnimalModel.Place(prop.kind == "doghouse" ? "kennel" : "dog",mats,
-                            root.transform,MeadowPoint(rect.center));
+                        var a = CampaignModels.Load(prop.kind, mats, CampaignModels.Form.Statue);
+                        if (a == null) break;
+                        campaignStatue = new GameObject(prop.kind).transform;
+                        campaignStatue.SetParent(root.transform, false);
+                        statueRest = MeadowPoint(rect.center);
+                        campaignStatue.localPosition = statueRest + Vector3.down*.25f;
+                        CampaignModels.Attach(a, campaignStatue);
+                        colliders.Add(Collider2.Circle(statueRest.x, statueRest.z, .34f));
+                        break;
+                    }
+                    case "doghouse":
+                    {
+                        var animal = AnimalModel.Place("kennel",mats,root.transform,MeadowPoint(rect.center));
                         if (animal != null) animal.root.localRotation = Quaternion.Euler(0,prop.yaw,0);
                         break;
                     }

@@ -22,7 +22,7 @@ namespace AsciiHero
         internal void VisitYardAnimals(Action<Vector3> visit)
         {
             foreach (var yard in tavernYards) yard.VisitAnimals(visit);
-            foreach (var bird in campaignBirds) visit(bird.rig.root.position);
+            foreach (var bird in campaignAnimals) visit(bird.rig.root.position);
         }
 
         bool InTavernYard(Vector3 local)
@@ -272,6 +272,45 @@ namespace AsciiHero
         }
         static readonly Dictionary<string,Asset> assets = new Dictionary<string,Asset>();
         public Transform root, head, left, right;
+        Transform[] campaignJoints;
+        Vector3 campaignBase;
+        float modelHeight;
+
+        public static AnimalModel PlaceCampaign(string name, Mats mats, Transform parent, Vector3 position, bool bird)
+        {
+            var a = CampaignModels.Load(name, mats, bird ? CampaignModels.Form.Bird : CampaignModels.Form.Animal);
+            if (a == null) return null;
+            var obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            obj.transform.localPosition = position;
+            var bones = CampaignModels.Attach(a, obj.transform);
+            return new AnimalModel { root = obj.transform, campaignJoints = bones,
+                campaignBase = bones[0].localPosition, modelHeight = a.height };
+        }
+
+        public void AnimateCampaign(string name, float phase, float t, bool moving)
+        {
+            if (campaignJoints == null) return;
+            var b = campaignJoints;
+            bool bird = b.Length == 7, hare = name == "hare";
+            float lift = moving ? (hare ? Mathf.Abs(Mathf.Sin(phase))*.095f : Mathf.Abs(Mathf.Sin(phase))*.021f) : 0f;
+            b[0].localPosition = campaignBase + Vector3.up*(lift + modelHeight*.007f*Mathf.Sin(t*2.7f));
+            b[0].localRotation = Quaternion.Euler(moving && hare ? 6*Mathf.Sin(phase) : 0, 0,
+                moving && bird ? 5*Mathf.Sin(phase) : 0);
+            float peck = bird ? 29*Mathf.Pow(Mathf.Max(0, Mathf.Sin(t*1.65f)), 5) : 10*Mathf.Sin(t*1.55f);
+            b[1].localRotation = Quaternion.Euler(moving ? 5*Mathf.Sin(phase) : peck, moving ? 0 : 7*Mathf.Sin(t*.9f), 0);
+            b[2].localRotation = Quaternion.Euler(moving ? -4*Mathf.Sin(phase) : peck*.47f, 0, 0);
+            int legs = bird ? 2 : 4;
+            for (int i = 0; i < legs; i++)
+            {
+                float cycle = phase + (hare ? (i < 2 ? 0 : 2f) : (i == 1 || i == 2 ? Mathf.PI : 0f));
+                float a = moving ? Mathf.Sin(cycle) : 0;
+                b[3+i*2].localRotation = Quaternion.Euler((bird ? 28 : 23)*a, 0, 0);
+                b[4+i*2].localRotation = Quaternion.Euler(-22*Mathf.Max(0,a), 0, 0);
+            }
+            if (!bird) b[11].localRotation = Quaternion.Euler(0, (name == "dog" ? 27 : 13)*Mathf.Sin(t*5f), 0);
+        }
+
 
         public static AnimalModel Place(string name, Mats mats, Transform parent, Vector3 position)
         {

@@ -49,12 +49,12 @@ namespace AsciiHero
         public float baseHeight; public float[] meas, built;
         Mats mats;
 
-        public static Character Build(CharConfig cfg, Mats mats, string name = "Character")
+        public static Character Build(CharConfig cfg, Mats mats, string name = "Character", bool externalMesh = false)
         {
             var c = new Character { cfg = cfg.Clone(), mats = mats };
             c.go = new GameObject(name);
             c.model = new GameObject("Model").transform; c.model.SetParent(c.go.transform, false);
-            c.Construct();
+            c.Construct(externalMesh);
             c.ApplyHeight();
             return c;
         }
@@ -66,7 +66,7 @@ namespace AsciiHero
             model.localScale = new Vector3(sxz, s, sxz);
         }
 
-        void Construct()
+        void Construct(bool externalMesh)
         {
             Human h;
             if (cfg.body != null)
@@ -80,6 +80,11 @@ namespace AsciiHero
             else h = human = new Human(cfg.sex, cfg.build);
             baseHeight = h.height;
             h.MakeSkeleton(model);
+            if (externalMesh)
+            {
+                Equip();
+                return;
+            }
             var R = h.region; var T = h.limbT; var P = h.pos;
             Func<int, float> X = i => P[i].x, Y = i => P[i].y, Z = i => P[i].z;
             Func<int, bool> isArm = i => R[i] == Region.UpperArm || R[i] == Region.ForeArm || R[i] == Region.Hand;
@@ -163,8 +168,13 @@ namespace AsciiHero
                     break;
             }
 
+            Equip();
+        }
+
+        void Equip()
+        {
             string W = cfg.weapon;
-            Pose.Apply(h, W == "shield" ? "shield" : W == "none" ? "relaxed" : W == "axe" ? "dual" : W == "staff" ? "staff" : "grip");
+            Pose.Apply(human, W == "shield" ? "shield" : W == "none" ? "relaxed" : W == "axe" ? "dual" : W == "staff" ? "staff" : "grip");
             if (W != "none") AddWeapon(W);
             if (W == "shield") AddShield();
         }

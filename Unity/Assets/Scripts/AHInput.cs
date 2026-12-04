@@ -106,6 +106,7 @@ namespace AsciiHero
                 case "AttackHeld": return kb.jKey.isPressed;
                 case "Guard": return kb.kKey.isPressed;
                 case "Dash": return kb.spaceKey.wasPressedThisFrame;
+                case "Mount": return kb.eKey.wasPressedThisFrame;
             }
             return false;
 #else
@@ -121,6 +122,7 @@ namespace AsciiHero
                 case "AttackHeld": return Input.GetKey(KeyCode.J);
                 case "Guard": return Input.GetKey(KeyCode.K);
                 case "Dash": return Input.GetKeyDown(KeyCode.Space);
+                case "Mount": return Input.GetKeyDown(KeyCode.E);
             }
             return false;
 #endif

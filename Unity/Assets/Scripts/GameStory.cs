@@ -185,6 +185,7 @@ namespace AsciiHero
         /// put the hero into one of the story's places (the others are switched off, as they are)
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
+            ReleaseCampaignMount();
             SaveCfg();
             story = true; world = true;
             if (tavern != null) { tavern.SetActive(false); bartenderChar.go.SetActive(false); }
@@ -255,6 +256,7 @@ namespace AsciiHero
         }
         void StoryHide()
         {
+            ReleaseCampaignMount();
             Shader.SetGlobalFloat("_VisOn", 0);
             if (skyS != null) { skyS.clock = false; WeatherOff(); }
             foreach (var l in sLocs) l.SetActive(false);
@@ -263,6 +265,79 @@ namespace AsciiHero
         }
 
         /// through a hole or a door: the picture is retyped, the other place comes in behind it
+        StoryLocation mountedLocation;
+        StoryLocation.CampaignAnimal campaignMount;
+        float mountedSpeed;
+
+        StoryLocation.CampaignAnimal NearbyCampaignMount()
+        {
+            if (!(loc is StoryLocation area) || !area.outdoor || hp <= 0 ||
+                player == null || player.Attacking || player.combatT > 0 || dashT < DASH_T) return null;
+            return area.MountNear(pos);
+        }
+
+        void ToggleCampaignMount()
+        {
+            if (StoryLock() || HeroGrabbed || hp <= 0) return;
+            if (campaignMount != null)
+            {
+                var side = campaignMount.rig.root.right;
+                float offset = campaignMount.radius + .68f;
+                for (int i = 0; i < 2; i++)
+                {
+                    var q = pos + side * (i == 0 ? offset : -offset);
+                    if (!mountedLocation.Walk(mountedLocation.ToMap(q)) || mountedLocation.DepthW(q) > .05f ||
+                        !mountedLocation.SightW(pos, q)) continue;
+                    var xy = new Vector2(q.x,q.z);
+                    if ((mountedLocation.CollideNoClampW(xy,.27f)-xy).sqrMagnitude > .003f) continue;
+                    pos = mountedLocation.OnGround(q.x,q.z);
+                    ReleaseCampaignMount();
+                    player.ResetSim();
+                    return;
+                }
+                ShowToast("Рядом нет места, чтобы спешиться");
+                return;
+            }
+            var mount = NearbyCampaignMount();
+            if (mount == null) return;
+            mountedLocation = (StoryLocation)loc; campaignMount = mount; mount.ridden = true;
+            mountedSpeed = 0;
+            pos = mount.rig.root.position;
+            player.heading = mount.rig.root.eulerAngles.y * Mathf.Deg2Rad;
+            player.PokeIdle();
+            player.ResetSim();
+        }
+
+        void ReleaseCampaignMount()
+        {
+            if (campaignMount == null) return;
+            mountedLocation.ReleaseMount(campaignMount);
+            campaignMount = null; mountedLocation = null; mountedSpeed = 0;
+        }
+
+        void PoseCampaignRider()
+        {
+            if (campaignMount == null || !world || hero == null) return;
+            var animal = campaignMount.rig.root;
+            bool horse = campaignMount.model == "riding-horse";
+            Vector3 seat = animal.TransformPoint(new Vector3(0, horse ? 1.28f : .91f, horse ? -.09f : -.15f));
+            var h = hero.human;
+            var pelvis = h.Bone("root");
+            if (pelvis == null) return;
+            seat.y += Mathf.Abs(Mathf.Sin(campaignMount.phase)) * Mathf.Min(.028f, mountedSpeed*.012f);
+            hero.go.transform.position += seat - pelvis.position;
+            for (int i = 0; i < 2; i++)
+            {
+                string side = i == 0 ? "L" : "R";
+                var thigh = h.Bone("upperleg01." + side); var shin = h.Bone("lowerleg01." + side); var foot = h.Bone("foot." + side);
+                if (thigh == null || shin == null || foot == null) continue;
+                float sign = Vector3.Dot(thigh.position - pelvis.position, animal.right) > 0 ? 1 : -1;
+                Vector3 target = seat + animal.right * sign * (horse ? .36f : .33f) +
+                    Vector3.down * (horse ? .46f : .42f) + animal.forward*.11f;
+                LegIK(thigh, shin, foot, target, animal.forward + animal.right*sign*.65f);
+            }
+        }
+
         bool LivingBoss(StoryLocation location)
         {
             foreach (var foe in foes)
@@ -315,7 +390,7 @@ namespace AsciiHero
             public bool Dead => hp <= 0;
             public bool Boss => kind == "boss";
         }
-        class Folk { public string id, name, scene; public Character ch; public MotionActor act; public StoryLocation L; public Vector3 p; public float yaw, barkT, faceT; public bool drunk; }
+        class Folk { public string id, name, scene; public Character ch; public MotionActor act; public StoryLocation L; public Vector3 p; public float yaw, barkT, faceT, pause; public Vector3 home, destination; public bool drunk, patrol; }
         class Chest { public string id, name, note; public GameObject go, lid; public StoryLocation L; public Vector3 p; public bool open; public float openT; }
         readonly List<Foe> foes = new List<Foe>(); readonly List<Folk> folk = new List<Folk>(); readonly List<Chest> chests = new List<Chest>();
         GameObject skullGo; StoryLocation skullL; float skullYaw, skullYawT;
@@ -334,7 +409,7 @@ namespace AsciiHero
                         string kind = e.name.Contains("Босс") ? "boss" :
                             e.name.Contains("зомби") || e.id == "heavy_knight" ? "zombie" : "rat";
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
-                        var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f);
+                        var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f, e.model);
                         if (e.id == "heavy_knight") foe.hp = foe.maxHp *= 2;
                         RegisterStoryFoe(foe);
                     }
@@ -371,8 +446,12 @@ namespace AsciiHero
                                 e.name == "Жительница" || e.name.Contains("дриада");
                             var cfgN = new CharConfig { sex = female ? 'f' : 'm', build = e.name.Contains("Хозяин") ? 3 : e.name.Contains("Пьяница") ? 0 : 1, height = female ? 166 : 176, armor = "cloth", weapon = "none" };
                             if (e.name.Contains("Хозяин") && L.inn != null) w = L.inn.bartender + L.origin;          // behind his counter
-                            var ch = Character.Build(cfgN, actorMats, e.name); ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
-                            if (e.name.Contains("Орк-") || e.name.Contains("орков") || e.name == "Шаман" ||
+                            var skinAsset = CampaignModels.Load(e.model, actorMats, CampaignModels.Form.Person);
+                            if (skinAsset != null) cfgN.height = skinAsset.height * 100f;
+                            var ch = Character.Build(cfgN, actorMats, e.name, skinAsset != null);
+                            ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w;
+                            if (skinAsset != null) BindCampaignModel(ch, skinAsset, e.model);
+                            else if (e.name.Contains("Орк-") || e.name.Contains("орков") || e.name == "Шаман" ||
                                 e.name == "Житель общежития" || e.name.Contains("дриада"))
                             {
                                 var skin = actorMats.Tint("SKIN", e.name.Contains("дриада") ? 0x7d9e67u : 0x84904bu);
@@ -387,8 +466,12 @@ namespace AsciiHero
                             }
                             GlyphLayer.Build(ch.go);
                             var fo = new Folk { id = e.id, name = e.name, ch = ch, act = new MotionActor(ch), L = L, p = w, yaw = (float)R.NextDouble() * 6.28f, drunk = e.name.Contains("Пьяница") };
+                            fo.home = fo.destination = w;
+                            fo.patrol = e.id.StartsWith("ambient_") && L.outdoor;
+                            fo.pause = 1f + (float)R.NextDouble()*4f;
                             fo.scene = e.name.Contains("Купец") ? "merchant" : e.name.Contains("Хозяйка") ? "hostess" : e.name.Contains("Пьяница") ? "drunkard" : null;
-                            folk.Add(fo); L.colliders.Add(Collider2.Circle(w.x - L.origin.x, w.z - L.origin.z, 0.3f));
+                            folk.Add(fo);
+                            if (!fo.patrol) L.colliders.Add(Collider2.Circle(w.x - L.origin.x, w.z - L.origin.z, 0.3f));
                         }
                     }
                     else if (e.type == "item" && e.name.StartsWith("Труп"))
@@ -458,7 +541,14 @@ namespace AsciiHero
         }
 
         /// a rat-man (or the chief, a drunk, a dead knight risen)
-        Foe MakeFoe(string id, string name, string kind, StoryLocation L, Vector3 w, float heading)
+        static void BindCampaignModel(Character character, CampaignModels.Asset asset, string model)
+        {
+            var visual = new GameObject(model);
+            visual.transform.SetParent(character.go.transform, false);
+            visual.AddComponent<CampaignPose>().Bind(character, asset, model);
+        }
+
+        Foe MakeFoe(string id, string name, string kind, StoryLocation L, Vector3 w, float heading, string model = null)
         {
             bool boss = kind == "boss", zombie = kind == "zombie", rat = !zombie;
             var cfgF = new CharConfig
@@ -468,7 +558,10 @@ namespace AsciiHero
                 weapon = kind == "drunk" ? "none" : boss ? "axe" : "sword",
                 blade = boss ? "sabre" : rat ? "dagger" : null          // the rats: daggers; the chief: two sabres
             };
-            var ch = Character.Build(cfgF, actorMats, name);
+            var skinAsset = CampaignModels.Load(model, actorMats, CampaignModels.Form.Person);
+            if (skinAsset != null) cfgF.height = skinAsset.height * 100f;
+            var ch = Character.Build(cfgF, actorMats, name, skinAsset != null);
+            if (skinAsset != null) BindCampaignModel(ch, skinAsset, model);
             var hb = ch.human;
             Transform[] tB = null; Vector3[] tRest = null; Transform tRoot = null; Vector3 tOff = Vector3.zero; float tSeg = 0;
             // the skin: grey-brown fur on the rats (near black on the chief), grey-green dead flesh on the risen
@@ -480,7 +573,7 @@ namespace AsciiHero
                 for (int i = 0; i < ms.Length; i++) { if (ms[i] == actorMats["SKIN"]) { ms[i] = fur; ch2 = true; } else if (ms[i] == actorMats["HAIR"]) { ms[i] = hair; ch2 = true; } }
                 if (ch2) r.sharedMaterials = ms;
             }
-            if (rat)
+            if (rat && skinAsset == null)
             {
                 Transform head = hb.Bone("head"), neck = hb.Bone("neck01") ?? hb.Bone("neck");
                 if (head != null && neck != null)
@@ -551,7 +644,7 @@ namespace AsciiHero
                 }
             }
             BoneArm arm = null;
-            if (zombie)
+            if (zombie && skinAsset == null)
             {
                 Transform head = hb.Bone("head"), neck = hb.Bone("neck01") ?? hb.Bone("neck");
                 if (head != null && neck != null)
@@ -1318,7 +1411,37 @@ namespace AsciiHero
                 var toH = new Vector2(pos.x - p.p.x, pos.z - p.p.z); float d = toH.magnitude;
                 float want = p.faceT > 0 || d < 3 ? Mathf.Atan2(toH.x, toH.y) : p.yaw; p.faceT -= dt;
                 p.act.heading = Mathf.LerpAngle(p.act.heading * Mathf.Rad2Deg, want * Mathf.Rad2Deg, dt * 3) * Mathf.Deg2Rad;
-                p.act.Locomotion(dt, null, 0, null, new Vector2(p.p.x, p.p.z), null); p.act.noLock = true;
+                Vector2? route = null;
+                if (p.patrol && d >= 1.7f && p.faceT <= 0)
+                {
+                    if ((p.destination-p.p).sqrMagnitude < .25f && (p.pause -= dt) <= 0f)
+                    {
+                        bool atHome = (p.p-p.home).sqrMagnitude < .45f;
+                        p.destination = atHome ? p.home + new Vector3(Mathf.Sin(p.yaw), 0, Mathf.Cos(p.yaw))*2.2f : p.home;
+                        p.pause = 2f + Mathf.Abs(Mathf.Sin(p.yaw))*3f;
+                        if (!L.Walk(L.ToMap(p.destination)) || !L.SightW(p.p, p.destination)) p.destination = p.home;
+                    }
+                    var delta = new Vector2(p.destination.x-p.p.x, p.destination.z-p.p.z);
+                    if (delta.sqrMagnitude > .25f) route = delta.normalized;
+                }
+                var at = new Vector2(p.p.x, p.p.z);
+                p.act.noLock = true;
+                var step = p.act.Locomotion(dt, route, route.HasValue ? .73f : 0f, null, at,
+                    next => L.CollideNoClampW(next, .26f));
+                if (route.HasValue)
+                {
+                    var q = L.CollideNoClampW(at + step, .26f);
+                    if ((q-at).sqrMagnitude < .0000002f)
+                    {
+                        p.destination = p.p;
+                        p.pause = 3f;
+                    }
+                    else
+                    {
+                        p.p = L.OnGround(q.x, q.y);
+                        p.ch.go.transform.position = p.p;
+                    }
+                }
                 p.ch.go.transform.rotation = Quaternion.Euler(0, p.act.heading * Mathf.Rad2Deg, 0);
                 p.act.Animate(tNow, dt);
                 p.barkT -= dt;
@@ -1582,6 +1705,9 @@ namespace AsciiHero
             // the skull lies near: take it
             if (!sHasSkull && NearSkull() && (sDir == null || sDir.s.id != "skull"))
                 if (Button(new Rect(W / 2 - 80 * k, H * 0.62f, 160 * k, 34 * k), "ВЗЯТЬ ЧЕРЕП")) TakeSkull();
+            if (sDir == null && (campaignMount != null || NearbyCampaignMount() != null) &&
+                Button(new Rect(W/2-91*k, H*.72f, 182*k, 34*k), campaignMount != null ? "СПЕШИТЬСЯ" : "СЕСТЬ ВЕРХОМ"))
+                ToggleCampaignMount();
             if (sDir == null || sDir.line == null) return;
             // subtitles: who, what; a tap moves on (in the guided and full scenes)
             var L2 = sDir.line; float y = H - (letter > 0.5f ? H * 0.11f : 0) - 92 * k;

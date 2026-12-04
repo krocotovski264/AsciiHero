@@ -102,7 +102,7 @@ namespace AsciiHero
         public struct Tile { public int i, j; public string b, s; }
         public struct Wall { public Vector2 a, b; }
         public struct Circle { public Vector2 c; public float r; public string b, name; }
-        public class Ent { public string id, type, name, note, location; public Vector2 p; public float height; public bool stat; }
+        public class Ent { public string id, type, name, note, location, model; public Vector2 p; public float height; public bool stat; }
         public readonly List<Rect> bridgeFootprints = new List<Rect>();
         public struct LayoutProp { public string kind; public Rect rect; public float yaw; }
         public bool authoredLayout, interior, rockOutline;
@@ -1336,7 +1336,7 @@ namespace AsciiHero
         void CollectCull()
         {
             var movingBirds = new HashSet<Transform>();
-            foreach (var bird in campaignBirds) movingBirds.Add(bird.rig.root);
+            foreach (var bird in campaignAnimals) movingBirds.Add(bird.rig.root);
             foreach (Transform ch in root.transform)
             {
                 if (movingBirds.Contains(ch)) continue;

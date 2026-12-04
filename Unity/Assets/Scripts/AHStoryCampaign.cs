@@ -68,7 +68,7 @@ namespace AsciiHero
                 {
                     var e = new StoryMap.Ent { id = (string)row[0], type = (string)row[1], name = (string)row[2],
                         p = Point(row, 3), location = area.id, height = row.Count > 5 ? MiniJson.F(row[5]) : 0,
-                        note = row.Count > 6 ? (string)row[6] : "" };
+                        note = row.Count > 6 ? (string)row[6] : "", model = row.Count > 7 ? (string)row[7] : null };
                     map.ents.Add(e);
                     result.story.ents.Add(e);
                 }

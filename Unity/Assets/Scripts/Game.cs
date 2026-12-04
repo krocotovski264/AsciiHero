@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.63 · Unity";
+        public const string VERSION = "beta 0.1.64 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1756,7 +1756,7 @@ namespace AsciiHero
         Rect atkRect, defRect, dashRect;
         void DoAttack(AttackDirection direction = AttackDirection.Auto)
         {
-            if (world && player != null && dashT >= DASH_T && !StoryLock())
+            if (campaignMount == null && world && player != null && dashT >= DASH_T && !StoryLock())
             {
                 player.StartAttack(direction);
                 StoryFight();
@@ -1764,7 +1764,7 @@ namespace AsciiHero
         }
         void DoDash(Vector2? swipe = null)
         {
-            if (StoryLock() || HeroGrabbed) return;
+            if (campaignMount != null || StoryLock() || HeroGrabbed) return;
             if (!world || player == null || dashCd > 0 || !(limbs[3] || limbs[4])) return;
             if (player.IdleBusy) { player.PokeIdle(); return; }      // sitting: he gets up first
             // moving: where the stick points; standing: where the hero looks
@@ -1956,6 +1956,8 @@ namespace AsciiHero
 
         void WorldUpdate(float dt)
         {
+            if (campaignMount != null && (hp <= 0 || HeroGrabbed || mountedLocation != loc)) ReleaseCampaignMount();
+            if (InputHub.Key("Mount")) ToggleCampaignMount();
             var keys = new Vector2((InputHub.Key("D") ? 1 : 0)-(InputHub.Key("A") ? 1 : 0),
                 (InputHub.Key("S") ? 1 : 0)-(InputHub.Key("W") ? 1 : 0));
             bool analogMove = stickId != int.MinValue && keys == Vector2.zero;
@@ -1993,17 +1995,24 @@ namespace AsciiHero
                 break;
             }
             player.guardSide = guardSide;
-            player.guardHeld = (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
+            player.guardHeld = campaignMount == null && (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
             if ((inCombat || player.guardHeld) && !(cfg.weapon == "sword" && player.guardHeld && !player.Attacking && !dir.HasValue))
                 lockPos = NearestEntity(AIM_R);
-            player.atkHeld = InputHub.Key("AttackHeld");
+            player.atkHeld = campaignMount == null && InputHub.Key("AttackHeld");
             if (dir.HasValue || guardPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
             if (player.IdleBusy) { dir = null; mag = 0; }          // getting up from the ground first
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
-            var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z), p => NoDeeper(WCollide(p, 0.27f)), analogMove);
+            float travelRadius = campaignMount == null ? .27f : campaignMount.radius;
+            var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z),
+                p => NoDeeper(WCollide(p, travelRadius)), analogMove);
+            if (campaignMount != null) dd *= campaignMount.model == "riding-horse" ? 1.55f : 1.23f;
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
-            var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y),.27f));
+            var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y), travelRadius));
+            if (campaignMount != null && loc.DepthW(new Vector3(np.x,pos.y,np.y)) > .12f)
+                np = new Vector2(pos.x, pos.z);
+            if (campaignMount != null)
+                mountedSpeed = new Vector2(np.x-pos.x,np.y-pos.z).magnitude / Mathf.Max(.0001f,dt);
             var attackStep = player.TakeAttackDrift(false);
             if (attackStep.sqrMagnitude > 0)
             {
@@ -2023,6 +2032,7 @@ namespace AsciiHero
             UpdateOutdoor(); Doors(dt); UpdateGlows(); UpdateSound(dt);
             float idleYaw = 0;
             if (player.idleYawW > 0) idleYaw = Mathf.DeltaAngle(player.heading*Mathf.Rad2Deg,0)*Mathf.Deg2Rad*player.idleYawW;   // waving: turned to the camera
+            if (campaignMount != null) mountedLocation.Ride(campaignMount, pos, player.heading, mountedSpeed, dt, tNow);
             hero.go.transform.rotation = Quaternion.Euler(0, (player.heading - player.spinYaw + idleYaw) * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
             StoryUpdate(dt);
@@ -2306,6 +2316,7 @@ namespace AsciiHero
                 fill.transform.rotation = Quaternion.LookRotation(-rot(-2.5f, 0.8f, 2.0f));
             }
             if (player != null && player.driver != null) player.Animate(tNow, Mathf.Min(0.1f, Time.deltaTime));
+            if (world) PoseCampaignRider();
             bool previewCloth = !world && !inMenu && !perfNoAnim;
             float previewTurn = previewCloth && previewClothActive
                 ? Mathf.DeltaAngle(previewClothYaw, cam.yaw*Mathf.Rad2Deg) : 0;
