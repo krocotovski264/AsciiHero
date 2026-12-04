@@ -149,8 +149,7 @@ namespace AsciiHero
             animal.point = ToMap(at);
             animal.rig.root.localPosition = at - origin;
             animal.rig.root.localRotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
-            animal.phase += dt * speed * (animal.model == "riding-horse" ? 7f : 9f);
-            animal.rig.AnimateCampaign(animal.model, animal.phase, time, speed > .13f);
+            animal.rig.AnimateCampaign(animal.model, ref animal.phase, time, speed, dt, true);
         }
 
         internal void ReleaseMount(CampaignAnimal animal)
@@ -202,23 +201,31 @@ namespace AsciiHero
                         bird.pause = LifeRange(.7f,2.4f);
                     }
                 }
-                float gait = 0;
+                float gait = 0, speed = 0;
+                var fromHero = new Vector2(-bird.point.x,bird.point.y)-hero;
+                bool hurry = fromHero.sqrMagnitude < 3.6f && bird.moving &&
+                    Vector2.Dot(bird.target-bird.point, new Vector2(-fromHero.x,fromHero.y)) > 0;
                 if (bird.moving)
                 {
                     var to = bird.target-bird.point;
-                    var step = Vector2.MoveTowards(bird.point,bird.target,bird.pace*dt);
+                    float pace = hurry ? Mathf.Max(1.95f, bird.pace*2.1f) : bird.pace;
+                    var step = Vector2.MoveTowards(bird.point,bird.target,pace*dt);
                     if (to.sqrMagnitude < .035f || !AnimalCanStand(bird,step)) bird.moving = false;
                     else
                     {
                         bird.rig.root.localRotation = Quaternion.RotateTowards(bird.rig.root.localRotation,
                             Quaternion.LookRotation(L3(to)),220f*dt);
                         bird.point = step;
-                        bird.phase += dt*(bird.goose ? 11f : 17f);
-                        gait = Mathf.Sin(bird.phase);
+                        speed = pace;
+                        if (bird.rig.head != null)
+                        {
+                            bird.phase += dt*(bird.goose ? 11f : 17f);
+                            gait = Mathf.Sin(bird.phase);
+                        }
                     }
                 }
                 bird.rig.root.localPosition = MeadowPoint(bird.point);
-                bird.rig.AnimateCampaign(bird.model, bird.phase, t, bird.moving);
+                bird.rig.AnimateCampaign(bird.model, ref bird.phase, t, speed, dt);
                 if (bird.rig.head != null)
                 {
                     bird.rig.head.localRotation = bird.moving ? Quaternion.Euler(5*gait,0,3*gait)

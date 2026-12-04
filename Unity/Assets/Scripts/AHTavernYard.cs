@@ -288,29 +288,118 @@ namespace AsciiHero
                 campaignBase = bones[0].localPosition, modelHeight = a.height };
         }
 
-        public void AnimateCampaign(string name, float phase, float t, bool moving)
+        // Walk, Gallop, Idle, Idle_2 and Eating by Quaternius, CC0 1.0.
+        // https://quaternius.com/packs/ultimateanimatedanimals.html
+        static readonly Dictionary<string,byte[]> donorMotion = new Dictionary<string,byte[]>();
+        const int MotionFrames = 48, MotionChannels = 16, MotionHeader = 7;
+        float motionBlend, readyPose;
+        internal float CampaignBodyLift { get; private set; }
+
+        static byte[] DonorMotion(string species)
+        {
+            if (!donorMotion.TryGetValue(species, out var clips))
+            {
+                var asset = Resources.Load<TextAsset>("AnimalMotion/" + species);
+                clips = asset != null ? asset.bytes : null;
+                if (clips != null && clips.Length != MotionHeader + 5 * (4 + MotionFrames * MotionChannels))
+                    clips = null;
+                donorMotion.Add(species, clips);
+            }
+            return clips;
+        }
+
+        static float MotionValue(byte[] clips, int clip, float cycle, int channel)
+        {
+            int offset = MotionHeader + clip * (4 + MotionFrames * MotionChannels) + 4;
+            float frame = Mathf.Repeat(cycle, 1f) * MotionFrames;
+            int first = Mathf.FloorToInt(frame);
+            int next = (first+1) % MotionFrames;
+            return Mathf.Lerp(unchecked((sbyte)clips[offset + first*MotionChannels + channel]),
+                unchecked((sbyte)clips[offset + next*MotionChannels + channel]), frame-first);
+        }
+
+        public void AnimateCampaign(string name, ref float phase, float t, float speed, float dt, bool ridden = false)
         {
             if (campaignJoints == null) return;
             var b = campaignJoints;
-            bool bird = b.Length == 7, hare = name == "hare";
-            float lift = moving ? (hare ? Mathf.Abs(Mathf.Sin(phase))*.095f : Mathf.Abs(Mathf.Sin(phase))*.021f) : 0f;
-            b[0].localPosition = campaignBase + Vector3.up*(lift + modelHeight*.007f*Mathf.Sin(t*2.7f));
-            b[0].localRotation = Quaternion.Euler(moving && hare ? 6*Mathf.Sin(phase) : 0, 0,
-                moving && bird ? 5*Mathf.Sin(phase) : 0);
-            float peck = bird ? 29*Mathf.Pow(Mathf.Max(0, Mathf.Sin(t*1.65f)), 5) : 10*Mathf.Sin(t*1.55f);
-            b[1].localRotation = Quaternion.Euler(moving ? 5*Mathf.Sin(phase) : peck, moving ? 0 : 7*Mathf.Sin(t*.9f), 0);
-            b[2].localRotation = Quaternion.Euler(moving ? -4*Mathf.Sin(phase) : peck*.47f, 0, 0);
-            int legs = bird ? 2 : 4;
-            for (int i = 0; i < legs; i++)
+            bool bird = name == "goose" || name == "hen", hare = name == "hare", horse = name == "riding-horse";
+            float high = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(horse ? 2f : 1.15f, horse ? 4.9f : 2.4f, speed));
+            motionBlend = Mathf.MoveTowards(motionBlend, Mathf.Clamp01(speed/.35f), dt*4f);
+            readyPose = Mathf.MoveTowards(readyPose, ridden ? 0f : 1f, dt*2f);
+            phase = Mathf.Repeat(phase + dt * Mathf.Min(2.6f, speed /
+                Mathf.Lerp(horse ? 1.75f : bird ? .40f : .65f, horse ? 3.65f : 1.05f, high)) * Mathf.PI*2f, Mathf.PI*2f);
+            float cycle = phase / (Mathf.PI*2f);
+            float idleClock = t + (root.localPosition.x*12.23f + root.localPosition.z*9.41f) % 17f;
+            float idlePhase = Mathf.Repeat(idleClock, 12f);
+            float idleBreak = readyPose * Mathf.SmoothStep(0, 1, Mathf.Min(Mathf.InverseLerp(6,7,idlePhase), 1-Mathf.InverseLerp(10,11,idlePhase)));
+            float shakeTime = Mathf.Repeat(idleClock+3f, 9.5f);
+            float shake = Mathf.Sin(shakeTime*20f) * Mathf.Sin(Mathf.PI * Mathf.Clamp01(shakeTime/.66f));
+            var clips = horse || name == "dog" ? DonorMotion(horse ? "horse" : "dog") : null;
+            if (clips != null)
             {
-                float cycle = phase + (hare ? (i < 2 ? 0 : 2f) : (i == 1 || i == 2 ? Mathf.PI : 0f));
-                float a = moving ? Mathf.Sin(cycle) : 0;
-                b[3+i*2].localRotation = Quaternion.Euler((bird ? 28 : 23)*a, 0, 0);
-                b[4+i*2].localRotation = Quaternion.Euler(-22*Mathf.Max(0,a), 0, 0);
+                int variation = Mathf.Repeat(idleClock, 24f) < 12f ? 1 : 2;
+                float Sample(int channel)
+                {
+                    float idle = Mathf.Lerp(MotionValue(clips,0,idleClock/3.333f,channel),
+                        MotionValue(clips,variation,variation == 1 ? idleClock/3.333f : (idlePhase-6f)/6f,channel), idleBreak);
+                    float moving = Mathf.Lerp(MotionValue(clips,3,cycle,channel), MotionValue(clips,4,cycle,channel),high);
+                    return Mathf.Lerp(idle,moving,motionBlend);
+                }
+                CampaignBodyLift = modelHeight * Mathf.Clamp(Sample(0),-2.5f,4f) * .01f;
+                b[0].localPosition = campaignBase + Vector3.up*CampaignBodyLift;
+                b[0].localRotation = Quaternion.Euler(Sample(1),0,0);
+                b[1].localRotation = Quaternion.Euler(Sample(2),Sample(3)+shake*7f*(1-motionBlend),0);
+                b[2].localRotation = Quaternion.Euler(Sample(4),Sample(5)+shake*5f*(1-motionBlend),0);
+                b[11].localRotation = Quaternion.Euler(Sample(6), Sample(7) + Mathf.Sin(idleClock*5f)*(horse ? 11 : 24), 0);
+                for (int i = 0; i < 4; i++)
+                {
+                    b[3+i*2].localRotation = Quaternion.Euler(Sample(8+i*2),0,0);
+                    b[4+i*2].localRotation = Quaternion.Euler(Sample(9+i*2),0,0);
+                }
+                return;
             }
-            if (!bird) b[11].localRotation = Quaternion.Euler(0, (name == "dog" ? 27 : 13)*Mathf.Sin(t*5f), 0);
+            float stride = Mathf.Sin(phase);
+            float leap = Mathf.Pow(Mathf.Max(0, stride), hare ? 1.4f : 2f);
+            CampaignBodyLift = motionBlend * modelHeight * (hare ? .16f*leap : .03f*Mathf.Abs(stride)) +
+                modelHeight*.006f*Mathf.Sin(idleClock*2.7f);
+            b[0].localPosition = campaignBase + Vector3.up*CampaignBodyLift;
+            b[0].localRotation = Quaternion.Euler(motionBlend * (hare ? 10f*stride : high*5f*stride),
+                0, motionBlend * (bird ? 5f : 1.5f)*stride);
+            float forage = Mathf.Pow(Mathf.Max(0, Mathf.Sin(idleClock*(bird ? 6.2f : 3.8f))),4f)*idleBreak;
+            float neck = Mathf.Lerp((bird ? 31f : 15f)*forage + 4f*Mathf.Sin(idleClock*1.35f),
+                (bird ? 12f : 5f)*stride, motionBlend);
+            b[1].localRotation = Quaternion.Euler(neck, (1-motionBlend)*(8f*Mathf.Sin(idleClock*1.17f) + shake*9f), 0);
+            b[2].localRotation = Quaternion.Euler(neck*.42f, (1-motionBlend)*shake*6f, 0);
+            for (int i = 0; i < (bird ? 2 : 4); i++)
+            {
+                float walkOffset = i == 0 ? 0 : i == 1 ? Mathf.PI : i == 2 ? 1.65f : 4.79f;
+                float fastOffset = i == 0 ? 0 : i == 1 ? .75f : i == 2 ? 3.1f : 3.85f;
+                float offset = hare ? (i < 2 ? 0 : 2.85f) : Mathf.Lerp(walkOffset, fastOffset, high);
+                float swing = Mathf.Sin(phase+offset);
+                float swingAmount = Mathf.Lerp(bird ? 25 : 21, bird ? 41 : 45, high);
+                b[3+i*2].localRotation = Quaternion.Euler(motionBlend*swingAmount*swing,0,0);
+                float bend = (i >= 2 ? 1f : -1f) * (hare ? 38f : 22f) * Mathf.Pow(Mathf.Max(0,swing),1.25f);
+                b[4+i*2].localRotation = Quaternion.Euler(motionBlend*bend,0,0);
+            }
+            if (bird)
+            {
+                float flapTime = Mathf.Repeat(idleClock, 13f);
+                float flare = Mathf.Sin(Mathf.PI * Mathf.Clamp01(flapTime/.8f));
+                float flap = (20f + 14f*Mathf.Sin(flapTime*21f))*flare*(1-motionBlend) + high*stride*7f;
+                b[7].localRotation = Quaternion.Euler(0,0,flap);
+                b[8].localRotation = Quaternion.Euler(0,0,-flap);
+            }
+            else
+            {
+                float tail = Mathf.Sin(idleClock*(name == "cat" ? 2.2f : 5f))*(name == "cat" ? 21 : 13);
+                b[11].localRotation = Quaternion.Euler(4f*Mathf.Sin(idleClock*3.1f),tail,0);
+                if (hare)
+                {
+                    b[12].localRotation = Quaternion.Euler(-12f*stride*motionBlend,0,shake*11f);
+                    b[13].localRotation = Quaternion.Euler(-12f*stride*motionBlend,0,-shake*8f);
+                }
+            }
         }
-
 
         public static AnimalModel Place(string name, Mats mats, Transform parent, Vector3 position)
         {

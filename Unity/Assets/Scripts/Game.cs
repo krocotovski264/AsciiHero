@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.65 · Unity";
+        public const string VERSION = "beta 0.1.66 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -57,18 +57,10 @@ namespace AsciiHero
         int LimbCount() => integrity.Count();
         GameObject editorRoot, worldLightsRoot; Light key, rim, fill, heroLight;
         GameObject floor;
-        bool rebuildPending; GUIStyle sLimb, sIcon;
+        bool rebuildPending; GUIStyle sLimb;
         /// what lies in the backpack (Yorick is not a thing: he has his own cloud)
         readonly List<string> bagTmp = new List<string>();
         List<string> BagItems() { bagTmp.Clear(); foreach (var x in inventory) if (!string.IsNullOrEmpty(x) && x != "Череп Ёрика") bagTmp.Add(x); return bagTmp; }
-        // the things in the backpack, drawn in characters (after the icons of game-icons.net, CC BY 3.0: Lorc, Delapouite, Sbed)
-        static readonly Dictionary<string, string> ITEM_ICONS = new Dictionary<string, string> {
-            { "Записка о Большой Крысе", " ____ \n|~~~~|\n|~~~ |\n|~~~~|\n|____|" },
-            { "Шлем крысолюдов", " .--. \n/ /\\ \\\n|[==]|\n \\__/ " },
-            { "Драгоценности", "  /\\  \n /<>\\ \n \\<>/ \n  \\/  " },
-            { "Бутыль крысиного пойла", "  ][  \n  ||  \n /  \\ \n |~~| \n |__| " },
-            { "Вещица из трактира", " \\_/  \n/   \\ \n| $$ |\n\\___/ " },
-        };
         // body customisation UI
         Rect bodyList; readonly List<Rect> bodyTracks = new List<Rect>(); readonly List<int> bodyTrackIx = new List<int>(); Rect bodyTrackHit;
         float bodyScroll, bodyScrollMax, bodyBuiltAt; bool bodyDirty, setDev, presetOpen; int presetIx = 2; readonly string[] devText = new string[64]; readonly string[] devShown = new string[64];
@@ -143,7 +135,7 @@ namespace AsciiHero
         readonly string[] saveInfo = new string[SAVE_SLOTS]; readonly bool[] saveHas = new bool[SAVE_SLOTS]; bool saveInfoDirty = true; const int SAVE_SLOTS = 3;
         // the lake: rings from the hero's steps (x, z, birth time, strength)
         readonly Vector4[] ripples = new Vector4[8]; int rippleIx; float rippleT;
-        GUIStyle sDoll, sBag;
+        GUIStyle sDoll;
         float invT, heroSink;
         // the shadow pocket (the hero's menu): time since it opened, how far it has blown apart closing (-1 = open), the
         // window shown (0 the hero's state, 1 the backpack); the interface's opacity while it appears
@@ -1538,6 +1530,8 @@ namespace AsciiHero
             if (loadBusy) return;
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
+            pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
+            if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
             if (rebuildPending) { EndFishing(); rebuildPending = false; Rebuild(); }
             HandlePointers(dt);
             if (InputHub.Key("Back"))
@@ -1548,7 +1542,7 @@ namespace AsciiHero
                     else if (menuFromWorld) menuFromWorld = false;
                     else if (invOpen)
                     {
-                        if (pocketItem != null) pocketItem = null;
+                        if (pocketItemOpen) pocketItemOpen = false;
                         else if (pocketBig > 0) pocketBig = 0;
                         else ClosePocket();
                     }
@@ -1599,7 +1593,12 @@ namespace AsciiHero
                     if (p.id == stickId) ResetStick();
                     continue;
                 }
-                if (p.owner == "ui" && world && invOpen && !menuFromWorld && pocketItem == null)
+                if (p.owner == "ui" && world && invOpen && !menuFromWorld && pocketItem != null)
+                {
+                    if ((p.pos-p.start).magnitude < 13*k) pocketItemOpen = false;
+                    continue;
+                }
+                if (p.owner == "ui" && world && invOpen && !menuFromWorld)
                 {   // a sideways swipe in the pocket turns the page (left: on to the next)
                     var dd = p.pos - p.start;
                     if (Mathf.Abs(dd.x) > 60 * k && Mathf.Abs(dd.x) > 1.6f * Mathf.Abs(dd.y) && InPocket(p.start)) { pocketSwipe = dd.x < 0 ? 1 : -1; continue; }
@@ -2018,9 +2017,15 @@ namespace AsciiHero
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
             float travelRadius = campaignMount == null ? .27f : campaignMount.radius;
-            var dd = player.Locomotion(dt, dir, mag, lockPos, new Vector2(pos.x, pos.z),
-                p => NoDeeper(WCollide(p, travelRadius)), analogMove);
-            if (campaignMount != null) dd *= campaignMount.model == "riding-horse" ? 1.55f : 1.23f;
+            var from = new Vector2(pos.x, pos.z);
+            Vector2 dd;
+            if (campaignMount == null)
+                dd = player.Locomotion(dt, dir, mag, lockPos, from, p => NoDeeper(WCollide(p, travelRadius)), analogMove);
+            else
+            {
+                player.Locomotion(dt, null, 0, null, from, null);
+                dd = MountedTravel(dt, dir, mag);
+            }
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
             var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y), travelRadius));
             if (campaignMount != null && loc.DepthW(new Vector3(np.x,pos.y,np.y)) > .12f)
@@ -2243,7 +2248,7 @@ namespace AsciiHero
         {
             if (!world || perfRun || IsFishing) return;
             if (invOpen && pocketClose >= 0) { pocketClose = -1; return; }      // (tapped again while it was closing: it stays)
-            pocketItem = null;
+            pocketItem = null; pocketItemOpen = false; pocketItemTime = 0;
             invOpen = true; menuFromWorld = false; invT = 0; pocketT = 0; pocketClose = -1; pocketBig = 0; pocketBigShown = 0; pocketExp = 0;
             try { MakeProjection(); } catch (System.Exception e) { Debug.LogException(e); }
             ResetStick();
@@ -3253,6 +3258,7 @@ namespace AsciiHero
             float ua = Mathf.SmoothStep(0, 1, (pocketT - 0.35f) / 0.65f);
             if (pocketClose >= 0) ua *= 1 - Mathf.SmoothStep(0, 1, pocketClose / 0.45f);
             if (ua <= 0.01f) return;
+            Fill(new Rect(0, 0, W, H), new Color(.014f,.012f,.026f,.85f*ua));
             var oldC = GUI.color;
             bool live = ua > 0.6f;
             if (!live) taps.Clear();
@@ -3265,25 +3271,35 @@ namespace AsciiHero
                     // left: the hero, live, standing on the darkness (no frame, no background)
                     var lp = PocketProjRect(W, H); uiRects.Add(lp);
                     if (keyMat == null) { var sh = Shader.Find("Hidden/AsciiHero/Key"); if (sh != null) keyMat = new Material(sh); }
-                    if (pocketItem == null)
+                    float detail = Mathf.SmoothStep(0, 1, pocketItemTime);
+                    bool listLive = live && pocketItem == null;
+                    float portraitAlpha = small * (1-detail);
+                    if (portraitAlpha > .01f)
                     {
-                        if (projAscii != null && projAscii.final != null && keyMat != null) { keyMat.SetFloat("_KeyAlpha", small); Graphics.DrawTexture(lp, projAscii.final, keyMat); }
+                        uiAlpha = portraitAlpha;
+                        if (projAscii != null && projAscii.final != null && keyMat != null)
+                        {
+                            keyMat.SetFloat("_KeyAlpha", portraitAlpha);
+                            Graphics.DrawTexture(lp, projAscii.final, keyMat);
+                        }
                         MissingLimbDots(lp);
                     }
-                    else DrawPocketItemIcon(lp);
+                    if (detail > .01f && pocketItem != null)
+                        DrawPocketIcon(PocketAnimatedRect(lp, Mathf.Lerp(.68f, 1f, detail), 12*k*(1-detail)),
+                            pocketItem.icon, small*detail, .68f);
+                    uiAlpha = small; GUI.color = new Color(1,1,1,small);
                     PocketSkull(lp, small);
                     // right: the page (it slides in from the side it was swiped to)
                     float cell; var gr = PocketGrid(W, H, out cell); uiRects.Add(gr);
                     float slide = pocketSlideFrom * (1 - Mathf.SmoothStep(0, 1, pocketPageT)) * gr.width * 0.6f;
                     var pg = new Rect(gr.x + slide, gr.y, gr.width, gr.height);
-                    uiAlpha = small * pocketPageT; GUI.color = new Color(1, 1, 1, uiAlpha);
-                    if (pocketItem != null)
-                        DrawPocketItem(gr, live);
-                    else if (pocketPage == 0)
+                    uiAlpha = small * pocketPageT * (1-detail);
+                    GUI.color = new Color(1, 1, 1, uiAlpha);
+                    if (uiAlpha > .01f && pocketPage == 0)
                     {   // 5 x 5 visible, with additional rows for a large backpack
                         var bag = BagItems();
                         int rows = Mathf.Max(10, (bag.Count + 4) / 5);
-                        if (live && lastPocketScrollFrame != Time.frameCount)
+                        if (listLive && lastPocketScrollFrame != Time.frameCount)
                         {
                             lastPocketScrollFrame = Time.frameCount;
                             foreach (var pt in InputHub.active.Values)
@@ -3292,10 +3308,6 @@ namespace AsciiHero
                         }
                         pocketScroll = Mathf.Clamp(pocketScroll, 0, rows - 5);
                         var lineC = new Color(0.4f, 0.36f, 0.52f, 0.16f); var fillC = new Color(0.03f, 0.025f, 0.05f, 0.1f);      // (the grid barely there)
-                        int ifs = Mathf.Max(6, Mathf.FloorToInt(cell / 5.6f));
-                        if (sIcon == null || sIcon.fontSize != ifs) { sIcon = new GUIStyle(sMono) { richText = false, alignment = TextAnchor.MiddleCenter, fontSize = ifs, wordWrap = false }; sIcon.normal.textColor = new Color(0.86f, 0.74f, 1f); }
-                        int fs = Mathf.Max(8, Mathf.RoundToInt(cell * 0.5f));
-                        if (sBag == null || sBag.fontSize != fs) { sBag = new GUIStyle(sMono) { richText = false, alignment = TextAnchor.MiddleCenter, fontSize = fs, wordWrap = false }; sBag.normal.textColor = new Color(0.82f, 0.66f, 1f); }
                         GUI.BeginGroup(pg);
                         int r0 = Mathf.FloorToInt(pocketScroll); float off = (pocketScroll - r0) * cell;
                         for (int r = r0; r < Mathf.Min(rows, r0 + 6); r++)
@@ -3306,10 +3318,10 @@ namespace AsciiHero
                                 int ii = r * 5 + cc;
                                 if (ii < bag.Count && bag[ii].Length > 0)
                                 {
-                                    string item = bag[ii], icon = PocketIcon(item);
-                                    GUI.Label(cr, icon, icon.Length > 1 ? sIcon : sBag);
+                                    string item = bag[ii];
+                                    DrawPocketIcon(cr, PocketIcon(item), uiAlpha, .85f);
                                     float top = Mathf.Max(gr.y, pg.y + cr.y), bottom = Mathf.Min(gr.yMax, pg.y + cr.yMax);
-                                    if (live && bottom > top && Tapped(new Rect(pg.x + cr.x, top, cr.width, bottom - top)))
+                                    if (listLive && bottom > top && Tapped(new Rect(pg.x + cr.x, top, cr.width, bottom - top)))
                                         SelectPocketItem(item);
                                 }
                             }
@@ -3317,17 +3329,24 @@ namespace AsciiHero
                         var sb = new Rect(pg.xMax + 4 * k, pg.y, 2 * k, pg.height); Fill(sb, new Color(0.25f, 0.22f, 0.32f, 0.6f));
                         Fill(new Rect(sb.x, pg.y + pg.height * pocketScroll / rows, sb.width, pg.height * 5f / rows), lineC);
                     }
-                    else if (pocketPage == 1)
+                    else if (uiAlpha > .01f && pocketPage == 1)
                     {   // the map, small: a tap opens it wide
-                        DrawMap(pg, false, live);
-                        if (Tapped(gr) && live) { pocketBig = 1; mapFitPending = story; mapMpp = 0.09f; }
+                        DrawMap(pg, false, listLive);
+                        if (listLive && Tapped(gr)) { pocketBig = 1; mapFitPending = story; mapMpp = 0.09f; }
                     }
-                    else DrawNoteList(pg, live);
+                    else if (uiAlpha > .01f && pocketPage == 2) DrawNoteList(pg, listLive);
+                    if (detail > .01f && pocketItem != null)
+                    {
+                        uiAlpha = small*detail;
+                        GUI.color = new Color(1,1,1,uiAlpha);
+                        DrawPocketItem(PocketAnimatedRect(gr, Mathf.Lerp(.94f,1f,detail), 17*k*(1-detail)),
+                            live && pocketItemOpen && detail > .85f);
+                    }
                     // which page: three dots over the right cloud
                     uiAlpha = small; GUI.color = new Color(1, 1, 1, small);
                     if (pocketItem == null)
                     for (int d = 0; d < 3; d++) { float dx = gr.center.x + (d - 1) * 14 * k; Fill(new Rect(dx - 3 * k, gr.y - 12 * k, 6 * k, 6 * k), d == pocketPage ? new Color(0.78f, 0.5f, 1f, 0.95f) : new Color(0.4f, 0.36f, 0.52f, 0.7f)); }
-                    if (setDev && Button(new Rect(lp.x, lp.yMax - 18 * k, lp.width, 18 * k), "урон −10%", false, sSmallBtn()) && live) { Damage(10); if (projActor != null) projActor.SetLimbs(limbs); }
+                    if (setDev && Button(new Rect(lp.x, lp.yMax - 18 * k, lp.width, 18 * k), "урон −10%", false, sSmallBtn()) && listLive) { Damage(10); if (projActor != null) projActor.SetLimbs(limbs); }
                 }
                 // the game's own buttons: spheres of smoke in a column on the left (a press bursts the smoke first)
                 {

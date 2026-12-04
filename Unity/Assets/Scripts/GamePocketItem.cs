@@ -7,21 +7,56 @@ namespace AsciiHero
     {
         sealed class PocketItem
         {
-            public string title, icon, description;
+            public string title, description;
+            public int icon;
             public float scroll;
         }
 
         PocketItem pocketItem;
-        GUIStyle pocketTitleStyle, pocketTextStyle, pocketItemIconStyle;
+        GUIStyle pocketTitleStyle, pocketTextStyle;
+        bool pocketItemOpen;
+        float pocketItemTime;
+        Texture2D pocketIcons;
         int lastPocketScrollFrame = -1;
 
-        static string PocketIcon(string key)
+        static int PocketIcon(string key)
         {
-            if (ReadFish(key, out _, out _)) return FishIcon;
-            if (ITEM_ICONS.TryGetValue(key, out var icon)) return icon;
-            if (key.StartsWith("Письмо", StringComparison.Ordinal) || key.StartsWith("Запис", StringComparison.Ordinal))
-                return ITEM_ICONS["Записка о Большой Крысе"];
-            return key.Length > 0 ? key.Substring(0, 1) : "?";
+            if (ReadFish(key, out var fish, out _)) return 8 + System.Array.IndexOf(fishSpecies, fish);
+            switch (key)
+            {
+                case "Записи без подписи": return 0;
+                case "Записка о Большой Крысе": return 1;
+                case "Письмо мёртвого рыцаря": return 2;
+                case "Шлем крысолюдов": return 3;
+                case "Драгоценности": return 4;
+                case "Бутыль крысиного пойла": return 5;
+                case "Вещица из трактира": return 6;
+                case "Череп Ёрика": return 7;
+                default:
+                    if (key.StartsWith("Письмо", StringComparison.Ordinal)) return 2;
+                    if (key.StartsWith("Запис", StringComparison.Ordinal)) return 0;
+                    return 13;
+            }
+        }
+
+        static Rect PocketAnimatedRect(Rect rect, float scale, float offset)
+        {
+            var size = rect.size * scale;
+            var at = rect.center + Vector2.up*offset - size*.5f;
+            return new Rect(at, size);
+        }
+
+        void DrawPocketIcon(Rect r, int icon, float opacity, float size)
+        {
+            if (pocketIcons == null) pocketIcons = Resources.Load<Texture2D>("Inventory/icons");
+            if (pocketIcons == null) return;
+            float side = Mathf.Min(r.width,r.height)*size;
+            var bounds = new Rect(r.center.x-side*.5f,r.center.y-side*.5f,side,side);
+            var src = new Rect(icon%4*.25f, (3-icon/4)*.25f, .25f, .25f);
+            var old = GUI.color;
+            GUI.color = new Color(1,1,1,opacity);
+            GUI.DrawTextureWithTexCoords(bounds, pocketIcons, src);
+            GUI.color = old;
         }
 
         void SelectPocketItem(string item, string note = null)
@@ -69,21 +104,8 @@ namespace AsciiHero
                     }
                 }
             }
-            if (note != null) detail.icon = ITEM_ICONS["Записка о Большой Крысе"];
             pocketItem = detail;
-        }
-
-        void DrawPocketItemIcon(Rect r)
-        {
-            int fs = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(r.width / 9f, r.height / 5f)), 11, 55);
-            if (pocketItemIconStyle == null || pocketItemIconStyle.fontSize != fs)
-            {
-                pocketItemIconStyle = new GUIStyle(sMono) {
-                    alignment = TextAnchor.MiddleCenter, fontSize = fs, wordWrap = false, richText = false
-                };
-                pocketItemIconStyle.normal.textColor = new Color(.87f,.79f,1f);
-            }
-            GUI.Label(r, pocketItem.icon, pocketItemIconStyle);
+            pocketItemOpen = true;
         }
 
         void DrawPocketItem(Rect rect, bool live)
@@ -97,10 +119,7 @@ namespace AsciiHero
                 pocketTextStyle.normal.textColor = new Color(.86f,.83f,.93f);
                 pocketTitleStyle = new GUIStyle(pocketTextStyle) { fontSize = font + 2, fontStyle = FontStyle.Bold };
             }
-            float bw = Mathf.Min(105*k, rect.width*.40f);
-            var back = new Rect(rect.xMax-bw, rect.y, bw, 27*k);
-            if (live && Button(back, "← НАЗАД", false, sSmallBtn())) { pocketItem = null; return; }
-            float top = back.yMax + 6*k;
+            float top = rect.y + 7*k;
             float headingHeight = pocketTitleStyle.CalcHeight(new GUIContent(pocketItem.title), rect.width);
             GUI.Label(new Rect(rect.x, top, rect.width, headingHeight), pocketItem.title, pocketTitleStyle);
             var body = new Rect(rect.x, top + headingHeight + 10*k, rect.width, Mathf.Max(1, rect.yMax - top - headingHeight - 10*k));

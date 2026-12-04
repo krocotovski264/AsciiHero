@@ -176,11 +176,25 @@ namespace AsciiHero
                 parents.Add(0);
                 points.Add(new Vector3(0, h*.54f, -d*.69f));
             }
+            if (bird || name == "hare")
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    float sign = i == 0 ? 1f : -1f;
+                    parents.Add(bird ? 0 : 2);
+                    points.Add(bird
+                        ? new Vector3(sign*a.mesh.bounds.extents.x*.73f,h*.58f,-d*.13f)
+                        : new Vector3(sign*a.mesh.bounds.extents.x*.26f,h*.84f,d*.42f));
+                }
+            }
             Setup(a, points.ToArray(), parents.ToArray(), (p,j) =>
             {
                 if (j == 0) return true;
                 if (j == 1 || j == 2) return p.z > d*.07f && p.y > h*.45f;
                 if (!bird && j == 11) return p.z < -d*.67f && p.y > legTop*.8f;
+                if (bird && j >= 7) return (j == 7 ? p.x : -p.x) > a.mesh.bounds.extents.x*.48f &&
+                    p.y > h*.41f && p.y < h*.72f && p.z < d*.26f && p.z > -d*.64f;
+                if (!bird && j >= 12) return (j == 12 ? p.x : -p.x) > 0 && p.y > h*.83f && p.z > d*.07f;
                 int leg = (j-3)/2;
                 return p.y < legTop*1.22f && (leg%2 == 0 ? p.x >= 0 : p.x <= 0) &&
                     (bird || (leg < 2 ? p.z >= 0 : p.z <= 0));

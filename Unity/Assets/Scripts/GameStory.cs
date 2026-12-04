@@ -269,7 +269,27 @@ namespace AsciiHero
         /// through a hole or a door: the picture is retyped, the other place comes in behind it
         StoryLocation mountedLocation;
         StoryLocation.CampaignAnimal campaignMount;
-        float mountedSpeed;
+        float mountedSpeed, mountedPace, mountedHeading;
+
+        Vector2 MountedTravel(float dt, Vector2? direction, float magnitude)
+        {
+            bool horse = campaignMount.model == "riding-horse";
+            float effort = Mathf.Clamp(magnitude, 0, 2);
+            float walk = horse ? 1.65f : 1.40f;
+            float run = horse ? 6.8f : 4.25f;
+            float target = direction.HasValue
+                ? (effort <= 1 ? walk * effort : Mathf.Lerp(walk, run, effort - 1))
+                : 0;
+            if (direction.HasValue)
+            {
+                var wanted = direction.Value;
+                mountedHeading = Mathf.MoveTowardsAngle(mountedHeading,
+                    Mathf.Atan2(wanted.x, wanted.y) * Mathf.Rad2Deg, (horse ? 200f : 255f) * dt);
+            }
+            mountedPace = Mathf.MoveTowards(mountedPace, target, dt * (target > mountedPace ? 7f : 10f));
+            player.heading = mountedHeading * Mathf.Deg2Rad;
+            return new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading)) * (mountedPace * dt);
+        }
 
         StoryLocation.CampaignAnimal NearbyCampaignMount()
         {
@@ -294,7 +314,6 @@ namespace AsciiHero
                     if ((mountedLocation.CollideNoClampW(xy,.27f)-xy).sqrMagnitude > .003f) continue;
                     pos = mountedLocation.OnGround(q.x,q.z);
                     ReleaseCampaignMount();
-                    player.ResetSim();
                     return;
                 }
                 ShowToast("Рядом нет места, чтобы спешиться");
@@ -303,9 +322,10 @@ namespace AsciiHero
             var mount = NearbyCampaignMount();
             if (mount == null) return;
             mountedLocation = (StoryLocation)loc; campaignMount = mount; mount.ridden = true;
-            mountedSpeed = 0;
+            mountedSpeed = mountedPace = 0;
             pos = mount.rig.root.position;
-            player.heading = mount.rig.root.eulerAngles.y * Mathf.Deg2Rad;
+            mountedHeading = mount.rig.root.eulerAngles.y;
+            player.heading = mountedHeading * Mathf.Deg2Rad;
             player.PokeIdle();
             player.ResetSim();
         }
@@ -314,7 +334,8 @@ namespace AsciiHero
         {
             if (campaignMount == null) return;
             mountedLocation.ReleaseMount(campaignMount);
-            campaignMount = null; mountedLocation = null; mountedSpeed = 0;
+            campaignMount = null; mountedLocation = null; mountedSpeed = mountedPace = 0;
+            player?.ResetSim();
         }
 
         void PoseCampaignRider()
@@ -326,7 +347,8 @@ namespace AsciiHero
             var h = hero.human;
             var pelvis = h.Bone("root");
             if (pelvis == null) return;
-            seat.y += Mathf.Abs(Mathf.Sin(campaignMount.phase)) * Mathf.Min(.028f, mountedSpeed*.012f);
+            seat.y += campaignMount.rig.CampaignBodyLift;
+            hero.go.transform.rotation = animal.rotation;
             hero.go.transform.position += seat - pelvis.position;
             for (int i = 0; i < 2; i++)
             {
@@ -338,6 +360,10 @@ namespace AsciiHero
                     Vector3.down * (horse ? .46f : .42f) + animal.forward*.11f;
                 LegIK(thigh, shin, foot, target, animal.forward + animal.right*sign*.65f);
             }
+            float sway = Mathf.Sin(campaignMount.phase) * Mathf.Min(.023f, mountedSpeed * .008f);
+            Vector3 handshake = seat + animal.forward * (horse ? .36f : .45f) + Vector3.up * (horse ? .43f : .37f);
+            if (limbs[1]) player.PlaceHands("L", handshake - animal.right * (.17f + sway), Vector3.zero, 1, false);
+            if (limbs[2]) player.PlaceHands("R", handshake + animal.right * (.17f - sway), Vector3.zero, 1, false);
         }
 
         bool LivingBoss(StoryLocation location)

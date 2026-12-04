@@ -15,11 +15,12 @@ namespace AsciiHero
 
         void PlaceFishingStation(Mats mats, Rect deck)
         {
+            float tackleZ = deck.yMin + 2.45f;
             var rack = new GameObject("Fishing tackle").transform;
             rack.SetParent(root.transform, false);
-            rack.localPosition = MeadowPoint(new Vector2(deck.xMin + .34f, deck.yMax - 2.5f));
+            rack.localPosition = MeadowPoint(new Vector2(deck.xMin + .34f, tackleZ));
             FishingRack = rack;
-            fishingPickup = MeadowPoint(new Vector2(deck.xMin + .93f, deck.yMax - 2.5f));
+            fishingPickup = MeadowPoint(new Vector2(deck.xMin + .93f, tackleZ));
             fishingEdge = MeadowPoint(new Vector2(deck.center.x, deck.yMin + .85f));
             MeshGen.Obj(MeshGen.Box(.43f, .34f, .65f), mats["WOOD"], rack,
                 new Vector3(0, .17f, .31f), Quaternion.identity, true, "Tackle box");
@@ -50,6 +51,31 @@ namespace AsciiHero
     internal static class FishingAssets
     {
         // Fishing Rod by Quaternius, CC0 1.0. Source https://poly.pizza/m/lDlWQjn9Zg
+        // Fish_Cast from Universal Animation Library 2 by Quaternius (CC0 1.0).
+        // The source is retargeted to the KinemIQ humanoid and sampled as a wrist trajectory.
+        // https://kinemiq.app/animations/action-cast-a-fishing-rod/
+        static byte[] castGrip;
+        const int CastSamples = 56;
+
+        internal static Vector3 CastGrip(float frame)
+        {
+            if (castGrip == null)
+            {
+                var clip = Resources.Load<TextAsset>("Fishing/cast");
+                castGrip = clip != null ? clip.bytes : System.Array.Empty<byte>();
+            }
+            if (castGrip.Length != 4 + CastSamples*3) return Vector3.zero;
+            int first = Mathf.Clamp(Mathf.FloorToInt(frame),0,CastSamples-1);
+            int next = Mathf.Min(CastSamples-1,first+1);
+            Vector3 Sample(int i)
+            {
+                int offset = 4+i*3;
+                return new Vector3(unchecked((sbyte)castGrip[offset]),unchecked((sbyte)castGrip[offset+1]),
+                    unchecked((sbyte)castGrip[offset+2]))*.01f;
+            }
+            return Vector3.Lerp(Sample(first),Sample(next),frame-first);
+        }
+
         static Mesh[] parts;
         static Mesh floatBody, floatCap;
 
@@ -124,9 +150,6 @@ namespace AsciiHero
         };
         const float ChargeDuration = 1.35f;
         const string FishInventoryPrefix = "fish|";
-        const string FishIcon = @"  _///_
->(o   _><
-  __/ ";
         FishingPhase fishingPhase;
         StoryLocation fishingLocation;
         Transform fishingRod, fishingFloat, fishingWeapon;
@@ -134,6 +157,8 @@ namespace AsciiHero
         int chargingFinger = int.MinValue, fishingSpecies, fishingGrams, reelDone, reelTotal;
         float fishingStarted, fishingUntil, castPower, reelCentre, reelHalf;
         Vector3 floatTarget, floatFrom;
+        bool floatReleased;
+        const float CastRelease = .24f;
         string fishingResult, fishingHand;
         bool IsFishing => fishingPhase != FishingPhase.None;
 
@@ -298,6 +323,7 @@ namespace AsciiHero
             }
             if (!valid) { FinishFishing("Нет места для заброса", false); return; }
             floatFrom = fishingRod.TransformPoint(0, 0, 1.84f);
+            floatReleased = false;
             fishingFloat = FishingAssets.Float(mats, fishingLocation.root.transform, floatFrom);
             GlyphLayer.Build(fishingFloat.gameObject, trackPairs: false);
             FishingState(FishingPhase.Cast, Mathf.Lerp(.48f, .85f, castPower));
@@ -398,29 +424,74 @@ namespace AsciiHero
             if (wrist == null || shoulder == null) return;
             if (fishingPhase == FishingPhase.Pickup && !fishingRod.gameObject.activeSelf)
             {
-                player.PlaceFishingHands(fishingHand, fishingLocation.FishingDisplayRod.position, Vector3.zero,
+                player.PlaceHands(fishingHand, fishingLocation.FishingDisplayRod.position, Vector3.zero,
                     Mathf.SmoothStep(0, 1, FishingProgress * 2), false);
                 return;
             }
             if (!fishingRod.gameObject.activeSelf) return;
-            float pull = fishingPhase == FishingPhase.Charge ? FishingProgress :
-                fishingPhase == FishingPhase.Cast ? castPower * (1f - Mathf.SmoothStep(0, 1, FishingProgress*3f)) :
-                fishingPhase == FishingPhase.Reel || fishingPhase == FishingPhase.ReelPause
-                    ? .20f + .15f*Mathf.Sin(Time.time*10f) : 0;
-            var grip = shoulder.position + forward * Mathf.Lerp(.34f, .03f, pull) +
-                Vector3.down * Mathf.Lerp(.29f, -.05f, pull) + side * -.09f;
-            Vector3 direction = Vector3.Slerp((forward + Vector3.up*.28f).normalized,
-                (-forward*.54f + Vector3.up*.85f).normalized, pull);
+            float u = FishingProgress;
+            var grip = shoulder.position + forward*.34f - Vector3.up*.27f - side*.09f;
+            var direction = (forward + Vector3.up*.28f).normalized;
+            if (fishingPhase == FishingPhase.Charge || fishingPhase == FishingPhase.Cast)
+            {
+                float power = fishingPhase == FishingPhase.Charge ? u : castPower;
+                float high = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.46f,.77f,power));
+                float middle = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.17f,.46f,power));
+                float load = Mathf.SmoothStep(.25f,1f,Mathf.Clamp01(power*2.7f));
+                if (fishingPhase == FishingPhase.Charge) load *= Mathf.SmoothStep(0, 1, Mathf.Clamp01(u*8f));
+                float throwT = fishingPhase == FishingPhase.Cast ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0,CastRelease,u)) : 0f;
+                float settle = fishingPhase == FishingPhase.Cast ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(CastRelease,1,u)) : 0f;
+                // Short casts flick up from the hip, medium casts sweep out to the side,
+                // and a full charge brings the rod up over the shoulder.
+                Vector3 windGrip = Vector3.Lerp(forward*.16f-Vector3.up*.38f+side*.07f,
+                    -forward*.10f-Vector3.up*.10f+side*.30f,middle);
+                windGrip = Vector3.Lerp(windGrip,-forward*.20f+Vector3.up*.13f+side*.17f,high);
+                Vector3 windRod = Vector3.Lerp(forward*.68f-Vector3.up*.85f,
+                    -forward*.55f+side*.85f+Vector3.up*.12f,middle);
+                windRod = Vector3.Lerp(windRod,-forward*.72f+Vector3.up*.91f,high).normalized;
+                Vector3 releaseGrip = shoulder.position + forward*.47f - Vector3.up*.16f - side*.13f;
+                Vector3 releaseRod = (forward + Vector3.up*Mathf.Lerp(.29f,.80f,high) - side*.11f*middle).normalized;
+                var loadedGrip = Vector3.Lerp(grip,shoulder.position+windGrip,load);
+                var loadedRod = Vector3.Slerp(direction,windRod,load);
+                grip = Vector3.Lerp(Vector3.Lerp(loadedGrip,releaseGrip,throwT),grip,settle);
+                direction = Vector3.Slerp(Vector3.Slerp(loadedRod,releaseRod,throwT),direction,settle);
+                if (high > 0)
+                {
+                    float frame = fishingPhase == FishingPhase.Charge ? Mathf.Lerp(0,13,load) :
+                        u < CastRelease ? Mathf.Lerp(13,19,u/CastRelease) : Mathf.Lerp(19,55,(u-CastRelease)/(1-CastRelease));
+                    var elbow = hero.human.Bone("lowerarm01." + fishingHand);
+                    var sample = FishingAssets.CastGrip(frame);
+                    if (elbow != null && sample.sqrMagnitude > .01f)
+                    {
+                        float reach = Vector3.Distance(shoulder.position,elbow.position) + Vector3.Distance(elbow.position,wrist.position);
+                        var sampledGrip = shoulder.position + reach * (side*sample.x + Vector3.up*sample.y + forward*sample.z);
+                        grip = Vector3.Lerp(grip,sampledGrip,high*(1-settle)*.75f);
+                    }
+                }
+
+            }
+            else if (fishingPhase == FishingPhase.Reel || fishingPhase == FishingPhase.ReelPause)
+            {
+                float pull = .20f + .15f*Mathf.Sin(Time.time*10f);
+                grip -= forward*pull*.31f - Vector3.up*pull*.34f;
+                direction = Vector3.Slerp(direction,(-forward*.54f + Vector3.up*.85f).normalized,pull);
+            }
             if (fishingPhase == FishingPhase.Hook) direction += Vector3.down * (.08f + .12f*Mathf.Sin(Time.time*26f));
             string off = fishingHand == "R" ? "L" : "R";
             bool twoHands = fishingPhase != FishingPhase.ToEdge && limbs[off == "L" ? 1 : 2];
-            player.PlaceFishingHands(fishingHand, grip, grip + direction*.16f - side*.10f, 1, twoHands);
+            player.PlaceHands(fishingHand, grip, grip + direction*.16f - side*.10f, 1, twoHands);
             fishingRod.position = wrist.position + forward*.035f;
             fishingRod.rotation = Quaternion.LookRotation(direction, Vector3.Cross(direction, hero.go.transform.right));
             if (fishingFloat == null) return;
-            float u = FishingProgress;
             if (fishingPhase == FishingPhase.Cast)
-                fishingFloat.position = Vector3.Lerp(floatFrom, floatTarget, u) + Vector3.up * (4*u*(1-u)*Mathf.Lerp(.6f, 1.6f, castPower));
+            {
+                var tip = fishingRod.TransformPoint(0, 0, 1.84f);
+                if (!floatReleased) floatFrom = tip;
+                if (u >= CastRelease) floatReleased = true;
+                float flight = Mathf.InverseLerp(CastRelease,1,u);
+                fishingFloat.position = Vector3.Lerp(floatFrom,floatTarget,flight) +
+                    Vector3.up*(4*flight*(1-flight)*Mathf.Lerp(.35f,1.20f,castPower));
+            }
             else fishingFloat.position = floatTarget + Vector3.up * Mathf.Sin(Time.time * 7f) * .024f
                 - Vector3.up * (fishingPhase == FishingPhase.Hook ? .06f : 0);
         }

@@ -1395,7 +1395,7 @@ namespace AsciiHero
             Transform tw = C.dual && C.mirror ? ch.weaponL : ch.weapon;
             if (tw != null && atkT > C.cut0 - 0.05f && atkT < C.cut1 + 0.03f) { trail.Add(tw.TransformPoint(0, tipY, 0)); trail.Add(tw.TransformPoint(0, tipY * 0.55f, 0)); }
         }
-        internal void PlaceFishingHands(string primary, Vector3 grip, Vector3 support, float blend, bool twoHands)
+        internal void PlaceHands(string primary, Vector3 grip, Vector3 support, float blend, bool twoHands)
         {
             ArmIK(primary, grip, blend);
             if (twoHands) ArmIK(primary == "R" ? "L" : "R", support, blend);
