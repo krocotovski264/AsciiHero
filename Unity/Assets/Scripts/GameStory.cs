@@ -269,10 +269,35 @@ namespace AsciiHero
         /// through a hole or a door: the picture is retyped, the other place comes in behind it
         StoryLocation mountedLocation;
         StoryLocation.CampaignAnimal campaignMount;
-        float mountedSpeed, mountedPace, mountedHeading;
+        float mountedSpeed, mountedPace, mountedHeading, mountedLean;
+        const float MountDuration = .82f, DismountDuration = .64f;
+        float rideTransition;
+        Vector3 rideGround, rideApproach;
+        bool rideDismount;
+        bool RideSettled => campaignMount == null || rideTransition <= 0;
+
+        AttackDirection MountedAttackDirection()
+        {
+            var target = NearestEntity(AIM_R);
+            if (!target.HasValue) return player.MountedCutSide > 0 ? AttackDirection.RightToLeft : AttackDirection.LeftToRight;
+            var delta = target.Value - new Vector2(pos.x,pos.z);
+            return Vector2.Dot(delta,new Vector2(Mathf.Cos(player.heading),-Mathf.Sin(player.heading))) >= 0
+                ? AttackDirection.LeftToRight : AttackDirection.RightToLeft;
+        }
 
         Vector2 MountedTravel(float dt, Vector2? direction, float magnitude)
         {
+            if (rideTransition > 0)
+            {
+                rideTransition = Mathf.Max(0,rideTransition-dt);
+                if (rideDismount && rideTransition <= 0)
+                {
+                    pos = rideGround;
+                    ReleaseCampaignMount();
+                }
+                return Vector2.zero;
+            }
+
             bool horse = campaignMount.model == "riding-horse";
             float effort = Mathf.Clamp(magnitude, 0, 2);
             float walk = horse ? 1.65f : 1.40f;
@@ -280,13 +305,18 @@ namespace AsciiHero
             float target = direction.HasValue
                 ? (effort <= 1 ? walk * effort : Mathf.Lerp(walk, run, effort - 1))
                 : 0;
+            float steer = 0;
             if (direction.HasValue)
             {
                 var wanted = direction.Value;
-                mountedHeading = Mathf.MoveTowardsAngle(mountedHeading,
-                    Mathf.Atan2(wanted.x, wanted.y) * Mathf.Rad2Deg, (horse ? 200f : 255f) * dt);
+                float heading = Mathf.Atan2(wanted.x, wanted.y) * Mathf.Rad2Deg;
+                float turn = Mathf.DeltaAngle(mountedHeading, heading);
+                steer = Mathf.Clamp(turn/40f,-1,1);
+                mountedHeading = Mathf.MoveTowardsAngle(mountedHeading,heading,(horse ? 166f : 218f)*dt);
+                target *= Mathf.Lerp(1,.42f,Mathf.InverseLerp(35,110,Mathf.Abs(turn)));
             }
-            mountedPace = Mathf.MoveTowards(mountedPace, target, dt * (target > mountedPace ? 7f : 10f));
+            mountedLean = Mathf.Lerp(mountedLean,steer,1-Mathf.Exp(-dt*6f));
+            mountedPace = Mathf.MoveTowards(mountedPace, target, dt * (target > mountedPace ? 4.8f : 8f));
             player.heading = mountedHeading * Mathf.Deg2Rad;
             return new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading)) * (mountedPace * dt);
         }
@@ -300,7 +330,7 @@ namespace AsciiHero
 
         void ToggleCampaignMount()
         {
-            if (StoryLock() || HeroGrabbed || hp <= 0) return;
+            if (StoryLock() || HeroGrabbed || hp <= 0 || !RideSettled || (player != null && player.Attacking)) return;
             if (campaignMount != null)
             {
                 var side = campaignMount.rig.root.right;
@@ -312,8 +342,10 @@ namespace AsciiHero
                         !mountedLocation.SightW(pos, q)) continue;
                     var xy = new Vector2(q.x,q.z);
                     if ((mountedLocation.CollideNoClampW(xy,.27f)-xy).sqrMagnitude > .003f) continue;
-                    pos = mountedLocation.OnGround(q.x,q.z);
-                    ReleaseCampaignMount();
+                    rideGround = mountedLocation.OnGround(q.x,q.z);
+                    rideDismount = true;
+                    rideTransition = DismountDuration;
+                    mountedSpeed = mountedPace = 0;
                     return;
                 }
                 ShowToast("Рядом нет места, чтобы спешиться");
@@ -322,20 +354,29 @@ namespace AsciiHero
             var mount = NearbyCampaignMount();
             if (mount == null) return;
             mountedLocation = (StoryLocation)loc; campaignMount = mount; mount.ridden = true;
-            mountedSpeed = mountedPace = 0;
+            mountedSpeed = mountedPace = mountedLean = 0;
+            rideApproach = pos;
+            rideTransition = MountDuration;
+            rideDismount = false;
             pos = mount.rig.root.position;
             mountedHeading = mount.rig.root.eulerAngles.y;
             player.heading = mountedHeading * Mathf.Deg2Rad;
             player.PokeIdle();
             player.ResetSim();
+            player.Mounted = true;
         }
 
         void ReleaseCampaignMount()
         {
             if (campaignMount == null) return;
             mountedLocation.ReleaseMount(campaignMount);
-            campaignMount = null; mountedLocation = null; mountedSpeed = mountedPace = 0;
-            player?.ResetSim();
+            campaignMount = null; mountedLocation = null; mountedSpeed = mountedPace = mountedLean = rideTransition = 0;
+            rideDismount = false;
+            if (player != null)
+            {
+                player.Mounted = false;
+                player.ResetSim();
+            }
         }
 
         void PoseCampaignRider()
@@ -343,27 +384,66 @@ namespace AsciiHero
             if (campaignMount == null || !world || hero == null) return;
             var animal = campaignMount.rig.root;
             bool horse = campaignMount.model == "riding-horse";
-            Vector3 seat = animal.TransformPoint(new Vector3(0, horse ? 1.28f : .91f, horse ? -.09f : -.15f));
+            var rig = campaignMount.rig;
+            float phase = campaignMount.phase;
+            float moving = Mathf.InverseLerp(.2f,2.4f,mountedSpeed);
+            float gallop = Mathf.InverseLerp(3,6,mountedSpeed);
+            float stride = Mathf.Sin(phase);
+            var seat = rig.CampaignRidePoint(new Vector3(0, horse ? 1.28f : .91f, horse ? -.09f : -.15f));
             var h = hero.human;
             var pelvis = h.Bone("root");
             if (pelvis == null) return;
-            seat.y += campaignMount.rig.CampaignBodyLift;
+
+            float seated = 1f, transfer = 0f;
+            Vector3 ground = rideDismount ? rideGround : rideApproach;
+            if (rideTransition > 0)
+            {
+                float phaseT = 1 - Mathf.Clamp01(rideTransition/(rideDismount ? DismountDuration : MountDuration));
+                seated = rideDismount ? 1-Mathf.SmoothStep(0,1,phaseT) : Mathf.SmoothStep(0,1,phaseT);
+                transfer = Mathf.Sin(phaseT*Mathf.PI);
+            }
+            float side = Vector3.Dot(ground-animal.position,animal.right) < 0 ? -1f : 1f;
+            float breath = Mathf.Sin(tNow*2.35f);
+            float shift = Mathf.Sin(tNow*.86f);
+            seat += animal.forward*(stride*.026f*moving + .025f*gallop) +
+                animal.right*(Mathf.Sin(phase*.5f)*moving*.019f - mountedLean*.045f);
+            var pelvisOnGround = pelvis.position + ground - hero.go.transform.position;
+            var seatTarget = Vector3.Lerp(pelvisOnGround,seat,seated) + Vector3.up*(.16f*transfer);
+            hero.go.transform.position += seatTarget-pelvis.position;
             hero.go.transform.rotation = animal.rotation;
-            hero.go.transform.position += seat - pelvis.position;
+
+            float attack = player.RidingArmFreedom;
+            void TurnBone(string bone, Vector3 axis, float degrees)
+            {
+                var b = h.Bone(bone);
+                if (b != null) b.rotation = Quaternion.AngleAxis(degrees,axis)*b.rotation;
+            }
+            float roll = -mountedLean * 13f + stride*moving*3.8f;
+            float pitch = gallop*18f + moving*4f + stride*moving*4.8f + breath*(1-moving)*1.8f + transfer*18f;
+            TurnBone("root",animal.right,pitch*.34f);
+            TurnBone("spine03",animal.right,pitch*.57f);
+            TurnBone("spine03",animal.forward,roll*.7f*(1-attack*.62f)+side*transfer*11f);
+            TurnBone("spine04",Vector3.up,shift*(1-moving)*4f*(1-attack));
+            TurnBone("neck01",animal.right,-pitch*.32f);
+            TurnBone("head",Vector3.up,(shift*(1-moving)*9f + mountedLean*16f)*(1-attack*.75f));
             for (int i = 0; i < 2; i++)
             {
-                string side = i == 0 ? "L" : "R";
-                var thigh = h.Bone("upperleg01." + side); var shin = h.Bone("lowerleg01." + side); var foot = h.Bone("foot." + side);
+                string leg = i == 0 ? "L" : "R";
+                if (!limbs[3+i]) continue;
+                var thigh = h.Bone("upperleg01." + leg); var shin = h.Bone("lowerleg01." + leg); var foot = h.Bone("foot." + leg);
                 if (thigh == null || shin == null || foot == null) continue;
-                float sign = Vector3.Dot(thigh.position - pelvis.position, animal.right) > 0 ? 1 : -1;
-                Vector3 target = seat + animal.right * sign * (horse ? .36f : .33f) +
-                    Vector3.down * (horse ? .46f : .42f) + animal.forward*.11f;
-                LegIK(thigh, shin, foot, target, animal.forward + animal.right*sign*.65f);
+                float sign = i == 0 ? -1 : 1;
+                Vector3 stirrup = seat + animal.right*sign*(horse ? .36f : .33f) +
+                    Vector3.down*(horse ? .49f : .42f) + animal.forward*(.14f + gallop*.04f);
+                Vector3 step = ground + animal.right*sign*.16f + Vector3.up*.08f;
+                step += Vector3.up*transfer*(sign == side ? .11f : .32f);
+                LegIK(thigh,shin,foot,Vector3.Lerp(step,stirrup,seated),animal.forward+animal.right*sign*.75f);
             }
-            float sway = Mathf.Sin(campaignMount.phase) * Mathf.Min(.023f, mountedSpeed * .008f);
-            Vector3 handshake = seat + animal.forward * (horse ? .36f : .45f) + Vector3.up * (horse ? .43f : .37f);
-            if (limbs[1]) player.PlaceHands("L", handshake - animal.right * (.17f + sway), Vector3.zero, 1, false);
-            if (limbs[2]) player.PlaceHands("R", handshake + animal.right * (.17f - sway), Vector3.zero, 1, false);
+            var reins = rig.CampaignRidePoint(new Vector3(0,horse ? 1.62f : 1.19f,horse ? .47f : .37f)) +
+                animal.right*(mountedLean*.09f) + Vector3.up*(stride*moving*.035f + breath*.012f);
+            bool both = cfg.weapon == "sword" || cfg.weapon == "staff" || cfg.weapon == "spear" || hero.weaponL != null;
+            if (limbs[1]) player.PlaceHands("L",reins-animal.right*.18f,Vector3.zero,seated*(1-(both || hero.weaponInLeft || cfg.weapon == "shield" ? attack : attack*.35f)),false);
+            if (limbs[2]) player.PlaceHands("R",reins+animal.right*.18f,Vector3.zero,seated*(1-attack),false);
         }
 
         bool LivingBoss(StoryLocation location)
@@ -381,7 +461,10 @@ namespace AsciiHero
             {
                 var gp = g.P(L.region); var nOut = g.N(L.region);
                 if ((m - gp).sqrMagnitude > g.radius * g.radius) continue;
-                var v = player.Velocity; var vm = new Vector2(-v.x, v.z);
+                var v = campaignMount != null
+                    ? new Vector3(Mathf.Sin(player.heading),0,Mathf.Cos(player.heading))*mountedSpeed
+                    : player.Velocity;
+                var vm = new Vector2(-v.x,v.z);
                 if (vm.sqrMagnitude < 0.01f || Vector2.Dot(vm.normalized, nOut) < 0.2f) continue;
                 if (g.defeatBoss && L.region == g.from && LivingBoss(L))
                 {
@@ -1367,7 +1450,17 @@ namespace AsciiHero
             {
                 var f = foes[i]; if (f.L != L || f.Dead || f.grabber || player.atkHits.Contains(1000 + i)) continue;
                 var d = new Vector2(f.p.x - pos.x, f.p.z - pos.z); float dist = d.magnitude;
-                if (dist > player.Reach + (f.Boss ? 0.15f : 0) || (Vector2.Dot(hf, d / Mathf.Max(dist, 0.01f)) < 0.3f && !player.Around)) continue;
+                var toward = d / Mathf.Max(dist,.01f);
+                float reach = player.Reach + (f.Boss ? .15f : 0f);
+                if (campaignMount != null)
+                {
+                    reach += .34f;
+                    float front = Vector2.Dot(hf,toward);
+                    float flank = Vector2.Dot(new Vector2(hf.y,-hf.x),toward)*player.MountedCutSide;
+                    if (front < -.31f || (flank < .18f && front < .66f)) continue;
+                }
+                else if (Vector2.Dot(hf,toward) < .3f && !player.Around) continue;
+                if (dist > reach) continue;
                 player.atkHits.Add(1000 + i);
                 if (f.leapT > 0.1f) continue;                // he is out of the way
                 if (f.kind == "drunk")

@@ -575,6 +575,12 @@ namespace AsciiHero
         }
         void Injuries(float dt)
         {
+            if (Mounted)
+            {
+                Combat(dt);
+                JointLimits();
+                return;
+            }
             if (Legs == 0) { Crawl(dt); return; }
             if (Legs == 1) HopBody(dt);
             PinArms();
@@ -1099,7 +1105,7 @@ namespace AsciiHero
             atkT += dt*attackSpeed; var C = Clip; float t = Mathf.Min(atkT, C.dur);
             float w = Mathf.Min(fromBase >= 0 ? 1 : Sm(t / ATK_IN), Sm((C.dur - t) / ATK_OUT));
             atkW = w; ovW = Mathf.Max(ovW, w);
-            if (C.spin0 >= 0) { float u = Mathf.Clamp01((t - C.spin0) / (C.spin1 - C.spin0)); spinYaw = u >= 1 ? 0 : Mathf.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); }
+            if (!Mounted && C.spin0 >= 0) { float u = Mathf.Clamp01((t - C.spin0) / (C.spin1 - C.spin0)); spinYaw = u >= 1 ? 0 : Mathf.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); }
             if (C.proc) return;                              // spear and staff moves are posed on the bones in Combat()
             int i = 0; while (i < C.kt.Length - 2 && t > C.kt[i + 1]) i++;
             atkFr = Mathf.Lerp(C.kf[i], C.kf[i + 1], Mathf.Clamp01((t - C.kt[i]) / (C.kt[i + 1] - C.kt[i])));
@@ -1193,6 +1199,10 @@ namespace AsciiHero
         public float Reach => !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
         public bool Around => Attacking && Clip.around;
         public float Guard => guard;
+        public bool Mounted { get; set; }
+        internal float RidingArmFreedom => Mathf.Max(atkW, guard);
+        internal int MountedCutSide => attackDirection == AttackDirection.LeftToRight ? 1 :
+            attackDirection == AttackDirection.RightToLeft ? -1 : lastAtk % 2 == 0 ? -1 : 1;
         /// points the blade passed through this frame (tip and mid-blade): the game turns them into a streak in the air
         public readonly List<Vector3> trail = new List<Vector3>();
         int atkType, lastAtk; float atkT = 9, atkDur; float guard; public bool guardHeld;
@@ -1204,7 +1214,7 @@ namespace AsciiHero
         public bool StartAttack(AttackDirection direction = AttackDirection.Auto)
         {
             if (Attacking) { atkQueued = true; queuedAttackDirection = direction; return false; }
-            if (IdleBusy) { PokeIdle(); return false; }
+            if (!Mounted && IdleBusy) { PokeIdle(); return false; }
             if (!HasAttackHand) return false;
             string weapon = ch.cfg.weapon;
             attackDirection = weapon == "sword" ? direction : AttackDirection.Auto;
@@ -1267,7 +1277,7 @@ namespace AsciiHero
             combatT = Mathf.Max(0, combatT - dt);
             stance += ((combatT > 0 ? 1f : 0f) - stance) * (1 - Mathf.Exp(-dt * LN2 / 0.14f));
             SpineFix();
-            IdleBones();
+            if (!Mounted) IdleBones();
             string Wc = ch.cfg.weapon; bool two = TwoHanded;
             // (with a weapon in both hands the stance is the captured guard, see AttackLayer; the posed one is for shield and bare hands)
             float st = two ? 0 : stance * (1 - ovW), still = 1 - wWalk; stanceFeet = st * still;
@@ -1305,7 +1315,7 @@ namespace AsciiHero
             if (st > 0.01f && Wc == "shield" && limbs[1])
             { AimW("upperarm01.L", "lowerarm01.L", gq * V(-0.28f, -0.72f, 0.63f), 0.85f * st); AimW("lowerarm01.L", "wrist.L", gq * V(0.3f, 0.2f, 0.93f), 0.85f * st); }
             // guard
-            guard += ((guardHeld && !IdleBusy ? 1f : 0f) - guard) * (1 - Mathf.Exp(-dt * LN2 / 0.06f));
+            guard += ((guardHeld && (Mounted || !IdleBusy) ? 1f : 0f) - guard) * (1 - Mathf.Exp(-dt * LN2 / 0.06f));
             guardLean = Mathf.Lerp(guardLean,guardHeld ? guardSide : 0,1-Mathf.Exp(-dt*16));
             float gw = guard*(1-atkW); bool shield = Wc == "shield";
             if (gw > .01f && UsesSword && HasAttackHand)

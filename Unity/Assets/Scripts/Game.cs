@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.66 · Unity";
+        public const string VERSION = "beta 0.1.67 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1767,8 +1767,9 @@ namespace AsciiHero
         Rect atkRect, defRect, dashRect;
         void DoAttack(AttackDirection direction = AttackDirection.Auto)
         {
-            if (!IsFishing && campaignMount == null && world && player != null && dashT >= DASH_T && !StoryLock())
+            if (!IsFishing && world && player != null && dashT >= DASH_T && !StoryLock() && RideSettled)
             {
+                if (campaignMount != null && direction == AttackDirection.Auto) direction = MountedAttackDirection();
                 player.StartAttack(direction);
                 StoryFight();
             }
@@ -2007,12 +2008,12 @@ namespace AsciiHero
                 break;
             }
             player.guardSide = guardSide;
-            player.guardHeld = !IsFishing && campaignMount == null && (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
+            player.guardHeld = !IsFishing && RideSettled && (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
             if ((inCombat || player.guardHeld) && !(cfg.weapon == "sword" && player.guardHeld && !player.Attacking && !dir.HasValue))
                 lockPos = NearestEntity(AIM_R);
-            player.atkHeld = !IsFishing && campaignMount == null && InputHub.Key("AttackHeld");
+            player.atkHeld = !IsFishing && RideSettled && InputHub.Key("AttackHeld");
             if (dir.HasValue || guardPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
-            if (player.IdleBusy) { dir = null; mag = 0; }          // getting up from the ground first
+            if (player.IdleBusy && campaignMount == null) { dir = null; mag = 0; }          // getting up from the ground first
             if (IsFishing) FishingSteer(ref dir, ref mag, ref lockPos, ref analogMove);
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
@@ -2027,13 +2028,14 @@ namespace AsciiHero
                 dd = MountedTravel(dt, dir, mag);
             }
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
-            var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y), travelRadius));
+            var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y),
+                campaignMount == null ? .27f : travelRadius));
             if (campaignMount != null && loc.DepthW(new Vector3(np.x,pos.y,np.y)) > .12f)
                 np = new Vector2(pos.x, pos.z);
             if (campaignMount != null)
                 mountedSpeed = new Vector2(np.x-pos.x,np.y-pos.z).magnitude / Mathf.Max(.0001f,dt);
             var attackStep = player.TakeAttackDrift(false);
-            if (attackStep.sqrMagnitude > 0)
+            if (campaignMount == null && attackStep.sqrMagnitude > 0)
             {
                 var stepped = NoDeeper(WCollide(np+attackStep,.27f));
                 player.SyncAttackStep(stepped-np);
@@ -2051,7 +2053,7 @@ namespace AsciiHero
             UpdateOutdoor(); Doors(dt); UpdateGlows(); UpdateSound(dt);
             float idleYaw = 0;
             if (player.idleYawW > 0) idleYaw = Mathf.DeltaAngle(player.heading*Mathf.Rad2Deg,0)*Mathf.Deg2Rad*player.idleYawW;   // waving: turned to the camera
-            if (campaignMount != null) mountedLocation.Ride(campaignMount, pos, player.heading, mountedSpeed, dt, tNow);
+            if (campaignMount != null) mountedLocation.Ride(campaignMount, pos, player.heading, mountedSpeed, dt, tNow, mountedLean);
             hero.go.transform.rotation = Quaternion.Euler(0, (player.heading - player.spinYaw + idleYaw) * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
             StoryUpdate(dt);

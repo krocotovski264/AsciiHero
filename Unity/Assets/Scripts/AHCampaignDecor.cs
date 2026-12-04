@@ -144,12 +144,12 @@ namespace AsciiHero
             return nearest;
         }
 
-        internal void Ride(CampaignAnimal animal, Vector3 at, float heading, float speed, float dt, float time)
+        internal void Ride(CampaignAnimal animal, Vector3 at, float heading, float speed, float dt, float time, float turn)
         {
             animal.point = ToMap(at);
             animal.rig.root.localPosition = at - origin;
             animal.rig.root.localRotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
-            animal.rig.AnimateCampaign(animal.model, ref animal.phase, time, speed, dt, true);
+            animal.rig.AnimateCampaign(animal.model, ref animal.phase, time, speed, dt, true, turn);
         }
 
         internal void ReleaseMount(CampaignAnimal animal)

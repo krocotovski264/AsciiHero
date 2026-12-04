@@ -273,16 +273,19 @@ namespace AsciiHero
         static readonly Dictionary<string,Asset> assets = new Dictionary<string,Asset>();
         public Transform root, head, left, right;
         Transform[] campaignJoints;
+        HorseRig horseRig;
         Vector3 campaignBase;
         float modelHeight;
 
         public static AnimalModel PlaceCampaign(string name, Mats mats, Transform parent, Vector3 position, bool bird)
         {
-            var a = CampaignModels.Load(name, mats, bird ? CampaignModels.Form.Bird : CampaignModels.Form.Animal);
-            if (a == null) return null;
             var obj = new GameObject(name);
             obj.transform.SetParent(parent, false);
             obj.transform.localPosition = position;
+            var horse = name == "riding-horse" ? HorseRig.Attach(obj.transform,mats) : null;
+            if (horse != null) return new AnimalModel { root=obj.transform,horseRig=horse };
+            var a = CampaignModels.Load(name, mats, bird ? CampaignModels.Form.Bird : CampaignModels.Form.Animal);
+            if (a == null) { UnityEngine.Object.Destroy(obj); return null; }
             var bones = CampaignModels.Attach(a, obj.transform);
             return new AnimalModel { root = obj.transform, campaignJoints = bones,
                 campaignBase = bones[0].localPosition, modelHeight = a.height };
@@ -291,6 +294,13 @@ namespace AsciiHero
         // Walk, Gallop, Idle, Idle_2 and Eating by Quaternius, CC0 1.0.
         // https://quaternius.com/packs/ultimateanimatedanimals.html
         static readonly Dictionary<string,byte[]> donorMotion = new Dictionary<string,byte[]>();
+        internal Vector3 CampaignRidePoint(Vector3 neutral)
+        {
+            if (horseRig != null) return horseRig.RidePoint(neutral);
+            if (campaignJoints == null) return root.TransformPoint(neutral);
+            return campaignJoints[0].TransformPoint(neutral-campaignBase);
+        }
+
         const int MotionFrames = 48, MotionChannels = 16, MotionHeader = 7;
         float motionBlend, readyPose;
         internal float CampaignBodyLift { get; private set; }
@@ -318,8 +328,14 @@ namespace AsciiHero
                 unchecked((sbyte)clips[offset + next*MotionChannels + channel]), frame-first);
         }
 
-        public void AnimateCampaign(string name, ref float phase, float t, float speed, float dt, bool ridden = false)
+        public void AnimateCampaign(string name, ref float phase, float t, float speed, float dt, bool ridden = false, float turn = 0)
         {
+            if (horseRig != null)
+            {
+                horseRig.Apply(speed,turn,dt,ridden);
+                phase = horseRig.Phase;
+                return;
+            }
             if (campaignJoints == null) return;
             var b = campaignJoints;
             bool bird = name == "goose" || name == "hen", hare = name == "hare", horse = name == "riding-horse";
