@@ -5,6 +5,7 @@ namespace AsciiHero
 {
     public partial class StoryLocation
     {
+        readonly List<Rect> cultivatedCampaignPlots = new List<Rect>();
         readonly Dictionary<long,List<Rect>> reservedCampaignFootprints = new Dictionary<long,List<Rect>>();
 
         void IndexCampaignProps()
@@ -278,6 +279,7 @@ namespace AsciiHero
                         FenceCampaignPen(mats, rect);
                         break;
                     case "garden":
+                        cultivatedCampaignPlots.Add(rect);
                         for (float z = rect.yMin + .45f; z < rect.yMax; z += 1.05f)
                         for (float x = rect.xMin + .5f; x < rect.xMax; x += 1.25f)
                         {
@@ -347,32 +349,9 @@ namespace AsciiHero
             if (!outdoor) yield break;
             PlaceCampaignLandmarks(mats);
             BuildCampaignWildlife(mats);
-            var ground = new List<Vector3>(2000);
-            var seeds = new List<float>(2000);
-            var grassRandom = new System.Random(70473);
-            float GrassRandom() => (float)grassRandom.NextDouble();
             for (float z = gy0; z < gy0 + gh * CELL; z += 10)
             for (float x = gx0; x < gx0 + gw * CELL; x += 10)
             {
-                ground.Clear();
-                seeds.Clear();
-                int columns = campaignGroundBounds.width > 220 ? 44 : 60;
-                float gap = 10f/columns;
-                for (int j = 0; j < columns; j++)
-                for (int i = 0; i < columns; i++)
-                {
-                    var p = new Vector2(x + (i + .15f + .7f * GrassRandom()) * gap,
-                        z + (j + .15f + .7f * GrassRandom()) * gap);
-                    string biome = BiomeAt(p);
-                    bool verge = biome == "road" && GrassRandom() < .28f && RoadVerge(p);
-                    if (biome != "meadow" && biome != "forest" && !verge) continue;
-                    if (!Walk(p) || CampaignShore(p) > -.13f || CampaignReserved(p) || InTavernYard(L3(p))) continue;
-                    ground.Add(MeadowPoint(p, .018f));
-                    seeds.Add(GrassRandom());
-                }
-                if (ground.Count > 0)
-                    GlyphLayer.MakeGrass(ground,seeds,root.transform,Mats.Hex(0x287f3d),Mats.Hex(0x80c75b),1.52f);
-
                 int canopyCount = bounds.width > 220 ? 7 : 12;
                 for (int i = 0; i < canopyCount; i++)
                 {
@@ -410,7 +389,82 @@ namespace AsciiHero
                 }
                 yield return null;
             }
+            yield return BuildCampaignGrass();
             BuildMeadowInsects(mats);
+        }
+
+        System.Collections.IEnumerator BuildCampaignGrass()
+        {
+            var blockers = new Dictionary<long, List<Collider2>>();
+            foreach (var collider in colliders)
+            {
+                float minX = collider.circle ? -collider.x - collider.r : -collider.maxx;
+                float maxX = collider.circle ? -collider.x + collider.r : -collider.minx;
+                float minZ = collider.circle ? collider.z - collider.r : collider.minz;
+                float maxZ = collider.circle ? collider.z + collider.r : collider.maxz;
+                for (int z = Mathf.FloorToInt((minZ - .18f) / 4f); z <= Mathf.FloorToInt((maxZ + .18f) / 4f); z++)
+                for (int x = Mathf.FloorToInt((minX - .18f) / 4f); x <= Mathf.FloorToInt((maxX + .18f) / 4f); x++)
+                {
+                    long key = Key(x, z);
+                    if (!blockers.TryGetValue(key, out var group)) blockers[key] = group = new List<Collider2>();
+                    group.Add(collider);
+                }
+            }
+
+            var plants = new List<Vector3>(3600);
+            var seeds = new List<float>(3600);
+            var random = new System.Random(70473);
+            float Rand() => (float)random.NextDouble();
+            int columns = campaignGroundBounds.width > 220 ? 44 : 60;
+            float spacing = 10f / columns;
+            // Keep the density field continuous over both render-only and playable land.
+            for (float z = gy0 - 8f; z < gy0 + gh * CELL + 8f; z += 10f)
+            for (float x = gx0 - 8f; x < gx0 + gw * CELL + 8f; x += 10f)
+            {
+                plants.Clear();
+                seeds.Clear();
+                for (int j = 0; j < columns; j++)
+                for (int i = 0; i < columns; i++)
+                {
+                    var p = new Vector2(x + (i + .15f + .7f * Rand()) * spacing, z + (j + .15f + .7f * Rand()) * spacing);
+                    string biome = CampaignRenderBiome(p);
+                    float bank = -CampaignShore(p);
+                    if (biome == "bridge" || bank < .11f) continue;
+                    bool backdrop = biome == null;
+                    if (backdrop && (!campaignWoodland || LabAt(p.x, p.y) != 1)) continue;
+                    float depth = backdrop ? Mathf.Max(0, -SdfAt(p.x, p.y)) : DistanceToRect(p, campaignGroundBounds);
+                    if (depth > 15f) continue;
+
+                    float density = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(2f, 15f, depth));
+                    density *= Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.11f, .52f, bank));
+                    if (biome == "road") density *= .36f * RoadVerge(p);
+                    if (biome == "sand") density *= Mathf.Lerp(.24f, .75f, Mathf.InverseLerp(.4f, 3f, bank));
+                    if (Rand() > density || GrassBlocked(p) || InTavernYard(L3(p))) continue;
+                    plants.Add(MeadowPoint(p, backdrop ? -.025f : .018f));
+                    seeds.Add(Rand());
+                }
+                if (plants.Count > 0)
+                    GlyphLayer.MakeGrass(plants, seeds, root.transform, Mats.Hex(0x287f3d), Mats.Hex(0x80c75b), 1.52f);
+                if (Slicer.Due) yield return null;
+            }
+
+            bool GrassBlocked(Vector2 p)
+            {
+                if (blockers.TryGetValue(Key(Mathf.FloorToInt(p.x / 4f), Mathf.FloorToInt(p.y / 4f)), out var group))
+                    foreach (var collider in group)
+                    {
+                        if (collider.circle)
+                        {
+                            float radius = collider.r + .08f;
+                            if ((new Vector2(-p.x - collider.x, p.y - collider.z)).sqrMagnitude < radius * radius) return true;
+                        }
+                        else if (-p.x >= collider.minx - .04f && -p.x <= collider.maxx + .04f &&
+                                  p.y >= collider.minz - .04f && p.y <= collider.maxz + .04f) return true;
+                    }
+                foreach (var plot in cultivatedCampaignPlots)
+                    if (plot.Contains(p)) return true;
+                return false;
+            }
         }
 
         bool FloraSpot(Vector2 p)
@@ -420,11 +474,21 @@ namespace AsciiHero
                 && !InTavernYard(L3(p)) && CampaignShore(p) < -.45f && !PassageNearby(p);
         }
 
-        bool RoadVerge(Vector2 p)
+        float RoadVerge(Vector2 p)
         {
-            const float edge = .48f;
-            return BiomeAt(p+Vector2.right*edge) == "meadow" || BiomeAt(p-Vector2.right*edge) == "meadow"
-                || BiomeAt(p+Vector2.up*edge) == "meadow" || BiomeAt(p-Vector2.up*edge) == "meadow";
+            if (RoadEdge(.29f)) return 1f;
+            if (RoadEdge(.58f)) return .38f;
+            return 0;
+
+            bool RoadEdge(float reach) =>
+                IsVerge(p + Vector2.right * reach) || IsVerge(p - Vector2.right * reach) ||
+                IsVerge(p + Vector2.up * reach) || IsVerge(p - Vector2.up * reach);
+
+            bool IsVerge(Vector2 at)
+            {
+                string biome = CampaignRenderBiome(at);
+                return biome == "meadow" || biome == "forest" || biome == "sand";
+            }
         }
 
         bool TryBankPosition(Vector2 center,out Vector2 bank)
@@ -537,9 +601,26 @@ namespace AsciiHero
             {
                 var dimensions = Mathf.Abs(yaw) % 180 > 45
                     ? new Vector2(rect.height, rect.width) : rect.size;
-                holder.transform.localScale = new Vector3(dimensions.x / Mathf.Max(.1f, size.x * scale),1,
-                    dimensions.y / Mathf.Max(.1f, size.z * scale));
-                AddCampaignCollider(rect);
+                float modelScale = Mathf.Round(Mathf.Max(.15f, scale) * 20f) / 20f;
+                holder.transform.localScale = new Vector3(dimensions.x / Mathf.Max(.1f, size.x * modelScale), 1,
+                    dimensions.y / Mathf.Max(.1f, size.z * modelScale));
+                if (NatureLib.BuildingBase(kind, out var footprint))
+                {
+                    var min = Vector3.one * float.MaxValue;
+                    var max = -min;
+                    var transform = holder.transform;
+                    for (int z = 0; z < 2; z++)
+                    for (int x = 0; x < 2; x++)
+                    {
+                        var local = new Vector3(x == 0 ? footprint.min.x : footprint.max.x, 0,
+                            z == 0 ? footprint.min.z : footprint.max.z) * modelScale;
+                        var edge = transform.localPosition + transform.localRotation * Vector3.Scale(local, transform.localScale);
+                        min = Vector3.Min(min, edge);
+                        max = Vector3.Max(max, edge);
+                    }
+                    colliders.Add(Collider2.Box(min.x, max.x, min.z, max.z));
+                }
+                else AddCampaignCollider(rect);
                 var at = holder.transform.localPosition;
                 occluders.Add(new Vector4(at.x,at.z,Mathf.Max(rect.width,rect.height)*.48f,size.y*scale));
             }

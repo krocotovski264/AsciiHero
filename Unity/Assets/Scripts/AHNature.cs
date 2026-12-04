@@ -139,7 +139,8 @@ namespace AsciiHero
             Material m; if (leafMats.TryGetValue(kind, out m) && m != null) return m;
             var sh = Shader.Find("AsciiHero/Leaves"); if (sh == null) { Debug.LogError("AsciiHero/Leaves shader not found"); return null; }
             m = new Material(sh); m.SetColor("_GrassA", LEAF_COL[kind, 0]); m.SetColor("_GrassB", LEAF_COL[kind, 1]); m.SetFloat("_GrassH", LEAF_SIZE[kind]);
-            m.SetFloat("_LeafSee", kind <= 2 || kind >= 5 ? 1 : 0);          // (tree crowns clear away under the trees; bushes and ferns stay)
+            m.SetFloat("_LeafSee", kind <= 2 || kind >= 5 ? 1 : 0);
+            m.SetFloat("_LeafWinterDrop", kind == 2 ? .06f : .75f);
             leafMats[kind] = m; return m;
         }
         /// points scattered over the crown's surface (by area, the faces turned down mostly left out: the camera looks from
@@ -221,6 +222,35 @@ namespace AsciiHero
             Vector3 lo = Vector3.one * 1e9f, hi = -lo;
             foreach (var p in parts) foreach (var v in p.v) { lo = Vector3.Min(lo, v); hi = Vector3.Max(hi, v); }
             return hi - lo;
+        }
+
+        static readonly Dictionary<string, Bounds> buildingBases = new Dictionary<string, Bounds>();
+
+        internal static bool BuildingBase(string name, out Bounds bounds)
+        {
+            if (buildingBases.TryGetValue(name, out bounds)) return bounds.size.x > 0 && bounds.size.z > 0;
+            Load();
+            if (!M.TryGetValue(name, out var parts)) return false;
+            string core = name == "smithy" ? "PLASTER" : name.StartsWith("house") || name == "inn" ? "ROCK" : "WOOD";
+            bool found = false;
+            foreach (var part in parts)
+            {
+                if (part.mat != core) continue;
+                // Sample the wall section above the ground. Roofs, eaves and
+                // projecting steps are excluded from the blocking footprint.
+                const float height = .8f;
+                for (int i = 0; i < part.t.Length; i += 3)
+                for (int j = 0; j < 3; j++)
+                {
+                    Vector3 a = part.v[part.t[i + j]], b = part.v[part.t[i + (j + 1) % 3]];
+                    if ((a.y > height) == (b.y > height)) continue;
+                    var point = Vector3.Lerp(a, b, (height - a.y) / (b.y - a.y));
+                    if (found) bounds.Encapsulate(point);
+                    else { bounds = new Bounds(point, Vector3.zero); found = true; }
+                }
+            }
+            buildingBases[name] = bounds;
+            return bounds.size.x > 0 && bounds.size.z > 0;
         }
 
         /// See-through copies of materials (tree crowns and trunks dissolve around the hero when they hide him)

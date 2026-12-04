@@ -9,7 +9,8 @@ Shader "AsciiHero/Leaves"
         _GrassA ("shade colour", Color) = (0.10, 0.30, 0.14, 1)
         _GrassB ("light colour", Color) = (0.36, 0.62, 0.26, 1)
         _GrassH ("character size", Float) = 1
-        _LeafSee ("a tree's crown: cleared over the screen while the hero is under the trees", Float) = 0
+        _LeafSee ("Tree crown occlusion", Float) = 0
+        _LeafWinterDrop ("Seasonal leaf loss", Float) = 0.75
     }
     SubShader
     {
@@ -33,9 +34,9 @@ Shader "AsciiHero/Leaves"
             float4 _GlyphInk[224];   // per atlas glyph: the box its ink occupies inside the cell
             float _AsciiRows, _AsciiExposure, _AsciiLinear, _AsciiDepthRef, _AsciiTime;
             float4 _GrassA, _GrassB; float _GrassH; float _LeafSee;
-            float _AsciiLeafClear;     // 0..1: the hero is in the forest - the crowns clear from the whole screen but a 15 % rim       // per field of blades: its two colours and height (grass, wheat)
+            float _LeafWinterDrop, _AsciiReflPass;
+            float4 _SeeHero;
             float4 _AsciiPush[4];      // points of the body that press the grass: xyz, radius (0 = none)
-            float _AsciiGrassThin;     // settings: the share of blades that is not drawn (0 = all)
             #include "AsciiWind.hlsl"
 
             // the season over the foliage (_AsciiSeason: x autumn, y winter, z spring, w snow lying)
@@ -77,10 +78,17 @@ Shader "AsciiHero/Leaves"
                 float dz = _AsciiDepthLit > 0.5 ? abs(SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, ascii_point_clamp_sampler, suv, 0).a) : SAMPLE_TEXTURE2D_LOD(_AsciiNDTex, sampler_AsciiNDTex, suv, 0).b;
                 float sceneZ = dz > 1e-4 ? dz * 12.0 : 1e5;
                 float myZ = -pVS.z;
-                // under the trees the crowns are gone from the middle of the screen: they show only along its edges, fading in
-                // over the outer 15 % (fully clear inside it, no dither)
-                float edge = min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y));
-                float keep = 1.0 - _LeafSee * _AsciiLeafClear * smoothstep(0.0, 0.15, edge);
+                // Fade just the foreground leaves covering the hero, including
+                // when the camera looks through a crown from outside the forest.
+                float keep = 1.0;
+                if (_LeafSee > 0.5 && _SeeHero.w > 0.0 && _AsciiReflPass < 0.5)
+                {
+                    float3 hero = TransformWorldToView(_SeeHero.xyz);
+                    float gap = -hero.z - myZ;
+                    float2 atHero = pVS.xy * (-hero.z / max(myZ, 0.001));
+                    float cover = (1.0 - smoothstep(0.55, 1.5, length(atHero - hero.xy))) * smoothstep(0.1, 0.8, gap);
+                    keep -= 0.74 * cover;
+                }
                 bool vis = myZ <= sceneZ + 0.35 && all(suv >= -0.05) && all(suv <= 1.05) && keep > 0.02;
                 float3 lit = SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, sampler_AsciiLitTex, suv, 0).rgb;
                 lit = _AsciiLinear > 0.5 ? pow(max(lit, 0.0), 1.0 / 2.2) : max(lit, 0.0);
@@ -91,7 +99,7 @@ Shader "AsciiHero/Leaves"
                 float gi = t < 0.25 ? 2.0 : t < 0.4 ? 4.0 : t < 0.55 ? 8.0 : t < 0.7 ? 12.0 : t < 0.86 ? 13.0 : 11.0;     // , ; * % & #
                 float depthK = clamp(1.0 - (myZ - _AsciiDepthRef) * 0.08, 0.5, 1.2);
                 float3 green = SeasonGreen(lerp(_GrassA.rgb, _GrassB.rgb, t), s);
-                if (!wood && frac(s * 3.3) < _AsciiSeason.y * 0.75) vis = false;          // winter: most leaves are gone
+                if (!wood && frac(s * 3.3) < _AsciiSeason.y * _LeafWinterDrop) vis = false;          // winter: most leaves are gone
                 if (wood)
                 {   // the stem and the branches: line characters along them as they lie on the screen, in bark brown
                     float3 dv = TransformWorldToViewDir(i.dir, true);
@@ -101,7 +109,7 @@ Shader "AsciiHero/Leaves"
                     keep = 1.0;
                 }
                 o.gi = float2(gi, row);
-                o.col = (green * (0.35 + 0.9 * lum) + lit * 0.35) * depthK * (1.0 + 0.4 * g * hk) * (1.0 - 0.3 * push) * keep;
+                o.col = (green * (0.35 + 0.9 * lum) + lit * 0.35) * depthK * (1.0 + 0.8 * length(bend)) * (1.0 - 0.3 * push) * keep;
                 float4 ink = _GlyphInk[(int)(row * 16.0 + gi + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
                 o.local = lc;

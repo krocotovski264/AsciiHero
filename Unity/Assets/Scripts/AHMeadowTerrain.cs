@@ -11,6 +11,7 @@ namespace AsciiHero
         const float CampaignSceneryReach = 22f;
         Rect? campaignRiver;
         Rect campaignGroundBounds;
+        bool campaignWoodland;
         readonly Dictionary<long,StoryMap.Tile> campaignScenery = new Dictionary<long,StoryMap.Tile>();
         readonly List<Pool> campaignPonds = new List<Pool>();
         readonly Dictionary<long,List<Rect>> levelFootprints = new Dictionary<long,List<Rect>>();
@@ -148,6 +149,14 @@ namespace AsciiHero
             if (anyWater) BuildShoreDistance(wet);
 
             string TileAt(int i, int j) => tileIndex.TryGetValue(Key(i, j), out var tile) ? tile.b : null;
+        }
+
+        string CampaignRenderBiome(Vector2 p)
+        {
+            string biome = TileBiomeAt(p);
+            if (biome != null) return biome;
+            long key = Key(Mathf.FloorToInt(p.x / map.tile), Mathf.FloorToInt(p.y / map.tile));
+            return campaignScenery.TryGetValue(key, out var tile) ? tile.b : null;
         }
 
         void LevelCampaignFootprint(Rect bounds)
@@ -371,6 +380,49 @@ namespace AsciiHero
 
             void Emit(Vector2 x, Vector2 y, Vector2 z) =>
                 TriUp(mesh, L3(x, CampaignWaterLevel), L3(y, CampaignWaterLevel), L3(z, CampaignWaterLevel));
+        }
+
+        void CampaignWaterGlyphs(Bounds bounds, int chunkX, int chunkZ, List<Vector3> roots,
+            List<Vector2> seeds, List<Vector2> surf)
+        {
+            const float spacing = .24f, jitter = .045f;
+            int x0 = Mathf.CeilToInt((-bounds.max.x - jitter) / spacing);
+            int x1 = Mathf.FloorToInt((-bounds.min.x + jitter) / spacing);
+            int z0 = Mathf.CeilToInt((bounds.min.z - jitter) / spacing);
+            int z1 = Mathf.FloorToInt((bounds.max.z + jitter) / spacing);
+            bool large = region.StartsWith("lake_") || campaignPonds.Exists(p => p.rx * p.ry >= 22f);
+            for (int j = z0; j <= z1; j++)
+            for (int i = x0; i <= x1; i++)
+            {
+                var point = new Vector2(i * spacing + jitter * (2 * WaterSeed(i, j, 1) - 1),
+                    j * spacing + jitter * (2 * WaterSeed(i, j, 2) - 1));
+                if (Mathf.FloorToInt(point.x / 10f) != chunkX || Mathf.FloorToInt(point.y / 10f) != chunkZ)
+                    continue;
+                float distance = CampaignShore(point);
+                string surface = CampaignRenderBiome(point);
+                if (distance <= .04f || surface == null || surface == "bridge") continue;
+                roots.Add(L3(point, CampaignWaterLevel + .012f));
+                seeds.Add(new Vector2(1f - Mathf.Clamp01(distance / 3.2f), WaterSeed(i, j, 3)));
+
+                Vector2 direction = Vector2.zero;
+                if (large && distance < 3.2f)
+                {
+                    const float step = .35f;
+                    direction = new Vector2(CampaignShore(point - Vector2.right * step) - CampaignShore(point + Vector2.right * step),
+                        CampaignShore(point + Vector2.up * step) - CampaignShore(point - Vector2.up * step)).normalized;
+                }
+                surf.Add(direction);
+            }
+        }
+
+        static float WaterSeed(int x, int z, uint salt)
+        {
+            unchecked
+            {
+                uint h = (uint)x * 374761393u + (uint)z * 668265263u + salt * 2246822519u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0x00ffffff) / 16777216f;
+            }
         }
 
         void CampaignRoadPebble(Vector2 tileCenter, System.Random random)

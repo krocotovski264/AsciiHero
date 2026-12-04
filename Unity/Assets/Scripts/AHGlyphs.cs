@@ -161,20 +161,28 @@ namespace AsciiHero
         public static GameObject MakeWater(Transform parent, List<Vector3> pts, List<Vector2> seedList) { return MakeWater(parent, pts, seedList, Vector4.zero); }
         public static GameObject MakeWater(Transform parent, List<Vector3> pts, List<Vector2> seedList, Vector4 mode) { return MakeWater(parent, pts, seedList, mode, Color.clear, Color.clear); }
         /// (deep, crest: another water's colours; clear = the default blue)
-        public static GameObject MakeWater(Transform parent, List<Vector3> pts, List<Vector2> seedList, Vector4 mode, Color deep, Color crest)
+        public static GameObject MakeWater(Transform parent, List<Vector3> pts, List<Vector2> seedList, Vector4 mode, Color deep, Color crest,
+            List<Vector2> shoreDirections = null)
         {
             var sh = Shader.Find("AsciiHero/Water"); if (sh == null) { Debug.LogError("AsciiHero/Water shader not found"); return null; }
             int n = pts.Count;
             var verts = new List<Vector3>(n * 4); var corners = new List<Vector2>(n * 4); var seeds = new List<Vector2>(n * 4); var tris = new List<int>(n * 6);
+            var shore = shoreDirections != null ? new List<Vector2>(n * 4) : null;
             Vector2[] C = { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 0.5f) };
             for (int i = 0; i < n; i++)
             {
                 int o = verts.Count;
-                for (int k = 0; k < 4; k++) { verts.Add(pts[i]); corners.Add(C[k]); seeds.Add(seedList[i]); }
+                for (int k = 0; k < 4; k++)
+                {
+                    verts.Add(pts[i]); corners.Add(C[k]); seeds.Add(seedList[i]);
+                    if (shore != null) shore.Add(shoreDirections[i]);
+                }
                 tris.Add(o); tris.Add(o + 2); tris.Add(o + 1); tris.Add(o); tris.Add(o + 3); tris.Add(o + 2);
             }
             var m = new Mesh { name = "water", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            m.SetVertices(verts); m.SetUVs(0, corners); m.SetUVs(1, seeds); m.SetTriangles(tris, 0);
+            m.SetVertices(verts); m.SetUVs(0, corners); m.SetUVs(1, seeds);
+            if (shore != null) m.SetUVs(2, shore);
+            m.SetTriangles(tris, 0);
             m.RecalculateBounds(); var b = m.bounds; b.Expand(0.6f); m.bounds = b;
             m.UploadMeshData(true);
             var go = new GameObject("Glyphs"); go.layer = LAYER; go.transform.SetParent(parent, false);      // ("Glyphs" under the water: GlyphLayer.Build leaves it alone)

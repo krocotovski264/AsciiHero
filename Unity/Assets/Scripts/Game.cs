@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.62 · Unity";
+        public const string VERSION = "beta 0.1.63 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -44,7 +44,7 @@ namespace AsciiHero
         Mats mats, actorMats;
         Character hero; MotionActor player;
         bool world; Tavern tavern; Field field; Cave cave; Forest forest; Location loc; readonly List<Location> outdoor = new List<Location>(); readonly List<Mockup> mockups = new List<Mockup>(); Rect lastView = new Rect(-1e5f, -1e5f, 2e5f, 2e5f); Location waterSeen; readonly Plane[] mirPlanes = new Plane[6];
-        float roofFade, roofFadeSet = -1; List<Renderer> roofRs; MaterialPropertyBlock roofMpb; float doorCd, leafClear; Light moonLight; Character bartenderChar; MotionActor bartender;
+        float roofFade, roofFadeSet = -1; List<Renderer> roofRs; MaterialPropertyBlock roofMpb; float doorCd; Light moonLight; Character bartenderChar; MotionActor bartender;
         // integrity instead of a health bar: five limbs (head, armL, armR, legL, legR), each worth 20 %
         readonly Vector4[] pushPts = new Vector4[4]; static readonly Vector4 FAR = new Vector4(9999, 0, 9999, 0);
         readonly BodyIntegrity integrity = new BodyIntegrity();
@@ -845,8 +845,6 @@ namespace AsciiHero
                         ShowToast(n == field ? "Поляна" : n == forest ? "Лес" : n is Mockup ? ((Mockup)n).title : "Пещера");
                         break;
                     }
-            leafClear = Mathf.MoveTowards(leafClear, loc == forest ? 1f : 0f, Time.deltaTime * 1.5f);      // under the trees: the crowns clear off the screen but its rim
-            Shader.SetGlobalFloat("_AsciiLeafClear", Mathf.SmoothStep(0, 1, leafClear));
             // the ground the camera sees (its four corner rays meeting y = 0), 3 m wider all round
             Rect viewRect = new Rect(p2.x - 14, p2.y - 14, 28, 28);
             if (sceneCam != null)

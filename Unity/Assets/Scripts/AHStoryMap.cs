@@ -463,7 +463,8 @@ namespace AsciiHero
             }
             foreach (var kv in blocks)
             {
-                string matName = kv.Key.Split(':')[0];
+                string[] chunkKey = kv.Key.Split(':');
+                string matName = chunkKey[0];
                 if (kv.Value.v.Count == 0) continue;
                 bool pebbles = matName == "ROADPEBBLE";
                 var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(kv.Value.v); m.SetTriangles(kv.Value.t, 0);
@@ -480,22 +481,12 @@ namespace AsciiHero
                     if (shore != null) campaignWaterBounds.Add(m.bounds);
                     var waves = new List<Vector3>();
                     var phases = new List<Vector2>();
+                    List<Vector2> surf = null;
                     if (shore != null)
                     {
-                        var bounds = m.bounds;
-                        const float spacing = .24f;
-                        for (float z = bounds.min.z+.12f; z < bounds.max.z; z += spacing)
-                        for (float x = bounds.min.x+.12f; x < bounds.max.x; x += spacing)
-                        {
-                            var at = new Vector2(-x,z);
-                            float shoreDistance = CampaignShore(at);
-                            if (shoreDistance <= .07f || TileBiomeAt(at) == "bridge") continue;
-                            if (!campaignGroundBounds.Contains(at) &&
-                                ((Mathf.RoundToInt((x - bounds.min.x - .12f) / spacing) & 1) != 0 ||
-                                 (Mathf.RoundToInt((z - bounds.min.z - .12f) / spacing) & 1) != 0)) continue;
-                            waves.Add(new Vector3(x,CampaignWaterLevel+.012f,z));
-                            phases.Add(new Vector2(1f-Mathf.Clamp01(shoreDistance/3.2f),Rr(0,1)));
-                        }
+                        surf = new List<Vector2>();
+                        int chunkX = int.Parse(chunkKey[1]), chunkZ = int.Parse(chunkKey[2]);
+                        CampaignWaterGlyphs(m.bounds, chunkX, chunkZ, waves, phases, surf);
                     }
                     else
                     {
@@ -511,7 +502,7 @@ namespace AsciiHero
                     if (waves.Count > 0)
                     {
                         Vector4 flow = campaignRiver.HasValue || region == "wild_lands" ? new Vector4(0, 0, .45f, 0) : Vector4.zero;
-                        GlyphLayer.MakeWater(surface.transform,waves,phases,flow);
+                        GlyphLayer.MakeWater(surface.transform, waves, phases, flow, Color.clear, Color.clear, surf);
                     }
                 }
             }
@@ -523,13 +514,15 @@ namespace AsciiHero
             foreach (var g in passages) { PassageLook(mats, g); yield return null; }
             tLog += Lap("проходы");
             foreach (var e in map.ents) keepFree.Add(e.p);
+            bool woodland = outdoor && (AreaOf("meadow") > 1 || AreaOf("forest") > 1);
+            campaignWoodland = woodland && map.authoredLayout;
             if (map.authoredLayout)
             {
                 keepFree.Add(map.layoutSpawn);
                 yield return BuildCampaignDecor(mats);
             }
             Decor(mats); tLog += Lap("убранство");
-            if (outdoor && (AreaOf("meadow") > 1 || AreaOf("forest") > 1))
+            if (woodland)
             {
                 yield return WoodlandBackdrop(mats);
                 tLog += Lap("окраина");
@@ -1058,7 +1051,7 @@ namespace AsciiHero
             {
                 if (InTavernYard(L3(m)) || map.authoredLayout && CampaignReserved(m)) return true;
                 long key = Key(Mathf.FloorToInt(m.x / map.tile), Mathf.FloorToInt(m.y / map.tile));
-                if (otherTiles.Contains(key) || campaignScenery.ContainsKey(key)) return true;
+                if (otherTiles.Contains(key) || CampaignRenderBiome(m) == "road") return true;
                 if (CampaignShore(m) > -.18f) return true;
                 foreach (var passage in passages)
                     if ((m-passage.P(region)).sqrMagnitude < 3.8f*3.8f) return true;
@@ -1097,7 +1090,7 @@ namespace AsciiHero
 
                     var grass = new List<Vector3>();
                     var seeds = new List<float>();
-                    int candidates = Mathf.RoundToInt((right-x)*(far-y)*36);
+                    int candidates = campaignWoodland ? 0 : Mathf.RoundToInt((right-x)*(far-y)*36);
                     for (int i = 0; i < candidates; i++)
                     {
                         var m = new Vector2(Mathf.Lerp(x,right,Rand()), Mathf.Lerp(y,far,Rand()));

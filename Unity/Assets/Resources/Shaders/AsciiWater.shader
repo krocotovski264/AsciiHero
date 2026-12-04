@@ -49,7 +49,7 @@ Shader "AsciiHero/Water"
             float _WaterReflOn, _AsciiReflPass; TEXTURE2D(_WaterReflTex); SAMPLER(sampler_WaterReflTex);
             TEXTURE2D(_AsciiSkyMap); SAMPLER(sampler_AsciiSkyMap);
 
-            struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
+            struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; float2 shoreDir : TEXCOORD2; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 local : TEXCOORD0; float3 col : TEXCOORD1; float2 glyph : TEXCOORD2; };
 
             Varyings vert (Attributes i)
@@ -71,8 +71,29 @@ Shader "AsciiHero/Water"
                     ring += e; rsl += -x * e * dv / max(d, 1e-3) * 3.0;
                     if (e > best) { best = e; bdv = dv; }
                 }
-                // foam lines at the shore running inwards
-                float foam = shore > 0.7 ? saturate(sin((shore * 2.6 + t * 0.35) * 6.2832 + rs * 1.5) * 1.6 - 0.6) * smoothstep(0.7, 1.0, shore) : 0;
+                float foam = 0.0, surfCrest = 0.0;
+                if (!frozen && _WaterMode.x < 0.5)
+                {
+                    if (dot(i.shoreDir, i.shoreDir) > 0.5)
+                    {
+                        // Distance is positive toward deep water. An advancing
+                        // phase therefore travels toward the beach or quay.
+                        float distance = (1.0 - shore) * 3.2;
+                        float2 localWater = p.xz - _AsciiWindOff.zw;
+                        float shape = WNoise(localWater * 0.48);
+                        float wind = saturate(_AsciiWind.z);
+                        float phase = distance * 5.2 + t * 2.7 + shape * 1.6;
+                        float band = smoothstep(0.03, 0.22, distance) * (1.0 - smoothstep(1.7, 3.2, distance));
+                        float height = (0.023 + 0.035 * wind) * band;
+                        float crest = sin(phase);
+                        w.x += crest * height;
+                        w.yz += i.shoreDir * (5.2 * cos(phase) * height);
+                        surfCrest = band * smoothstep(0.65, 0.96, crest);
+                        foam = surfCrest * lerp(0.32, 0.86, smoothstep(0.24, 0.69, shape));
+                    }
+                    else if (shore > 0.7)
+                        foam = saturate(sin((shore * 2.6 + t * 0.35) * 6.2832 + rs * 1.5) * 1.6 - 0.6) * smoothstep(0.7, 1.0, shore) * 0.35;
+                }
                 // the reflection of the sky
                 float3 V = normalize(p - _WorldSpaceCameraPos);
                 // the mirror is tilted only a little by the waves, so the moon and the stars stay sharp (the waves show in the
@@ -147,6 +168,16 @@ Shader "AsciiHero/Water"
                     float wl = dot(wcol, float3(0.3, 0.5, 0.2));
                     col = (wl * 0.78 + 0.21 + 0.09 * saturate(best)) * float3(0.95, 0.97, 1.0);      // (half as opaque as it was)
                 }
+                else if (surfCrest > 0.23)
+                {
+                    float2 tangent = float2(-i.shoreDir.y, i.shoreDir.x);
+                    float3 screenTangent = TransformWorldToViewDir(float3(tangent.x, 0.0, tangent.y));
+                    float angle = atan2(screenTangent.y, screenTangent.x);
+                    angle = angle < 0.0 ? angle + 3.14159 : angle;
+                    row = 12.0;
+                    gi = angle < 0.39 || angle > 2.75 ? 1.0 : angle < 1.18 ? 2.0 : angle < 1.96 ? 0.0 : 3.0;
+                    col = wcol + float3(0.54, 0.66, 0.70) * foam;
+                }
                 else if (hitK == 1)
                 {   // the hero, upside down in the water: darker than himself, his armour catching a little light
                     row = 2.0; gi = 11.0 + floor(WHash(floor(p.xz * 9.0)) * 2.0);
@@ -202,7 +233,7 @@ Shader "AsciiHero/Water"
                 }
                 float sceneZ = dz > 1e-4 ? dz * 12.0 : 1e5;
                 bool vis = VisK(mul(UNITY_MATRIX_I_V, float4(pVS, 1.0)).xyz) > 0.5 && _AsciiReflPass < 0.5 && -pVS.z <= sceneZ + 0.08 && all(suv >= 0.0) && all(suv <= 1.0) && shore < 1.02;
-                o.col = col * (1.0 - smoothstep(0.93, 1.02, shore) * 0.5);
+                o.col = col * (1.0 - smoothstep(0.93, 1.02, shore) * (0.5 - 0.25 * surfCrest));
                 o.glyph = float2(row, gi);
                 float4 ink = _GlyphInk[(int)(row * 16.0 + gi + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
