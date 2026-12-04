@@ -13,7 +13,8 @@ namespace AsciiHero
             foreach (var prop in map.layoutProps)
             {
                 if (prop.kind == "forest" || prop.kind == "pen" || prop.kind == "goose" || prop.kind == "chicken" ||
-                    prop.kind == "river" || prop.kind == "pond" || prop.kind == "reed" || prop.kind == "lily") continue;
+                    prop.kind == "river" || prop.kind == "pond" || prop.kind == "reed" || prop.kind == "lily" ||
+                    prop.kind == "fishing_station") continue;
                 var r = prop.rect;
                 for (int z = Mathf.FloorToInt(r.yMin / 10); z <= Mathf.FloorToInt(r.yMax / 10); z++)
                 for (int x = Mathf.FloorToInt(r.xMin / 10); x <= Mathf.FloorToInt(r.xMax / 10); x++)
@@ -331,6 +332,9 @@ namespace AsciiHero
                         if (animal != null) animal.root.localRotation = Quaternion.Euler(0,prop.yaw,0);
                         break;
                     }
+                    case "fishing_station":
+                        PlaceFishingStation(mats, rect);
+                        break;
                     case "bridge":
                         foreach (float z in new[] { rect.yMin + .12f, rect.yMax - .12f })
                         {

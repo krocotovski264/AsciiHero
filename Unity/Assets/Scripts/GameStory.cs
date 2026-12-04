@@ -185,6 +185,7 @@ namespace AsciiHero
         /// put the hero into one of the story's places (the others are switched off, as they are)
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
+            EndFishing();
             ReleaseCampaignMount();
             SaveCfg();
             story = true; world = true;
@@ -256,6 +257,7 @@ namespace AsciiHero
         }
         void StoryHide()
         {
+            EndFishing();
             ReleaseCampaignMount();
             Shader.SetGlobalFloat("_VisOn", 0);
             if (skyS != null) { skyS.clock = false; WeatherOff(); }

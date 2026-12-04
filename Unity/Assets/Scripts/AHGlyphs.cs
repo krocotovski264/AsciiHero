@@ -35,9 +35,9 @@ namespace AsciiHero
             3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21 };
         static readonly Dictionary<string, Mesh> SAMPLED = new Dictionary<string, Mesh>();
         public static readonly Dictionary<Renderer, Renderer> pairs = new Dictionary<Renderer, Renderer>();
-        public static List<Renderer> Build(GameObject root, int[] limbOfBone = null)
+        public static List<Renderer> Build(GameObject root, int[] limbOfBone = null, bool trackPairs = true)
         {
-            pairs.Clear();
+            if (trackPairs) pairs.Clear();
             var made = new List<Renderer>();
             var list = new List<Renderer>(root.GetComponentsInChildren<Renderer>(true));
             foreach (var r in list)
@@ -69,7 +69,7 @@ namespace AsciiHero
                     g.sharedMesh = mesh; g.bones = smr.bones; g.rootBone = smr.rootBone; g.sharedMaterial = gm;
                     g.updateWhenOffscreen = true;
                     g.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; g.receiveShadows = false;
-                    made.Add(g); pairs[r] = g; if (actorMesh) Register(g, mesh, cum);
+                    made.Add(g); if (trackPairs) pairs[r] = g; if (actorMesh) Register(g, mesh, cum);
                     // keep the pair together (visibility, destruction)
                     new GameObject("Glyphs").transform.SetParent(r.transform, false);
                 }
@@ -77,7 +77,7 @@ namespace AsciiHero
                 {
                     go.transform.SetParent(r.transform, false);
                     go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    var g = go.AddComponent<MeshRenderer>(); g.sharedMaterial = gm; pairs[r] = g; if (actorMesh) Register(g, mesh, cum);
+                    var g = go.AddComponent<MeshRenderer>(); g.sharedMaterial = gm; if (trackPairs) pairs[r] = g; if (actorMesh) Register(g, mesh, cum);
                     g.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; g.receiveShadows = false;
                 }
             }
