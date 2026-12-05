@@ -328,11 +328,11 @@ namespace AsciiHero
                 unchecked((sbyte)clips[offset + next*MotionChannels + channel]), frame-first);
         }
 
-        public void AnimateCampaign(string name, ref float phase, float t, float speed, float dt, bool ridden = false, float turn = 0)
+        public void AnimateCampaign(string name, ref float phase, float t, float speed, float dt, bool ridden = false, float turn = 0, int pivot = 0)
         {
             if (horseRig != null)
             {
-                horseRig.Apply(speed,turn,dt,ridden);
+                horseRig.Apply(speed,turn,dt,ridden,pivot);
                 phase = horseRig.Phase;
                 return;
             }

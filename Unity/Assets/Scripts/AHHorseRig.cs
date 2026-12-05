@@ -18,11 +18,11 @@ namespace AsciiHero
             public Vector3[] positions;
             public Quaternion[] rotations;
 
-            public void Pose(float cycle, int joint, out Vector3 p, out Quaternion q)
+            public void Pose(float cycle, int joint, out Vector3 p, out Quaternion q, bool loop = true)
             {
-                float frame = Mathf.Repeat(cycle,1) * frames;
+                float frame = loop ? Mathf.Repeat(cycle,1)*frames : Mathf.Clamp01(cycle)*(frames-1);
                 int first = Mathf.Min(frames-1,(int)frame);
-                int next = (first+1)%frames;
+                int next = loop ? (first+1)%frames : Mathf.Min(first+1,frames-1);
                 float weight = frame-first;
                 int offset = joint*frames;
                 p = Vector3.Lerp(positions[offset+first],positions[offset+next],weight);
@@ -48,9 +48,9 @@ namespace AsciiHero
         readonly Vector3[] blendPositions;
         readonly Quaternion[] blendRotations;
         Gait gait;
-        float phase, transition, idleClock;
+        float stridePhase, actionPhase, transition = 1, idleClock, gaitSpeed;
 
-        public float Phase => phase*Mathf.PI*2f;
+        public float Phase => stridePhase*Mathf.PI*2f;
 
         HorseRig(Asset source, Transform root)
         {
@@ -169,16 +169,15 @@ namespace AsciiHero
                 joints[asset.saddle].TransformPoint(saddleRest.MultiplyPoint3x4(neutral));
         }
 
-        internal void Apply(float speed, float turn, float dt, bool ridden)
+        internal void Apply(float speed, float turn, float dt, bool ridden, int pivot)
         {
-            idleClock = speed < .20f ? idleClock+dt : 0;
-            Gait target;
-            if (speed > (gait == Gait.Sprint ? 4.85f : 5.3f)) target = Gait.Sprint;
-            else if (speed > (gait == Gait.Canter ? 2.0f : 2.35f)) target = Gait.Canter;
-            else if (speed < .85f && Mathf.Abs(turn) > .47f) target = turn > 0 ? Gait.TurnRight : Gait.TurnLeft;
-            else if (speed > .18f) target = Gait.Walk;
-            else target = Mathf.Repeat(idleClock,13f) > (ridden ? 10.5f : 8f) ? Gait.IdleAlt : Gait.Idle;
+            gaitSpeed = Mathf.Lerp(gaitSpeed,speed,1-Mathf.Exp(-dt*11f));
+            idleClock = speed < .20f && pivot == 0 ? idleClock+dt : 0;
+            Gait target = pivot < 0 ? Gait.TurnLeft : pivot > 0 ? Gait.TurnRight
+                : speed > (gait == Gait.Walk ? .12f : .23f) || gaitSpeed > .42f ? Gait.Walk
+                : Mathf.Repeat(idleClock,13f) > (ridden ? 10.5f : 8f) ? Gait.IdleAlt : Gait.Idle;
 
+            bool turningInPlace = target == Gait.TurnLeft || target == Gait.TurnRight;
             if (target != gait)
             {
                 for (int i = 0; i < joints.Length; i++)
@@ -186,34 +185,45 @@ namespace AsciiHero
                     blendPositions[i] = joints[i].localPosition;
                     blendRotations[i] = joints[i].localRotation;
                 }
-                if (target == Gait.IdleAlt || target == Gait.TurnLeft || target == Gait.TurnRight) phase = 0;
+                actionPhase = 0;
                 transition = 0;
                 gait = target;
             }
-            var clip = asset.takes[(int)gait];
-            float naturalSpeed = gait == Gait.Walk ? 1.6f : gait == Gait.Canter ? 3.7f : 10.8f;
-            bool moving = gait == Gait.Walk || gait == Gait.Canter || gait == Gait.Sprint;
-            float rate = moving ? Mathf.Clamp(speed/naturalSpeed,.44f,1.56f) : 1;
-            Take turning = null;
-            float steer = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.72f,Mathf.Abs(turn)));
-            if (moving && steer > 0 && asset.takes.Length > (int)Gait.SprintRight)
+
+            // Keep a shared stride phase when crossing speed thresholds so the next
+            // gait blends in on a corresponding footfall instead of restarting.
+            float canter = Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.75f,3.35f,gaitSpeed));
+            float sprint = Mathf.SmoothStep(0,1,Mathf.InverseLerp(4.35f,6.1f,gaitSpeed));
+            Gait first = sprint > 0 ? Gait.Canter : Gait.Walk;
+            Gait second = sprint > 0 ? Gait.Sprint : Gait.Canter;
+            float change = sprint > 0 ? sprint : canter;
+            bool travel = gait == Gait.Walk;
+            if (travel)
             {
-                int left = gait == Gait.Walk ? (int)Gait.WalkLeft
-                    : gait == Gait.Canter ? (int)Gait.CanterLeft : (int)Gait.SprintLeft;
-                turning = asset.takes[left+(turn > 0 ? 1 : 0)];
+                float cycles = Mathf.Lerp(CyclesPerSecond(first),CyclesPerSecond(second),change);
+                stridePhase = Mathf.Repeat(stridePhase+cycles*dt,1);
             }
-            phase = Mathf.Repeat(phase + dt*rate/clip.duration,1);
-            transition = Mathf.MoveTowards(transition,1,dt*5);
+            else
+                actionPhase += dt / asset.takes[(int)gait].duration * (turningInPlace ? 1.25f : 1f);
+
+            transition = Mathf.MoveTowards(transition,1,dt/(turningInPlace ? .25f : .34f));
             float weight = Mathf.SmoothStep(0,1,transition);
+            float bank = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.75f,Mathf.Abs(turn)));
             for (int i = 0; i < joints.Length; i++)
             {
-                clip.Pose(phase,i,out var p,out var q);
-                if (turning != null)
+                Vector3 p;
+                Quaternion q;
+                if (travel)
                 {
-                    turning.Pose(phase,i,out var bankPosition,out var bankRotation);
-                    p = Vector3.Lerp(p,bankPosition,steer);
-                    q = Quaternion.Slerp(q,bankRotation,steer);
+                    SampleStride(first,turn,bank,i,out p,out q);
+                    if (change > 0)
+                    {
+                        SampleStride(second,turn,bank,i,out var nextPosition,out var nextRotation);
+                        p = Vector3.Lerp(p,nextPosition,change);
+                        q = Quaternion.Slerp(q,nextRotation,change);
+                    }
                 }
+                else asset.takes[(int)gait].Pose(actionPhase,i,out p,out q,!turningInPlace);
                 if (asset.parents[i] == 255)
                 {
                     p.x = asset.positions[i].x + Mathf.Clamp(p.x-asset.positions[i].x,-.065f,.065f);
@@ -222,6 +232,23 @@ namespace AsciiHero
                 joints[i].SetLocalPositionAndRotation(Vector3.Lerp(blendPositions[i],p,weight),
                     Quaternion.Slerp(blendRotations[i],q,weight));
             }
+        }
+
+        float CyclesPerSecond(Gait run)
+        {
+            float referenceSpeed = run == Gait.Walk ? 1.6f : run == Gait.Canter ? 3.7f : 10.8f;
+            return Mathf.Clamp(gaitSpeed/referenceSpeed,.32f,1.56f)/asset.takes[(int)run].duration;
+        }
+
+        void SampleStride(Gait run, float turn, float bank, int joint, out Vector3 p, out Quaternion q)
+        {
+            asset.takes[(int)run].Pose(stridePhase,joint,out p,out q);
+            if (bank <= 0 || asset.takes.Length <= (int)Gait.SprintRight) return;
+            int left = run == Gait.Walk ? (int)Gait.WalkLeft
+                : run == Gait.Canter ? (int)Gait.CanterLeft : (int)Gait.SprintLeft;
+            asset.takes[left+(turn > 0 ? 1 : 0)].Pose(stridePhase,joint,out var curvedPosition,out var curvedRotation);
+            p = Vector3.Lerp(p,curvedPosition,bank);
+            q = Quaternion.Slerp(q,curvedRotation,bank);
         }
     }
 }

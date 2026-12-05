@@ -46,6 +46,7 @@ namespace AsciiHero
             public Vector2 home, point, target;
             public Rect? pen;
             public float pace, phase, pause, call;
+            public float slopePitch, slopeRoll;
             public string model;
             public bool goose, bird, moving, ridden;
             public float radius;
@@ -144,17 +145,32 @@ namespace AsciiHero
             return nearest;
         }
 
-        internal void Ride(CampaignAnimal animal, Vector3 at, float heading, float speed, float dt, float time, float turn)
+        internal void Ride(CampaignAnimal animal, Vector3 at, float heading, float speed, float dt, float time, float turn, int pivot)
         {
             animal.point = ToMap(at);
             animal.rig.root.localPosition = at - origin;
-            animal.rig.root.localRotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
-            animal.rig.AnimateCampaign(animal.model, ref animal.phase, time, speed, dt, true, turn);
+            var yaw = Quaternion.Euler(0,heading*Mathf.Rad2Deg,0);
+            if (animal.model == "riding-horse")
+            {
+                float HeightAt(Vector3 offset)
+                {
+                    Vector3 point = at + yaw*offset;
+                    return Mathf.Clamp(OnGround(point.x,point.z).y-at.y,-.36f,.36f);
+                }
+                float pitch = Mathf.Atan2(HeightAt(Vector3.back*.72f)-HeightAt(Vector3.forward*.72f),1.44f);
+                float roll = Mathf.Atan2(HeightAt(Vector3.right*.32f)-HeightAt(Vector3.left*.32f),.64f);
+                float response = 1-Mathf.Exp(-dt*7f);
+                animal.slopePitch = Mathf.Lerp(animal.slopePitch,Mathf.Clamp(pitch*Mathf.Rad2Deg,-14,14),response);
+                animal.slopeRoll = Mathf.Lerp(animal.slopeRoll,Mathf.Clamp(roll*Mathf.Rad2Deg,-9,9),response);
+            }
+            animal.rig.root.localRotation = yaw*Quaternion.Euler(animal.slopePitch,0,animal.slopeRoll);
+            animal.rig.AnimateCampaign(animal.model, ref animal.phase, time, speed, dt, true, turn, pivot);
         }
 
         internal void ReleaseMount(CampaignAnimal animal)
         {
             animal.ridden = false; animal.moving = false;
+            animal.slopePitch = animal.slopeRoll = 0;
             animal.home = animal.target = animal.point;
             animal.pause = 1.7f;
         }

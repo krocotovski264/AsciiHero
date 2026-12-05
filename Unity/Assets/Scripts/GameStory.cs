@@ -269,7 +269,8 @@ namespace AsciiHero
         /// through a hole or a door: the picture is retyped, the other place comes in behind it
         StoryLocation mountedLocation;
         StoryLocation.CampaignAnimal campaignMount;
-        float mountedSpeed, mountedPace, mountedHeading, mountedLean;
+        float mountedSpeed, mountedPace, mountedHeading, mountedLean, mountedYawRate;
+        int mountedPivot;
         const float MountDuration = .82f, DismountDuration = .64f;
         float rideTransition;
         Vector3 rideGround, rideApproach;
@@ -306,19 +307,49 @@ namespace AsciiHero
                 ? (effort <= 1 ? walk * effort : Mathf.Lerp(walk, run, effort - 1))
                 : 0;
             float steer = 0;
+            float yawTarget = 0;
+            float yawAcceleration = horse ? 640f : 860f;
+            float angle = 0;
             if (direction.HasValue)
             {
                 var wanted = direction.Value;
                 float heading = Mathf.Atan2(wanted.x, wanted.y) * Mathf.Rad2Deg;
-                float turn = Mathf.DeltaAngle(mountedHeading, heading);
-                steer = Mathf.Clamp(turn/40f,-1,1);
-                mountedHeading = Mathf.MoveTowardsAngle(mountedHeading,heading,(horse ? 166f : 218f)*dt);
-                target *= Mathf.Lerp(1,.42f,Mathf.InverseLerp(35,110,Mathf.Abs(turn)));
+                angle = Mathf.DeltaAngle(mountedHeading,heading);
+                float absAngle = Mathf.Abs(angle);
+                if (horse)
+                {
+                    if (absAngle >= 165f && mountedPivot != 0 && Mathf.Sign(angle) != mountedPivot)
+                        angle += 360f*mountedPivot;
+                    if (absAngle >= 72f) mountedPivot = angle < 0 ? -1 : 1;
+                    else if (absAngle < 9f) mountedPivot = 0;
+                }
+                steer = Mathf.Clamp(angle/48f,-1,1);
+                float maxYaw = horse ? Mathf.Lerp(155f,95f,Mathf.InverseLerp(1.4f,6.8f,mountedPace)) : 218f;
+                if (mountedPivot != 0)
+                {
+                    // Plant the forefeet before turning through a large change of direction.
+                    target = 0;
+                    maxYaw = Mathf.Lerp(154f,35f,Mathf.InverseLerp(.25f,3.8f,mountedPace));
+                }
+                else target *= Mathf.Lerp(1f,.60f,Mathf.InverseLerp(18f,65f,absAngle));
+                yawTarget = Mathf.Sign(angle)*Mathf.Min(maxYaw,Mathf.Sqrt(2*yawAcceleration*absAngle));
             }
-            mountedLean = Mathf.Lerp(mountedLean,steer,1-Mathf.Exp(-dt*6f));
-            mountedPace = Mathf.MoveTowards(mountedPace, target, dt * (target > mountedPace ? 4.8f : 8f));
+            else mountedPivot = 0;
+
+            float previousPace = mountedPace;
+            float change = target > mountedPace ? 4.8f : mountedPivot != 0 ? 20f : 8f;
+            mountedPace = Mathf.MoveTowards(mountedPace,target,dt*change);
+            mountedYawRate = Mathf.MoveTowards(mountedYawRate,yawTarget,dt*yawAcceleration);
+            float rotation = mountedYawRate*dt;
+            if (direction.HasValue && Mathf.Sign(rotation) == Mathf.Sign(angle) && Mathf.Abs(rotation) >= Mathf.Abs(angle))
+            {
+                rotation = angle;
+                mountedYawRate = 0;
+            }
+            mountedHeading = Mathf.Repeat(mountedHeading+rotation,360f);
+            mountedLean = Mathf.Lerp(mountedLean,steer,1-Mathf.Exp(-dt*5.5f));
             player.heading = mountedHeading * Mathf.Deg2Rad;
-            return new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading)) * (mountedPace * dt);
+            return new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading)) * ((previousPace+mountedPace)*.5f*dt);
         }
 
         StoryLocation.CampaignAnimal NearbyCampaignMount()
@@ -345,7 +376,8 @@ namespace AsciiHero
                     rideGround = mountedLocation.OnGround(q.x,q.z);
                     rideDismount = true;
                     rideTransition = DismountDuration;
-                    mountedSpeed = mountedPace = 0;
+                    mountedSpeed = mountedPace = mountedYawRate = mountedLean = 0;
+                    mountedPivot = 0;
                     return;
                 }
                 ShowToast("Рядом нет места, чтобы спешиться");
@@ -354,7 +386,8 @@ namespace AsciiHero
             var mount = NearbyCampaignMount();
             if (mount == null) return;
             mountedLocation = (StoryLocation)loc; campaignMount = mount; mount.ridden = true;
-            mountedSpeed = mountedPace = mountedLean = 0;
+            mountedSpeed = mountedPace = mountedLean = mountedYawRate = 0;
+            mountedPivot = 0;
             rideApproach = pos;
             rideTransition = MountDuration;
             rideDismount = false;
@@ -370,7 +403,9 @@ namespace AsciiHero
         {
             if (campaignMount == null) return;
             mountedLocation.ReleaseMount(campaignMount);
-            campaignMount = null; mountedLocation = null; mountedSpeed = mountedPace = mountedLean = rideTransition = 0;
+            campaignMount = null; mountedLocation = null;
+            mountedSpeed = mountedPace = mountedLean = mountedYawRate = rideTransition = 0;
+            mountedPivot = 0;
             rideDismount = false;
             if (player != null)
             {

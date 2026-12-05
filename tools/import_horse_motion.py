@@ -249,13 +249,25 @@ def pack(rig, motion, intervals, height, retarget=False):
                     rotations = Rotation.from_rotvec(np.column_stack((0*yaw,-yaw,0*yaw))) * rotations
                 local.append((positions,rotations))
         matrices = np.einsum("jfab,jbc->jfac",world_poses(local),bind)
-        ground_shift = np.empty(frames)
+        lowest_hoof = np.empty(frames)
         for f in range(frames):
             y = np.einsum("nkj,nj->nk",matrices[:,f][hoof_ids,1],hoof_points)
-            ground_shift[f] = max(0,.006-(y*hoof_weights).sum(1).min())
+            lowest_hoof[f] = (y*hoof_weights).sum(1).min()
+        ground_shift = np.maximum(0,.006-lowest_hoof)
         root_positions = local[root][0].copy()
+        root_rotation = local[root][1]
+        name = animation.get("name","").lower()
+        if "canter" in name or "sprint" in name:
+            # Lift only during the clip's aerial phase. The measured clearance
+            # anchors take-off and landing to the existing hoof poses.
+            flight = np.maximum(0,lowest_hoof-.012)
+            spring = np.minimum(.11,flight*1.12)
+            ground_shift += spring
+            arc = (np.roll(spring,-1)-np.roll(spring,1))*1.65
+            pitch = np.clip(arc,-.09,.09)*np.minimum(1,spring/.06)
+            root_rotation = Rotation.from_rotvec(np.column_stack((pitch,0*pitch,0*pitch))) * root_rotation
         root_positions[:,1] += ground_shift/scale
-        local[root] = root_positions,local[root][1]
+        local[root] = root_positions,root_rotation
         for (positions,rotations),parent in zip(local,parents):
             for field in pose(positions,rotations,parent):
                 data.write(field)
