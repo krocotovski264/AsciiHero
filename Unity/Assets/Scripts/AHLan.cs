@@ -33,7 +33,7 @@ namespace AsciiHero
             public string kind, id, region, text, token;
             public string[] receipts;
             public float x, y, z, heading, pace;
-            public int number,mount,activity;
+            public int number,mount,activity,armour;
             public bool flag,guard,dash;
         }
 

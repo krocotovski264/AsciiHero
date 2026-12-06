@@ -106,6 +106,7 @@ namespace AsciiHero
         public readonly List<Rect> bridgeFootprints = new List<Rect>();
         public struct LayoutProp { public string kind; public Rect rect; public float yaw; }
         public bool authoredLayout, interior, rockOutline;
+        internal bool floorOnly;
         public float authoredRelief;
         public Vector2 layoutSpawn;
         public readonly List<LayoutProp> layoutProps = new List<LayoutProp>();
@@ -294,7 +295,7 @@ namespace AsciiHero
         public static System.Collections.IEnumerator BuildCo(StoryLocation[] o, Mats mats, StoryMap map, string region, HashSet<long> tileSet, bool withCircles, List<StoryPassage> allPassages, Vector3 at, int seed, bool outdoor = false, HashSet<long> mountainTiles = null)
         {
             float tb = Time.realtimeSinceStartup;
-            var L = new StoryLocation { map = map, region = region, rnd = new System.Random(seed), id = "story:" + region, outdoor = outdoor, useVis = !outdoor, mountain = mountainTiles, margin = outdoor ? 11 : 3 };
+            var L = new StoryLocation { map = map, region = region, rnd = new System.Random(seed), id = "story:" + region, outdoor = outdoor, useVis = !outdoor && !map.floorOnly, mountain = mountainTiles, margin = outdoor ? 11 : 3 };
             L.root = new GameObject("Story_" + region);
             foreach (var t in map.tiles)
             {
@@ -303,6 +304,7 @@ namespace AsciiHero
                 L.myTiles.Add(t);
                 L.tileIndex[key] = t;
             }
+            if (map.floorOnly) L.margin = 0;
             if (withCircles) L.myCircles.AddRange(map.circles);
             foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             o[0] = L;
@@ -508,6 +510,7 @@ namespace AsciiHero
             }
             blocks.Clear();
             tLog += Lap("пол"); yield return null;
+            if (map.floorOnly) yield break;
             Fields(); tLog += Lap("поля"); yield return null;
             if (!map.interior || map.rockOutline) yield return Rock(mats);
             tLog += Lap("скала");

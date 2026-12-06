@@ -263,12 +263,16 @@ namespace AsciiHero
 
         // ---------------------------------------------------------------- armour piles
         /// one pile: a breastplate marks the spot, the pieces it holds (limbs l in 'have') lie around it
-        public static ArmourPile Pile(Mats mats, Transform T, Vector3 pos, float yaw, IList<int> have)
+        public static ArmourPile Pile(Mats mats, Transform T, Vector3 pos, float yaw, IList<int> have, bool marker = true)
         {
             var pile = new ArmourPile { pos = pos, root = new GameObject("ArmourPile") };
             var P = pile.root.transform; P.SetParent(T, false); P.localPosition = pos; P.localRotation = Quaternion.Euler(0, yaw, 0);
-            var chest = MeshGen.Obj(MeshGen.Sphere(0.2f, 10, 6, Mathf.PI / 2), mats["PLATE"], P, new Vector3(0, 0.02f, 0), Quaternion.identity); chest.transform.localScale = new Vector3(1, 0.8f, 1.3f);
-            MeshGen.Obj(MeshGen.Box(0.34f, 0.04f, 0.05f), mats["LEATHER2"], P, new Vector3(0, 0.12f, 0.2f), Quaternion.identity);
+            if (marker)
+            {
+                var chest = MeshGen.Obj(MeshGen.Sphere(0.2f, 10, 6, Mathf.PI / 2), mats["PLATE"], P, new Vector3(0, 0.02f, 0), Quaternion.identity);
+                chest.transform.localScale = new Vector3(1, 0.8f, 1.3f);
+                MeshGen.Obj(MeshGen.Box(0.34f, 0.04f, 0.05f), mats["LEATHER2"], P, new Vector3(0, 0.12f, 0.2f), Quaternion.identity);
+            }
             foreach (int l in have)
             {
                 GameObject g;

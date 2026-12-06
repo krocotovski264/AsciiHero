@@ -1182,6 +1182,7 @@ namespace AsciiHero
             sceneCam.fieldOfView = 36; ascii.exposure = 1; ascii.actorBoost = 0; Shader.SetGlobalFloat("_AsciiLod", 1); Shader.SetGlobalFloat("_GlyphFarRef", 0);
             ApplyEditorAmbient();
             SetShadowDistance(14);
+            EndArmorTest();
         }
         void ApplyEditorAmbient() { Sky.Neutral(); SetAmbient(Mats.Hex(0xc8d4ff) * 0.3f, Mats.Hex(0x7c7c8c) * 0.3f, Mats.Hex(0x302418) * 0.3f); }
         static void SetAmbient(Color sky, Color equator, Color ground)
@@ -1284,6 +1285,7 @@ namespace AsciiHero
                 if (Button(new Rect(cx - bw / 2, y + bh + 12 * k, bw, bh), "ИГРАТЬ ПО СЕТИ")) { menuPage=LanMenu; lanStatus=""; }
                 if (Button(new Rect(cx + bw / 2 + 12*k, y + bh + 12*k, bw*.72f, bh), "СОХРАНЕНИЯ",false,sSmallBtn())) { menuPage = 3; saveMode = 0; saveInfoDirty = true; }
                 if (Button(new Rect(cx - bw / 2, y + 2 * (bh + 12 * k), bw, bh), "НАСТРОЙКИ")) menuPage = 1;
+                if (Button(new Rect(cx + bw / 2 + 12*k, y + 2 * (bh + 12*k), bw*.72f, bh), "ТЕСТ БРОНИ",false,sSmallBtn())) StartArmorTest();
                 if (Button(new Rect(cx - bw / 2, y + 3 * (bh + 12 * k), bw, bh), "БЕСТИАРИЙ")) { menuPage = 4; bestScroll = 0; }
                 if (Button(new Rect(cx - bw / 2, y + 4 * (bh + 12 * k), bw, bh), "ВЫХОД")) Application.Quit();
                 if (Button(new Rect(safe.xMax - 124 * k, bottom - 26 * k, 114 * k, 24 * k), "Разработчики")) menuPage = 2;
@@ -1549,6 +1551,7 @@ namespace AsciiHero
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             LanGameTick(dt);
             if (loadBusy) return;
+            if (armorTest != null) ArmorTestTick();
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
             if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
@@ -2077,7 +2080,8 @@ namespace AsciiHero
             if (campaignMount != null) mountedLocation.Ride(campaignMount, pos, player.heading, mountedSpeed, dt, tNow, mountedLean, mountedPivot);
             float facing = campaignMount == null ? player.heading - player.spinYaw + idleYaw : player.heading;
             hero.go.transform.rotation = Quaternion.Euler(0, facing * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
-            loc.Update(tNow); Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow);
+            loc.Update(tNow);
+            if (armorTest == null) { Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow); }
             StoryUpdate(dt);
             if (loadBusy) return;
             // the lake: every step in the water sends out a ring (standing still, now and then a small one)
@@ -2801,6 +2805,7 @@ namespace AsciiHero
         void WorldUI(float W, float H, float L, float T)
         {
             if (invOpen) { PocketUI(W, H); return; }
+            if (armorTest != null) { ArmorTestGUI(); return; }
             if (!IsFishing)
             {
                 StoryGUI(W, H);
@@ -3370,7 +3375,7 @@ namespace AsciiHero
                     uiAlpha = small; GUI.color = new Color(1, 1, 1, small);
                     if (pocketItem == null)
                     for (int d = 0; d < 3; d++) { float dx = gr.center.x + (d - 1) * 14 * k; Fill(new Rect(dx - 3 * k, gr.y - 12 * k, 6 * k, 6 * k), d == pocketPage ? new Color(0.78f, 0.5f, 1f, 0.95f) : new Color(0.4f, 0.36f, 0.52f, 0.7f)); }
-                    if (setDev && Button(new Rect(lp.x, lp.yMax - 18 * k, lp.width, 18 * k), "урон −10%", false, sSmallBtn()) && listLive) { Damage(10); if (projActor != null) projActor.SetLimbs(limbs); }
+                    if (armorTest == null && setDev && Button(new Rect(lp.x, lp.yMax - 18 * k, lp.width, 18 * k), "урон −10%", false, sSmallBtn()) && listLive) { Damage(10); if (projActor != null) projActor.SetLimbs(limbs); }
                 }
                 // the game's own buttons: spheres of smoke in a column on the left (a press bursts the smoke first)
                 {
@@ -3379,6 +3384,7 @@ namespace AsciiHero
                     for (int b2 = 0; b2 < 4; b2++)
                     {
                         if (!Button(PocketBtn(W, H, b2), BT[b2], false, sSmallBtn()) || !live) continue;
+                        if (armorTest != null && b2 < 2) { ShowToast("Тестовый мир не сохраняется"); continue; }
                         if (lan!=null && b2==0) { SaveGame(AUTO); ShowToast(lanHost ? "Сетевой мир сохранён" : "Хосту отправлен прогресс"); }
                         else if (lan!=null && b2==1) ShowToast("Сетевой мир загружает хост в лобби");
                         else if (b2 == 0) { saveMode = 1; menuPage = 3; menuFromWorld = true; saveInfoDirty = true; }
@@ -3488,6 +3494,7 @@ namespace AsciiHero
 
         void SaveGame(int i)
         {
+            if (armorTest != null) return;
             if (lan!=null)
             {
                 if (lanHost) { LanFlushArea(); LanSave(); }

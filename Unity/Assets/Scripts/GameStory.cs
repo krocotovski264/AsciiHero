@@ -186,10 +186,11 @@ namespace AsciiHero
         /// put the hero into one of the story's places (the others are switched off, as they are)
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
+            string previousRegion = LanRegion;
             LanFlushArea();
             EndFishing();
             ReleaseCampaignMount();
-            SaveCfg();
+            if (armorTest == null) SaveCfg();
             story = true; world = true;
             if (tavern != null) { tavern.SetActive(false); bartenderChar.go.SetActive(false); }
             foreach (var l in outdoor) l.SetActive(false);
@@ -207,6 +208,7 @@ namespace AsciiHero
             StoryLight(true);
             L.focus = pos - L.origin; L.CullNow(); visT = 0;
             ShowToast(L.TitleAt(pos));
+            ArmorTestRegionChanged(previousRegion, L);
             LanRegionChanged();
         }
         /// the light follows the ground under the hero: dark caves (his own glow), the night meadow, the warm inn
@@ -1870,6 +1872,7 @@ namespace AsciiHero
                 if (SL.useVis) { Vector4 vr; var tex = SL.VisUpdate(pos, out vr); Shader.SetGlobalTexture("_VisTex", tex); Shader.SetGlobalVector("_VisRect", vr); Shader.SetGlobalFloat("_VisOn", 1); }
                 else Shader.SetGlobalFloat("_VisOn", 0);
             }
+            if (armorTest != null) { StoryPassages(dt); return; }
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
             HeroHitsFoes(); LanRemotePvP();
@@ -2205,7 +2208,7 @@ namespace AsciiHero
         float autoT, lastAuto = -99; bool autoAfterScene;
         void AutoSave(bool immediate = false)
         {
-            if (!story || !world || hp <= 0 || (!immediate && Time.time - lastAuto < 3f)) return;
+            if (armorTest != null || !story || !world || hp <= 0 || (!immediate && Time.time - lastAuto < 3f)) return;
             lastAuto = Time.time; SaveGame(AUTO);
         }
         /// what the story keeps in a save: the scenes seen, the choices made, the dead, the chests opened, the skull

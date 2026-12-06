@@ -36,7 +36,7 @@ namespace AsciiHero
 
         void LanFlushArea()
         {
-            if (lan==null || LanRegion==null || !LanSimulatesArea) return;
+            if (armorTest != null || lan==null || LanRegion==null || !LanSimulatesArea) return;
             var state=LanCaptureArea();
             if (lanHost) LanReceiveArea(lanId,state);
             else lan.Send(1,new Packet { kind="area",region=state.region,text=JsonUtility.ToJson(state) });
@@ -150,6 +150,11 @@ namespace AsciiHero
                     model.go.transform.position=target;
                     actor=new LanAvatar { hero=model,motion=new MotionActor(model) };
                     lanAvatars.Add(p.id,actor);
+                }
+                if (armorTest != null && actor.armour != p.armour)
+                {
+                    actor.armour = p.armour;
+                    actor.motion.SetLimbs(ArmorTestLimbs(p.armour));
                 }
                 var transform=actor.hero.go.transform;
                 bool visible=p.number>0 && (target-pos).sqrMagnitude<45*45;
