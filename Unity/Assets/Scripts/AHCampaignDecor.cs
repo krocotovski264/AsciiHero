@@ -129,6 +129,15 @@ namespace AsciiHero
             }
         }
 
+        internal int LanMountIndex(CampaignAnimal animal) => campaignAnimals.IndexOf(animal)+1;
+
+        internal CampaignAnimal LanMount(int index)
+        {
+            if (index<1 || index>campaignAnimals.Count) return null;
+            var animal=campaignAnimals[index-1];
+            return animal.model=="riding-horse" || animal.model=="rideable-pig" ? animal : null;
+        }
+
         internal CampaignAnimal MountNear(Vector3 world)
         {
             CampaignAnimal nearest = null;

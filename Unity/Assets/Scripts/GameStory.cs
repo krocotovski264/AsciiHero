@@ -143,6 +143,7 @@ namespace AsciiHero
 
         void StartStory()
         {
+            if (LanStartStory()) return;
             if (sLast != null && sDone.Contains("wake")) { StoryGo(sLast, sLastPos, sLastHeading); return; }
             RunLoading("Загрузка пещеры", () =>
             {
@@ -185,6 +186,7 @@ namespace AsciiHero
         /// put the hero into one of the story's places (the others are switched off, as they are)
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
+            LanFlushArea();
             EndFishing();
             ReleaseCampaignMount();
             SaveCfg();
@@ -205,6 +207,7 @@ namespace AsciiHero
             StoryLight(true);
             L.focus = pos - L.origin; L.CullNow(); visT = 0;
             ShowToast(L.TitleAt(pos));
+            LanRegionChanged();
         }
         /// the light follows the ground under the hero: dark caves (his own glow), the night meadow, the warm inn
         // ---- the clock: the game starts in the evening of the first day of summer ----
@@ -853,15 +856,17 @@ namespace AsciiHero
                 var f = foes[i]; if (f.L != L || f.gone) continue;
                 if (f.grabber) { UpdateGrabber(f, dt); continue; }
                 // far from the hero they sleep (switched off: no thinking, no skinning)
-                bool near = (new Vector2(f.p.x - pos.x, f.p.z - pos.z)).magnitude < 30f || f.noticed && !f.Dead;
+                var remote=LanNearestEnemyTarget(f.p);
+                var target=remote==null ? pos : new Vector3(remote.x,remote.y,remote.z);
+                bool near = (new Vector2(f.p.x - target.x, f.p.z - target.z)).magnitude < 30f || f.noticed && !f.Dead;
                 if (f.ch.go.activeSelf != near) f.ch.go.SetActive(near);
                 if (!near) continue;
                 if (f.Dead) { DeadPose(f, dt); continue; }
                 if (f.sleeping) continue;
                 f.t += dt; f.cd -= dt; f.dodgeCd -= dt; f.parryCd -= dt; f.barkCd -= dt; f.stagger -= dt; f.think -= dt; f.guardT -= dt;
-                var me = new Vector2(f.p.x, f.p.z); var toH = hp2 - me; float dist = toH.magnitude;
+                var me = new Vector2(f.p.x, f.p.z); var toH = new Vector2(target.x,target.z) - me; float dist = toH.magnitude;
                 var fwd = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
-                bool alive = hp > 0 && respawnT <= 0;
+                bool alive = remote!=null || hp > 0 && respawnT <= 0;
                 Vector2? dir2 = null; float mag = 0; Vector2? lockP = null;
                 Vector2 retreat = Vector2.zero;
                 bool repelled = f.kind == "zombie" && f.id != "heavy_knight" && L.InsideCampaignWard(f.p, out retreat);
@@ -880,9 +885,9 @@ namespace AsciiHero
                 else
                 {
                     // seeing: in front, near enough, nothing between (walls hide him); close by he is heard
-                    bool sees = alive && dist < SEE_R && (Vector2.Dot(fwd, toH / Mathf.Max(dist, 0.01f)) > SEE_COS || dist < 2.2f) && L.SightW(f.p + Vector3.up, pos + Vector3.up);
+                    bool sees = alive && dist < SEE_R && (Vector2.Dot(fwd, toH / Mathf.Max(dist, 0.01f)) > SEE_COS || dist < 2.2f) && L.SightW(f.p + Vector3.up, target + Vector3.up);
                     if (f.Boss && alive && dist < 7f) sees = true;          // (keen smell: the chief smells the hero through the rock)
-                    if (sees) { if (!f.noticed) Notice(f); f.seenT = 0; f.lastSeen = pos; } else f.seenT += dt;
+                    if (sees) { if (!f.noticed) Notice(f); f.seenT = 0; f.lastSeen = target; } else f.seenT += dt;
                     if (f.noticed && f.seenT > (f.Boss ? 15 : 6)) { f.noticed = false; f.goal = f.lastSeen; f.state = 2; }
                     if (!alive) f.noticed = false;
                     if (f.noticed) Fight(f, dist, toH, fwd, dt, ref dir2, ref mag, ref lockP);
@@ -892,7 +897,7 @@ namespace AsciiHero
                 Vector2 extra = Vector2.zero;
                 if (f.leapT > 0) { f.leapT -= dt; extra = f.leapV * dt; f.leapV *= Mathf.Exp(-dt * 5); }
                 if (f.stagger > 0) { dir2 = null; mag = 0; }
-                if (f.dDur > 0) { dir2 = null; mag = 0; lockP = new Vector2(pos.x, pos.z); }
+                if (f.dDur > 0) { dir2 = null; mag = 0; lockP = new Vector2(target.x,target.z); }
                 if (L.outdoor) FoeFooting(f.act, f.p);
                 var dd = f.act.Locomotion(dt, dir2, mag, lockP, me, q => FoeCollide(f, q));
                 dd += f.act.TakeAttackDrift() + extra;
@@ -910,7 +915,7 @@ namespace AsciiHero
                 f.act.Animate(tNow, dt);
                 if (f.kind != "zombie") RatBody(f, dist, dt);
                 if (f.bones != null) f.bones.Follow();
-                if (!repelled && f.kind != "drunk") { StrikeHero(f, dist, toH); Bite(f, dist, toH, dt); }
+                if (!repelled && f.kind != "drunk") { StrikeHero(f,dist,toH,remote); Bite(f,dist,toH,dt,remote); }
             }
             // the hero is pushed out of the living
             foreach (var f in foes)
@@ -1446,23 +1451,29 @@ namespace AsciiHero
         }
         void Leap(Foe f, Vector2 d, float sp) { f.leapV = d.normalized * sp; f.leapT = 0.28f; SpawnPuff(f.p + Vector3.up * 0.3f, 0.04f, Vector3.zero, 0.4f); Sound("cloth", 0.5f, f.p); }
 
-        void Bite(Foe f, float dist, Vector2 toH, float dt)
+        void Bite(Foe f, float dist, Vector2 toH, float dt, LanTransport.Message remote)
         {
             if (f.biteT < 0) return;
             f.biteT -= dt; if (f.biteT > 0) return; f.biteT = -1;
+            if (remote!=null)
+            {
+                if (dist<=1.2f) LanEnemyStrike(f,remote,f.Boss ? 7 : 5);
+                return;
+            }
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
             if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("block_clash", 0.5f, f.p); f.stagger = 0.4f; return; }
             Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
         /// the dash goes under it
-        void StrikeHero(Foe f, float dist, Vector2 toH)
+        void StrikeHero(Foe f, float dist, Vector2 toH, LanTransport.Message remote)
         {
-            if (!f.act.Cutting || f.swingHit || hp <= 0 || respawnT > 0) return;
+            if (!f.act.Cutting || f.swingHit || remote==null && (hp <= 0 || respawnT > 0)) return;
             float reach = f.act.Reach * (f.Boss ? 1.15f : f.kind == "zombie" ? 1f : 0.85f);
             var fwd = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
             if (dist > reach || Vector2.Dot(fwd, toH / Mathf.Max(dist, 0.01f)) < 0.3f) return;
             f.swingHit = true;
+            if (remote!=null) { LanEnemyStrike(f,remote,f.kind=="zombie" ? 10 : 8); return; }
             if (dashT < DASH_T + 0.15f) return;           // under the dash
             bool blocked = player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f));
             int dmg = f.kind == "zombie" ? 10 : 8;
@@ -1496,34 +1507,42 @@ namespace AsciiHero
                 else if (Vector2.Dot(hf,toward) < .3f && !player.Around) continue;
                 if (dist > reach) continue;
                 player.atkHits.Add(1000 + i);
-                if (f.leapT > 0.1f) continue;                // he is out of the way
-                if (f.kind == "drunk")
-                {
-                    f.kind = "rat"; f.sleeping = false; f.act.StopCut();
-                    f.ch.go.transform.rotation = Quaternion.Euler(0, f.act.heading * Mathf.Rad2Deg, 0);
-                }          // you hit him, he fights
-                var ff = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
-                if (f.act.guardHeld && Vector2.Dot(ff, -d / Mathf.Max(dist, 0.01f)) > 0.3f)
-                {   // parried: steel on steel, and he answers at once
-                    Sound("block_clash", 0.9f, f.p); SpawnPuff((f.p + pos) / 2 + Vector3.up * 1.2f, 0.03f, Vector3.up, 0.3f);
-                    f.guardT = 0; f.act.guardHeld = false;
-                    if (f.parryRiposte || !f.Boss) { f.cd = 0; f.combo = 1; f.act.StartAttack(); f.swingHit = false; }      // parried: answered at once
-                    else f.cd = 0.3f;                                                                                       // only blocked
-                    player.combatT = Mathf.Max(player.combatT, 1);
-                    continue;
-                }
-                int dmg = cfg.weapon == "none" ? 6 : 10;
-                f.hp -= dmg; f.stagger = f.Boss ? 0.12f : 0.35f; Sound("hit_flesh", 0.7f, f.p);
-                if (!f.noticed) Notice(f);
-                if (f.Boss) mind.Hit();
-                f.lastSeen = pos; f.seenT = 0;
-                if (!f.Boss && !f.hurtBark && f.kind == "rat" && Random.value < 0.6f) { f.hurtBark = true; Bark(f.ch.go.transform, "rat_hurt"); }
-                if (f.Dead && f.kind == "zombie" && !f.fortitudeUsed && Random.value < 0.5f)
-                {   // undead fortitude: it should be down, and it is not (once)
-                    f.fortitudeUsed = true; f.hp = 1; f.stagger = 1.2f; Bark(f.ch.go.transform, "zombie_moan"); continue;
-                }
-                if (f.Dead) Die(f);
+                if (LanSimulatesArea) HitStoryFoe(f,pos,cfg.weapon=="none" ? 6 : 10);
+                else LanSendAction("strike",f.id);
             }
+        }
+
+        void HitStoryFoe(Foe f,Vector3 attacker,int dmg)
+        {
+            var d=new Vector2(f.p.x-attacker.x,f.p.z-attacker.z);
+            float dist=d.magnitude;
+            if (f.leapT > 0.1f) return;                // he is out of the way
+            if (f.kind == "drunk")
+            {
+                f.kind = "rat"; f.sleeping = false; f.act.StopCut();
+                f.ch.go.transform.rotation = Quaternion.Euler(0, f.act.heading * Mathf.Rad2Deg, 0);
+            }          // you hit him, he fights
+            var ff = new Vector2(Mathf.Sin(f.act.heading), Mathf.Cos(f.act.heading));
+            if (f.act.guardHeld && Vector2.Dot(ff, -d / Mathf.Max(dist, 0.01f)) > 0.3f)
+            {   // parried: steel on steel, and he answers at once
+                Sound("block_clash", 0.9f, f.p); SpawnPuff((f.p + attacker) / 2 + Vector3.up * 1.2f, 0.03f, Vector3.up, 0.3f);
+                f.guardT = 0; f.act.guardHeld = false;
+                if (f.parryRiposte || !f.Boss) { f.cd = 0; f.combo = 1; f.act.StartAttack(); f.swingHit = false; }      // parried: answered at once
+                else f.cd = 0.3f;                                                                                       // only blocked
+                player.combatT = Mathf.Max(player.combatT, 1);
+                return;
+            }
+
+            f.hp -= dmg; f.stagger = f.Boss ? 0.12f : 0.35f; Sound("hit_flesh", 0.7f, f.p);
+            if (!f.noticed) Notice(f);
+            if (f.Boss) mind.Hit();
+            f.lastSeen = attacker; f.seenT = 0;
+            if (!f.Boss && !f.hurtBark && f.kind == "rat" && Random.value < 0.6f) { f.hurtBark = true; Bark(f.ch.go.transform, "rat_hurt"); }
+            if (f.Dead && f.kind == "zombie" && !f.fortitudeUsed && Random.value < 0.5f)
+            {   // undead fortitude: it should be down, and it is not (once)
+                f.fortitudeUsed = true; f.hp = 1; f.stagger = 1.2f; Bark(f.ch.go.transform, "zombie_moan"); return;
+            }
+            if (f.Dead) Die(f);
         }
         void Die(Foe f)
         {
@@ -1620,23 +1639,48 @@ namespace AsciiHero
                     continue;
                 }
                 if (new Vector2(c.p.x - pos.x, c.p.z - pos.z).magnitude > 1.3f || hp <= 0) continue;
-                c.open = true;
-                if (c.lid == null)
+                if (LanSimulatesArea) OpenStoryChest(c,true);
+                else if (!lanPendingLoot.TryGetValue(c.id,out var last) || Time.unscaledTime-last>.7f)
                 {
-                    c.go.SetActive(false);
-                    inventory.Add(c.name);
-                    ShowToast("Подобрано: " + c.name);
-                    Sound("cloth", .5f, c.p);
-                    continue;
+                    lanPendingLoot[c.id]=Time.unscaledTime;
+                    LanSendAction("loot",c.id);
                 }
-                Sound("door_open", 0.5f, c.p);
-                if (c.name.Contains("оружием")) { Play("weapon_chest"); if (cfg.weapon == "none") SetWeapon("sword"); inventory.Add("Записка о Большой Крысе"); }
-                else if (c.name.Contains("Зелья")) { RestoreBody(); ShowToast("Зелья: доспех цел, целостность 100%"); }
-                else if (c.name.Contains("шлемом")) { inventory.Add("Шлем крысолюдов"); ShowToast("Найден шлем крысолюдов"); }
-                else if (c.name.Contains("драгоценност")) { inventory.Add("Драгоценности"); ShowToast("Драгоценности"); }
-                else if (c.name.Contains("алкогол")) { inventory.Add("Бутыль крысиного пойла"); ShowToast("Бутыль крысиного пойла"); }
-                else { inventory.Add("Вещица из трактира"); ShowToast("Подобрано: вещица"); }
             }
+        }
+
+        string OpenStoryChest(Chest c,bool award)
+        {
+            c.open=true;
+            savedOpenChests.Add(c.id);
+            string item;
+            if (c.lid==null)
+            {
+                c.go.SetActive(false);
+                Sound("cloth",.5f,c.p);
+                item=c.name;
+            }
+            else
+            {
+                Sound("door_open",.5f,c.p);
+                if (c.name.Contains("оружием")) { Play("weapon_chest"); item="Записка о Большой Крысе"; }
+                else if (c.name.Contains("Зелья")) item="@restore";
+                else if (c.name.Contains("шлемом")) item="Шлем крысолюдов";
+                else if (c.name.Contains("драгоценност")) item="Драгоценности";
+                else if (c.name.Contains("алкогол")) item="Бутыль крысиного пойла";
+                else item="Вещица из трактира";
+            }
+            if (award)
+            {
+                if (lan!=null) LanReward(new LanTransport.Message { region=LanRegion,text=item });
+                else if (item=="@restore") { RestoreBody(); ShowToast("Зелья: доспех цел, целостность 100%"); }
+                else
+                {
+                    if (item=="Записка о Большой Крысе" && cfg.weapon=="none") SetWeapon("sword");
+                    inventory.Add(item);
+                    ShowToast("Подобрано: "+item);
+                }
+            }
+            return item;
         }
         void UpdateSkull(float dt)
         {
@@ -1735,6 +1779,7 @@ namespace AsciiHero
 
         void Play(string id)
         {
+            if (LanGuestOnly) return;
             DScene s; if (!scenes.TryGetValue(id, out s) || sDone.Contains(id)) return;
             if (s.tier == 0) { sDone.Add(id); return; }
             sDone.Add(id);
@@ -1827,10 +1872,15 @@ namespace AsciiHero
             }
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
-            HeroHitsFoes(); UpdateFoes(dt); UpdateKnives(dt); UpdateFolk(dt); UpdateChests(dt); UpdateSkull(dt);
-            StoryTriggers(); StoryPassages(dt);
+            HeroHitsFoes(); LanRemotePvP();
+            if (LanSimulatesArea) { UpdateFoes(dt); UpdateKnives(dt); UpdateFolk(dt); }
+            else LanDrawArea(dt);
+            UpdateChests(dt); UpdateSkull(dt);
+            if (!LanGuestOnly) StoryTriggers();
+            StoryPassages(dt);
             if (loadBusy) return;
-            UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt);
+            if (!LanGuestOnly) { UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt); }
+            else LanGuestStoryTravel();
             hero.go.transform.position = pos + Vector3.down * heroSink;
         }
 
@@ -1858,11 +1908,17 @@ namespace AsciiHero
                 var old = GUI.color; GUI.color = new Color(1, 1, 1, a); GUI.Label(r, b.text, sBark); GUI.color = old;
             }
             // the skull lies near: take it
-            if (!sHasSkull && NearSkull() && (sDir == null || sDir.s.id != "skull"))
+            if (!LanGuestOnly && !sHasSkull && NearSkull() && (sDir == null || sDir.s.id != "skull"))
                 if (Button(new Rect(W / 2 - 80 * k, H * 0.62f, 160 * k, 34 * k), "ВЗЯТЬ ЧЕРЕП")) TakeSkull();
             if (sDir == null && (campaignMount != null || NearbyCampaignMount() != null) &&
                 Button(new Rect(W/2-91*k, H*.72f, 182*k, 34*k), campaignMount != null ? "СПЕШИТЬСЯ" : "СЕСТЬ ВЕРХОМ"))
                 ToggleCampaignMount();
+            if (LanGuestOnly && LanRegion==lanCaptionRoom && !string.IsNullOrEmpty(lanCaption))
+            {
+                var subtitle=new Rect(W*.20f,H-78*k,W*.60f,54*k);
+                Smoke(subtitle,false,0,.85f);
+                GUI.Label(subtitle,lanCaption,sSub);
+            }
             if (sDir == null || sDir.line == null) return;
             // subtitles: who, what; a tap moves on (in the guided and full scenes)
             var L2 = sDir.line; float y = H - (letter > 0.5f ? H * 0.11f : 0) - 92 * k;
@@ -2179,7 +2235,7 @@ namespace AsciiHero
             ResetStory();
             sLast = null; gameClock = Sky.DAY_S * 0.585f; inventory.Clear(); RestoreBody();
             yorickIdleN = 0; yorickFirstLimb = false; yorickLost2.Clear(); autoT = 0;
-            PlayerPrefs.SetInt("char_made", 0); PlayerPrefs.Save();
+            if (lan==null) { PlayerPrefs.SetInt("char_made",0); PlayerPrefs.Save(); }
             inMenu = false; menuPage = 0;
         }
 

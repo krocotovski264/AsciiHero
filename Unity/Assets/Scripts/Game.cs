@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.69 · Unity";
+        public const string VERSION = "beta 0.1.70 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -659,9 +659,23 @@ namespace AsciiHero
                 ShowToast("Подобрано: " + Character.LIMB_NAME[l] + " (цела, но уже разбивалась)\nЦелостность " + hp + "%"); Sound("cloth", 0.5f, pos);
                 break;
             }
-            foreach (var p in loc.piles)
+            for (int pileIndex=0;pileIndex<loc.piles.Count;pileIndex++)
             {
+                var p=loc.piles[pileIndex];
                 if ((new Vector2(pos.x - p.pos.x - loc.origin.x, pos.z - p.pos.z - loc.origin.z)).magnitude > 0.95f) continue;
+                if (!LanSimulatesArea)
+                {
+                    if (lanConfirmedRegion!=LanRegion) continue;
+                    for (int i=0;i<5;i++)
+                    {
+                        if (limbs[i] || p.items[i]==null) continue;
+                        string key="@pile:"+pileIndex+":"+i;
+                        if (lanPendingLoot.TryGetValue(key,out var last) && Time.unscaledTime-last<.7f) continue;
+                        lanPendingLoot[key]=Time.unscaledTime;
+                        LanSendAction("pile",pileIndex.ToString(),i);
+                    }
+                    continue;
+                }
                 string got = "";
                 for (int l = 0; l < 5; l++)
                     if (!limbs[l] && p.Take(l)) { integrity.RestorePiece(l, true); got += (got.Length > 0 ? ", " : "") + Character.LIMB_NAME[l]; }      // (a new piece: whole, never broken)
@@ -997,6 +1011,7 @@ namespace AsciiHero
         }
         void SaveCfg()
         {
+            if (lan!=null) return;
             PlayerPrefs.SetString("ascii_hero3d", cfg.sex + "|" + cfg.build + "|" + cfg.height.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + cfg.armor + "|" + cfg.weapon);
             if (cfg.body != null)
             {
@@ -1247,10 +1262,11 @@ namespace AsciiHero
             if (menuPage != 0)
             {   // the pages lie on a cloud of smoke, their buttons part of it; 'back' is a puff of its own, left of the cloud
                 Smoke(new Rect(cx - 300 * k, top + 30 * k, 600 * k, bottom - top - 30 * k), false, 0, 0.95f);
-                if (Button(new Rect(cx - 300 * k - 120 * k, top + 46 * k, 104 * k, 30 * k), "< НАЗАД")) { menuPage = 0; menuFromWorld = false; return; }
+                if (Button(new Rect(cx - 300 * k - 120 * k, top + 46 * k, 104 * k, 30 * k), "< НАЗАД")) { if (menuPage==LanMenu) LanClose(false); menuPage = 0; menuFromWorld = false; return; }
                 smokeFlat = true;
             }
             GUI.Label(new Rect(cx - 250 * k, top, 500 * k, 50 * k), "ASCII HERO", sBig);
+            if (menuPage==LanMenu) { LanMenuUI(cx,top,bottom); return; }
             if (menuPage == 0)
             {
                 float bw = 230 * k, bh = 40 * k, y = top + 80 * k;
@@ -1265,7 +1281,8 @@ namespace AsciiHero
                 }
                 else if (Button(new Rect(cx - bw / 2, y, bw, bh), "ИГРАТЬ")) NewGame();
                 if (setDev && Button(new Rect(cx + bw / 2 + 10 * k, y, 120 * k, bh), "ТЕСТ. МИР", false, sSmallBtn())) inMenu = false;
-                if (Button(new Rect(cx - bw / 2, y + bh + 12 * k, bw, bh), "СОХРАНЕНИЯ")) { menuPage = 3; saveMode = 0; saveInfoDirty = true; }
+                if (Button(new Rect(cx - bw / 2, y + bh + 12 * k, bw, bh), "ИГРАТЬ ПО СЕТИ")) { menuPage=LanMenu; lanStatus=""; }
+                if (Button(new Rect(cx + bw / 2 + 12*k, y + bh + 12*k, bw*.72f, bh), "СОХРАНЕНИЯ",false,sSmallBtn())) { menuPage = 3; saveMode = 0; saveInfoDirty = true; }
                 if (Button(new Rect(cx - bw / 2, y + 2 * (bh + 12 * k), bw, bh), "НАСТРОЙКИ")) menuPage = 1;
                 if (Button(new Rect(cx - bw / 2, y + 3 * (bh + 12 * k), bw, bh), "БЕСТИАРИЙ")) { menuPage = 4; bestScroll = 0; }
                 if (Button(new Rect(cx - bw / 2, y + 4 * (bh + 12 * k), bw, bh), "ВЫХОД")) Application.Quit();
@@ -1512,8 +1529,10 @@ namespace AsciiHero
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, ftBuf) > 0 && ftBuf[0].cpuFrameTime > 0) { fFtFrame = true; fMain += ftBuf[0].cpuMainThreadFrameTime; fGpu += ftBuf[0].gpuFrameTime; fFt++; }
         }
+        void OnApplicationQuit() { if (lan!=null) LanClose(false); }
         void OnDestroy()
         {
+            lan?.Dispose();
             if (ascii != null) ascii.Dispose();
             if (mapTex != null) Destroy(mapTex);
             if (mapMat != null) Destroy(mapMat);
@@ -1527,8 +1546,9 @@ namespace AsciiHero
             InputHub.Poll();
             LogHub.Pump();
             if (!ready) { HandlePointers(0); return; }
-            if (loadBusy) return;
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
+            LanGameTick(dt);
+            if (loadBusy) return;
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
             if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
@@ -1548,6 +1568,7 @@ namespace AsciiHero
                     }
                     else OpenBackpack();
                 }
+                else if (lan!=null || menuPage==LanMenu) { LanClose(true); inMenu=true; menuPage=0; }
                 else Application.Quit();
             }
 
@@ -2763,9 +2784,9 @@ namespace AsciiHero
             float bw2 = (cw - 6 * k) / 2;
             float bw3 = (cw - 24 * k) / 5;
             if (Button(new Rect(x0, bottom, setDev ? (cw - 30 * k) / 6 : bw3, 32 * k), "СЛУЧ.")) Randomize();
-            if (!setDev)
+            if (!setDev || lanCreatingHero)
             {   // the game: the first location (the test places are the developer's)
-                if (Button(new Rect(x0 + bw3 + 6 * k, bottom, cw - bw3 - 6 * k, 32 * k), "В ПУТЬ ▶", true)) { PlayerPrefs.SetInt("char_made", 1); PlayerPrefs.Save(); StartStory(); }
+                if (Button(new Rect(x0 + bw3 + 6 * k, bottom, cw - bw3 - 6 * k, 32 * k), "В ПУТЬ ▶", true)) { if (lan==null) { PlayerPrefs.SetInt("char_made",1); PlayerPrefs.Save(); } StartStory(); }
                 return;
             }
             float bw4 = (cw - 30 * k) / 6;
@@ -3358,9 +3379,12 @@ namespace AsciiHero
                     for (int b2 = 0; b2 < 4; b2++)
                     {
                         if (!Button(PocketBtn(W, H, b2), BT[b2], false, sSmallBtn()) || !live) continue;
-                        if (b2 == 0) { saveMode = 1; menuPage = 3; menuFromWorld = true; saveInfoDirty = true; }
+                        if (lan!=null && b2==0) { SaveGame(AUTO); ShowToast(lanHost ? "Сетевой мир сохранён" : "Хосту отправлен прогресс"); }
+                        else if (lan!=null && b2==1) ShowToast("Сетевой мир загружает хост в лобби");
+                        else if (b2 == 0) { saveMode = 1; menuPage = 3; menuFromWorld = true; saveInfoDirty = true; }
                         else if (b2 == 1) { saveMode = 2; menuPage = 3; menuFromWorld = true; saveInfoDirty = true; }
                         else if (b2 == 2) { menuPage = 1; menuFromWorld = true; }
+                        else if (lan!=null) { LanEndGame(); return; }
                         else { lastAuto = -99; AutoSave(); invOpen = false; pocketClose = -1; LeaveWorld(); inMenu = true; menuPage = 0; saveInfoDirty = true; return; }
                     }
                 }
@@ -3448,7 +3472,7 @@ namespace AsciiHero
                 case "autumn": return "осенний лес"; case "snow": return "высокогорье"; default: return "поляна";
             }
         }
-        void SaveGame(int i)
+        SaveData CaptureSave()
         {
             bool tav = loc != null && loc == tavern, cv = loc != null && loc == cave, fo = loc != null && loc == forest;
             var d = new SaveData
@@ -3459,6 +3483,18 @@ namespace AsciiHero
                 body = cfg.body != null ? (float[])cfg.body.Clone() : null, items = inventory.ToArray(), clock = gameClock, limbHp = (int[])limbHp.Clone(), limbBroken = (bool[])limbBroken.Clone()
             };
             StorySaveInto(d);
+            return d;
+        }
+
+        void SaveGame(int i)
+        {
+            if (lan!=null)
+            {
+                if (lanHost) { LanFlushArea(); LanSave(); }
+                else LanSaveGuest();
+                return;
+            }
+            var d=CaptureSave();
             try { System.IO.File.WriteAllText(SavePath(i), JsonUtility.ToJson(d)); if (i != AUTO) ShowToast("Сохранено: " + SlotName(i)); Debug.Log("Игра сохранена: " + SavePath(i)); }
             catch (System.Exception e) { ShowToast("Не удалось сохранить"); Debug.LogException(e); }
             saveInfoDirty = true;
@@ -3469,6 +3505,11 @@ namespace AsciiHero
             try { d = JsonUtility.FromJson<SaveData>(System.IO.File.ReadAllText(SavePath(i))); }
             catch (System.Exception e) { ShowToast("Не удалось загрузить"); Debug.LogException(e); return; }
             if (d == null) return;
+            LoadSaveData(d,SlotName(i));
+        }
+
+        void LoadSaveData(SaveData d,string title)
+        {
             bool storySave = d.loc != null && d.loc.StartsWith("story:");
             if (storySave || !setDev)
             {
@@ -3497,7 +3538,7 @@ namespace AsciiHero
                         StoryGo(location, at, d.heading);
                     }
                     else EnterStoryStart(location, false);
-                    ShowToast("Загружено: " + SlotName(i));
+                    ShowToast("Загружено: " + title);
                 });
                 return;
             }
@@ -3507,7 +3548,7 @@ namespace AsciiHero
             pos = new Vector3(d.x, 0, d.z); heroTrail = pos; player.heading = d.heading; player.ResetSim();
             hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, d.heading * Mathf.Rad2Deg, 0);
             camTgt = pos + Vector3.up * .6f;
-            ShowToast("Загружено: " + SlotName(i));
+            ShowToast("Загружено: " + title);
         }
 
         void ApplySavedHero(SaveData d)

@@ -74,6 +74,7 @@ namespace AsciiHero.Editor
                 int vc;
                 if (!string.IsNullOrEmpty(version) && int.TryParse(version, out vc) && vc > 0) PlayerSettings.Android.bundleVersionCode = vc;
 
+                PlayerSettings.Android.forceInternetPermission = true;
                 EditorUserBuildSettings.buildAppBundle = false;
                 // Always sign with the same test key (Unity/ci/test.keystore). Unity's default debug key is generated
                 // per machine, so every CI build had a different signature and Android refused to update the app.
