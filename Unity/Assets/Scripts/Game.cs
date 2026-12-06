@@ -1544,6 +1544,7 @@ namespace AsciiHero
         void OnApplicationQuit() { if (lan!=null) LanClose(false); }
         void OnDestroy()
         {
+            LanResetUpdate();
             lan?.Dispose();
             if (ascii != null) ascii.Dispose();
             if (mapTex != null) Destroy(mapTex);
@@ -1559,6 +1560,7 @@ namespace AsciiHero
             LogHub.Pump();
             if (!ready) { HandlePointers(0); return; }
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
+            LanUpdateTick();
             LanGameTick(dt);
             if (loadBusy) return;
             if (armorTest != null) ArmorTestTick();
@@ -2617,14 +2619,16 @@ namespace AsciiHero
             if (loadBusy) { LoadingOverlayGUI(W, H); FinishGui(); accG += Ms(tG); return; }      // (a loading over everything)
             if (gfxDlg != null) { GfxDialogUI(W, H); ConsoleUI(W, H, false); FinishGui(); accG += Ms(tG); return; }      // (over everything: a word about the graphics)
             if (world) DrawDanger(W, H);
-            if (inMenu && !world) { MenuUI(W, H); ConsoleUI(W, H, false); FinishGui(); return; }
-            if (world && menuFromWorld) { MenuUI(W, H); ConsoleUI(W, H, false); FinishGui(); accG += Ms(tG); return; }
+            if (LanUpdateModal) { LanUpdateUI(W, H); FinishGui(); return; }
+            if (inMenu && !world) { MenuUI(W, H); LanUpdateUI(W, H); ConsoleUI(W, H, false); FinishGui(); return; }
+            if (world && menuFromWorld) { MenuUI(W, H); LanUpdateUI(W, H); ConsoleUI(W, H, false); FinishGui(); accG += Ms(tG); return; }
             if (!world) EditorUI(W, H, vr, L, T); else WorldUI(W, H, L, T);
             if (toastT > 0 && !string.IsNullOrEmpty(toast) && (!world || invOpen))
             {
                 float a = Mathf.Clamp01(toastT / 0.4f); var r = new Rect(vr.center.x - 150 * k, H * 0.18f, 300 * k, 46 * k);
                 var old = GUI.color; GUI.color = new Color(1, 1, 1, a); Smoke(r); GUI.Label(r, toast, sToast); GUI.color = old;
             }
+            LanUpdateUI(W, H);
             if (setShowFps) GUI.Label(new Rect(vr.xMax - 330 * k, H - 18 * k - (H - safe.yMax), 320 * k, 16 * k), fpsText, sRight);
             ConsoleUI(W, H, false);
             FinishGui(); accG += Ms(tG);
@@ -2796,20 +2800,22 @@ namespace AsciiHero
                     if (Option(r, list[i][0], list[i][1], list[i][2], on)) { if (tab == 1) SetArmor(list[i][0]); else SetWeapon(list[i][0]); }
                 }
             }
-            float bw2 = (cw - 6 * k) / 2;
-            float bw3 = (cw - 24 * k) / 5;
-            if (Button(new Rect(x0, bottom, setDev ? (cw - 30 * k) / 6 : bw3, 32 * k), "СЛУЧ.")) Randomize();
-            if (!setDev || lanCreatingHero)
-            {   // the game: the first location (the test places are the developer's)
-                if (Button(new Rect(x0 + bw3 + 6 * k, bottom, cw - bw3 - 6 * k, 32 * k), "В ПУТЬ ▶", true)) { if (lan==null) { PlayerPrefs.SetInt("char_made",1); PlayerPrefs.Save(); } StartStory(); }
+            bool showWorlds = setDev && !lanCreatingHero;
+            float bw = showWorlds ? (cw - 18 * k) / 4 : (cw - 24 * k) / 5;
+            if (Button(new Rect(x0, bottom, bw, 32 * k), "СЛУЧ.")) Randomize();
+            float xPlay = x0 + bw + 6 * k;
+            if (!showWorlds)
+            {
+                if (Button(new Rect(xPlay, bottom, cw - bw - 6 * k, 32 * k), "В ПУТЬ ▶", true))
+                {
+                    if (lan == null) { PlayerPrefs.SetInt("char_made", 1); PlayerPrefs.Save(); }
+                    StartStory();
+                }
                 return;
             }
-            float bw4 = (cw - 30 * k) / 6;
-            if (Button(new Rect(x0 + bw4 + 6 * k, bottom, bw4, 32 * k), "БАР ▶", true)) EnterWorld(0);
-            if (Button(new Rect(x0 + (bw4 + 6 * k) * 2, bottom, bw4, 32 * k), "ПОЛЕ ▶", true)) EnterWorld(1);
-            if (Button(new Rect(x0 + (bw4 + 6 * k) * 3, bottom, bw4, 32 * k), "ЛЕС ▶", true)) EnterWorld(3);
-            if (Button(new Rect(x0 + (bw4 + 6 * k) * 4, bottom, bw4, 32 * k), "ПЕЩЕРА ▶", true)) EnterWorld(2);
-            if (Button(new Rect(x0 + (bw4 + 6 * k) * 5, bottom, bw4, 32 * k), "СЮЖЕТ ▶", true)) StartStory();
+            if (Button(new Rect(xPlay, bottom, bw, 32 * k), "МИР 1", true)) EnterWorld(1);
+            if (Button(new Rect(xPlay + bw + 6 * k, bottom, bw, 32 * k), "МИР 2", true)) StartArmorTest();
+            if (Button(new Rect(xPlay + 2 * (bw + 6 * k), bottom, bw, 32 * k), "СЮЖЕТ", true)) StartStory();
         }
 
         // the world: no interface on the screen at all (the controls are invisible); a tap on the hero opens the backpack

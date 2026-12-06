@@ -30,7 +30,9 @@ namespace AsciiHero
         public sealed class Message
         {
             public int protocol = Protocol;
-            public string kind, id, region, text, token;
+            public string kind, id, region, text, token, buildLabel, digest;
+            public long build, bytes;
+            public int port;
             public string[] receipts;
             public float x, y, z, heading, pace;
             public int number,mount,activity,armour;
@@ -282,6 +284,14 @@ namespace AsciiHero
             if (bytes.Length > MaxFrame || Interlocked.Increment(ref peer.waiting)>96) { Close(id); return; }
             peer.output.Enqueue(bytes);
             peer.ready.Release();
+        }
+
+        public IPAddress RemoteAddress(int id)
+        {
+            if (!peers.TryGetValue(id, out var peer) || peer.Closed) return null;
+            try { return (peer.socket.Client?.RemoteEndPoint as IPEndPoint)?.Address; }
+            catch (SocketException) { return null; }
+            catch (ObjectDisposedException) { return null; }
         }
 
         public void Close(int id)

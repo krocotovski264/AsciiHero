@@ -145,6 +145,7 @@ namespace AsciiHero
 
         void LanClose(bool leaveWorld)
         {
+            LanResetUpdate();
             bool hadSession=lan != null && (lanHost || lanArrival != null || lanCreatingHero);
             if (lanHost) { LanFlushArea(); LanSave(); }
             lan?.Dispose();
@@ -427,7 +428,10 @@ namespace AsciiHero
             var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,hero=guest?.save,campaign=lanWorld.campaign,
                 rewards=guest?.rewards?.ToArray(),armorTestVersion=ArmorTestLanVersion,
                 region=LanRegion,x=pos.x,z=pos.z };
-            lan.Send(m.peer,new Packet { kind="welcome",text=JsonUtility.ToJson(arrival),number=lanMembers.Count+1 });
+            var packet = LanVersionPacket("welcome");
+            packet.text = JsonUtility.ToJson(arrival);
+            packet.number = lanMembers.Count + 1;
+            lan.Send(m.peer, packet);
         }
 
         void LanSendToRoom(string region,Packet p,int except=0)
@@ -672,9 +676,11 @@ namespace AsciiHero
             if (p.kind=="disconnected") { LanRemove(peer); return; }
             if (!lanMembers.TryGetValue(peer,out var m))
             {
+                if (p.kind == "apk_offer") { LanReceiveUpdate(peer, p); return; }
                 if (p.kind!="hello" || !Guid.TryParseExact(p.id,"N",out _) || p.id==lanId) return;
                 if (lanMembers.Count>=LanLimit-1 || lanMembers.Values.Any(other=>other.id==p.id))
                 { lan.Send(peer,new Packet { kind="reject",text="Лобби заполнено или герой уже подключён" }); return; }
+                if (!LanCheckGuestVersion(peer, p)) return;
                 if (lanWorld.armorTest && p.number != ArmorTestLanVersion)
                 { lan.Send(peer,new Packet { kind="reject",text="Для теста брони обновите игру на обоих устройствах" }); return; }
                 m=new LanMember { peer=peer,id=p.id,last=Time.unscaledTime };
@@ -744,11 +750,32 @@ namespace AsciiHero
             lanLastPacket=Time.unscaledTime;
             switch (p.kind)
             {
-                case "connected": lan.Send(1,new Packet { kind="hello",id=lanId,number=ArmorTestLanVersion }); break;
+                case "connected":
+                    var hello = LanVersionPacket("hello");
+                    hello.id = lanId;
+                    hello.number = ArmorTestLanVersion;
+                    lan.Send(1, hello);
+                    break;
+                case "apk_request":
+                    if (lanArrival == null && p.build > 0 && p.build < lanInstalledBuild &&
+                        lanUpdateCancel == null && lanUpdatePath == null) LanOfferUpdate(1);
+                    break;
+                case "apk_offer":
+                    if (lanArrival == null) LanReceiveUpdate(1, p);
+                    break;
                 case "goodbye": LanClose(true); lanStatus="Прогресс сохранён у хоста"; break;
-                case "disconnected": case "reject":
+                case "disconnected":
+                    if (lanUpdateCancel != null || lanUpdatePath != null || lanUpdateFingerprint != null) break;
+                    goto case "reject";
+                case "reject":
                     LanClose(true); lanStatus=p.text ?? "Хост завершил сетевую игру"; break;
                 case "welcome":
+                    if (!LanSameVersion(p))
+                    {
+                        LanClose(true);
+                        lanStatus = "Версии игры различаются. Установите одинаковую сборку на оба устройства.";
+                        break;
+                    }
                     lanArrival=ReadLanJson<LanArrival>(p.text);
                     if (lanArrival?.armorTest == true && lanArrival.armorTestVersion != ArmorTestLanVersion)
                     {
