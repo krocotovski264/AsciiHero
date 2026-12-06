@@ -1273,7 +1273,7 @@ namespace AsciiHero
             if (menuPage != 0)
             {   // the pages lie on a cloud of smoke, their buttons part of it; 'back' is a puff of its own, left of the cloud
                 Smoke(new Rect(cx - 300 * k, top + 30 * k, 600 * k, bottom - top - 30 * k), false, 0, 0.95f);
-                if (Button(new Rect(cx - 300 * k - 120 * k, top + 46 * k, 104 * k, 30 * k), "< НАЗАД")) { if (menuPage==LanMenu) LanClose(false); menuPage = 0; menuFromWorld = false; return; }
+                if (Button(new Rect(cx - 300 * k - 120 * k, top + 46 * k, 104 * k, 30 * k), "< НАЗАД")) { if (menuPage==LanMenu) { if (LanHandOffAndLeave()) return; LanClose(false); } menuPage = 0; menuFromWorld = false; return; }
                 smokeFlat = true;
             }
             GUI.Label(new Rect(cx - 250 * k, top, 500 * k, 50 * k), "ASCII HERO", sBig);
@@ -1562,7 +1562,7 @@ namespace AsciiHero
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             LanUpdateTick();
             LanGameTick(dt);
-            if (loadBusy) return;
+            if (loadBusy || LanHandoffBusy) return;
             if (armorTest != null) ArmorTestTick();
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
@@ -1583,7 +1583,11 @@ namespace AsciiHero
                     }
                     else OpenBackpack();
                 }
-                else if (lan!=null || menuPage==LanMenu) { LanClose(true); inMenu=true; menuPage=0; }
+                else if (lan!=null || menuPage==LanMenu)
+                {
+                    if (LanHandOffAndLeave()) return;
+                    LanClose(true); inMenu=true; menuPage=0;
+                }
                 else Application.Quit();
             }
 
@@ -2619,6 +2623,12 @@ namespace AsciiHero
             if (loadBusy) { LoadingOverlayGUI(W, H); FinishGui(); accG += Ms(tG); return; }      // (a loading over everything)
             if (gfxDlg != null) { GfxDialogUI(W, H); ConsoleUI(W, H, false); FinishGui(); accG += Ms(tG); return; }      // (over everything: a word about the graphics)
             if (world) DrawDanger(W, H);
+            if (LanHandoffBusy)
+            {
+                Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, .4f));
+                GUI.Label(new Rect(W*.5f-210*k, H*.5f-15*k, 420*k, 30*k), lanStatus, sTitle);
+                FinishGui(); return;
+            }
             if (LanUpdateModal) { LanUpdateUI(W, H); FinishGui(); return; }
             if (inMenu && !world) { MenuUI(W, H); LanUpdateUI(W, H); ConsoleUI(W, H, false); FinishGui(); return; }
             if (world && menuFromWorld) { MenuUI(W, H); LanUpdateUI(W, H); ConsoleUI(W, H, false); FinishGui(); accG += Ms(tG); return; }

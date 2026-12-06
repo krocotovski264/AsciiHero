@@ -153,6 +153,11 @@ namespace AsciiHero
             {
                 var firstLocation = storyCampaign != null ? SLoc(InitialStoryRegion) : null;
                 if (firstLocation == null) { ShowToast("Не удалось загрузить пещеру"); return; }
+                if (lanHost && lanWorld?.campaign != null)
+                {
+                    RestoreStoryState(lanWorld.campaign);
+                    LanShareCampaign(lanWorld.campaign);
+                }
                 EnterStoryStart(firstLocation);
             });
         }

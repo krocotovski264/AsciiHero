@@ -265,6 +265,7 @@ namespace AsciiHero
                             await peer.ready.WaitAsync();
                             if (!peer.output.TryDequeue(out var bytes)) continue;
                             Interlocked.Decrement(ref peer.waiting);
+                            if (bytes.Length == 0) break;
                             writer.Write(bytes.Length);
                             writer.Write(bytes);
                             writer.Flush();
@@ -283,6 +284,14 @@ namespace AsciiHero
             var bytes=Encoding.UTF8.GetBytes(JsonUtility.ToJson(message));
             if (bytes.Length > MaxFrame || Interlocked.Increment(ref peer.waiting)>96) { Close(id); return; }
             peer.output.Enqueue(bytes);
+            peer.ready.Release();
+        }
+
+        public void CloseAfterSend(int id)
+        {
+            if (!peers.TryGetValue(id, out var peer) || peer.Closed) return;
+            Interlocked.Increment(ref peer.waiting);
+            peer.output.Enqueue(Array.Empty<byte>());
             peer.ready.Release();
         }
 

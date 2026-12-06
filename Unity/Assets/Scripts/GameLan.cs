@@ -13,6 +13,7 @@ namespace AsciiHero
         const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 2;
         [Serializable] sealed class LanWorld
         {
+            public string session, worldId;
             public SaveData host;
             public SaveData campaign;
             public bool pvp, armorTest;
@@ -45,13 +46,14 @@ namespace AsciiHero
             public int armorTestVersion;
             public SaveData hero,campaign;
             public Packet[] rewards;
-            public string region;
+            public string region, session;
             public float x,z;
         }
         sealed class LanMember
         {
             public int peer;
-            public string id;
+            public string id, address;
+            public bool leaving;
             public Packet pose;
             public float last,hitAt;
         }
@@ -104,16 +106,22 @@ namespace AsciiHero
             }
         }
 
-        void LanSave()
+        void LanCaptureWorld()
         {
-            if (!lanHost || lanWorld == null || !lanStarted || lanWorld.armorTest) return;
-            if (world && story && LanRegion != null)
+            if (lanStarted && !lanWorld.armorTest && world && story && LanRegion != null)
             {
                 lanWorld.host = CaptureSave();
                 lanWorld.campaign = new SaveData { clock=gameClock };
                 StorySaveInto(lanWorld.campaign);
             }
             lanWorld.areas = lanAreas.Values.ToList();
+        }
+
+        void LanSave()
+        {
+            if (!lanHost || lanWorld == null || !lanStarted || lanWorld.armorTest) return;
+            LanCaptureWorld();
+            if (lanSlot < 0) return;
             string path=LanPath(lanSlot), temp=path+".tmp", backup=path+".bak";
             try
             {
@@ -146,6 +154,7 @@ namespace AsciiHero
         void LanClose(bool leaveWorld)
         {
             LanResetUpdate();
+            LanClearHandoff();
             bool hadSession=lan != null && (lanHost || lanArrival != null || lanCreatingHero);
             if (lanHost) { LanFlushArea(); LanSave(); }
             lan?.Dispose();
@@ -235,6 +244,8 @@ namespace AsciiHero
                 { lanStatus="Сохранение сетевого мира повреждено"; return; }
                 lanWorld=new LanWorld { pvp=lanNewPvp };
             }
+            lanWorld.worldId = lanWorld.worldId ?? lanWorld.session ?? Guid.NewGuid().ToString("N");
+            lanWorld.session = Guid.NewGuid().ToString("N");
             lanWorld.guests = lanWorld.guests ?? new List<LanGuest>();
             foreach (var area in lanWorld.areas ?? new List<LanArea>())
                 if (area != null && !string.IsNullOrEmpty(area.region)) lanAreas[area.region]=area;
@@ -286,7 +297,18 @@ namespace AsciiHero
                 cfg=new CharConfig { shadow=true };
                 ResetBody(); Rebuild();
             }
-            else LoadSaveData(lanWorld.host,"Сетевой мир");
+            else
+            {
+                var save = lanWorld.host;
+                var campaign = lanWorld.campaign;
+                if (campaign != null)
+                {
+                    save.storyDone = campaign.storyDone; save.storyFlags = campaign.storyFlags;
+                    save.deadFoes = campaign.deadFoes; save.openChests = campaign.openChests;
+                    save.skull = campaign.skull; save.clock = campaign.clock;
+                }
+                LoadSaveData(save,"Сетевой мир");
+            }
         }
 
         void LanStartGuest()
@@ -337,7 +359,7 @@ namespace AsciiHero
             { GUI.Label(new Rect(x,y,w,row),"LAN доступен в установленной игре",sSmall); return; }
             if (lanHost)
             {
-                GUI.Label(new Rect(x,y,w,row),(lanWorld.armorTest ? "Тест брони" : "Лобби "+(lanSlot+1))+"   ·   "+(lanMembers.Count+1)+" / 10",sTitle);
+                GUI.Label(new Rect(x,y,w,row),(lanWorld.armorTest ? "Тест брони" : lanSlot < 0 ? "Сетевое лобби" : "Лобби "+(lanSlot+1))+"   ·   "+(lanMembers.Count+1)+" / 10",sTitle);
                 GUI.Label(new Rect(x,y+row,w,row),"IP "+(lanHostAddress.Length==0 ? "см. настройки Wi‑Fi" : lanHostAddress)+(lanPvp ? "   ·   PvP" : ""),sSmall);
                 if (Button(new Rect(x,y+row*2,w,row),lanWorld.armorTest ? "НАЧАТЬ ТЕСТ" : lanWorld.host != null ? "ЗАГРУЗИТЬ МИР" : "СОЗДАТЬ МИР")) LanStartHost();
                 GUI.Label(new Rect(x,y+row*3,w,row*1.6f),"Рекомендуем до 5 игроков. При 6–10 возможны ошибки и вылеты.",sSmall);
@@ -427,7 +449,7 @@ namespace AsciiHero
             var guest=lanWorld.guests.FirstOrDefault(x=>x.id==m.id);
             var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,hero=guest?.save,campaign=lanWorld.campaign,
                 rewards=guest?.rewards?.ToArray(),armorTestVersion=ArmorTestLanVersion,
-                region=LanRegion,x=pos.x,z=pos.z };
+                region=LanRegion,x=pos.x,z=pos.z,session=lanWorld.session };
             var packet = LanVersionPacket("welcome");
             packet.text = JsonUtility.ToJson(arrival);
             packet.number = lanMembers.Count + 1;
@@ -488,7 +510,9 @@ namespace AsciiHero
             }
             lanPoses.TryGetValue(id,out var before);
             lanPoses[id]=pose;
-            ArmorTestMembership(id, before?.region, pose.region);
+            string armorPrevious = lanArmorRecovery.Remove(id) ? ArmorTestRoom : before?.region;
+            ArmorTestMembership(id, armorPrevious, pose.region);
+            if (before?.region != pose.region) lanNextCheckpoint = 0;
             if (arriving || before?.region!=pose.region || (id==lanId && lanConfirmedRegion!=pose.region))
             {
                 if (before!=null && before.region!=pose.region)
@@ -542,6 +566,7 @@ namespace AsciiHero
             }
             if (lan==null) return;
             float time=Time.unscaledTime;
+            if (LanHandoffTick(time)) return;
             if (lanSearchUntil>0 && time>=lanSearchUntil)
             {
                 lanSearchUntil=0;
@@ -552,7 +577,11 @@ namespace AsciiHero
             { LanClose(true); lanStatus="Связь закрыта без подтверждения сохранения"; return; }
             for (int n=0;n<128 && lan!=null && lan.Read(out var e);n++)
             {
-                if (e.error!=null) { LanClose(true); lanStatus="Сеть: "+e.error; return; }
+                if (e.error!=null)
+                {
+                    if (LanRecoverHost()) return;
+                    LanClose(true); lanStatus="Сеть: "+e.error; return;
+                }
                 var p=e.message;
                 if (p==null) continue;
                 if (p.kind=="lobby" && e.address!=null)
@@ -560,7 +589,7 @@ namespace AsciiHero
                 if (lanHost) LanFromGuest(e.peer,p);
                 else LanFromHost(p);
             }
-            if (lan==null) return;
+            if (lan==null || lanRecovery != null) return;
             if (time>=lanNextHeartbeat)
             {
                 lanNextHeartbeat=time+3;
@@ -575,7 +604,10 @@ namespace AsciiHero
                 else if (lanArrival!=null) lan.Send(1,new Packet { kind="ping" });
             }
             if (!lanHost && lanArrival!=null && time-lanLastPacket>22)
-            { LanClose(true); lanStatus="Связь с хостом потеряна"; return; }
+            {
+                if (LanRecoverHost()) return;
+                LanClose(true); lanStatus="Связь с хостом потеряна"; return;
+            }
             if (!world || !story || loadBusy || LanRegion==null) return;
             if (time>=lanNextPose)
             {
@@ -643,6 +675,7 @@ namespace AsciiHero
 
         void LanEndGame()
         {
+            if (LanHandoffBusy || LanHandOffAndLeave()) return;
             if (armorTest != null || !LanGuestOnly || LanRegion==null) { LanClose(true); return; }
             if (lanLeaveUntil>0) return;
             LanFlushArea();
@@ -660,6 +693,7 @@ namespace AsciiHero
             LanSendToRoom(m.pose?.region,new Packet { kind="depart",id=m.id });
             LanOwnerChanged(m.pose?.region);
             LanSave();
+            LanPublishCheckpoint();
         }
 
         LanGuest LanGuestRecord(string id)
@@ -680,11 +714,14 @@ namespace AsciiHero
                 if (p.kind!="hello" || !Guid.TryParseExact(p.id,"N",out _) || p.id==lanId) return;
                 if (lanMembers.Count>=LanLimit-1 || lanMembers.Values.Any(other=>other.id==p.id))
                 { lan.Send(peer,new Packet { kind="reject",text="Лобби заполнено или герой уже подключён" }); return; }
+                if (p.token != null && p.token != lanWorld.session)
+                { lan.Send(peer,new Packet { kind="reject",text="Лобби недоступно" }); return; }
                 if (!LanCheckGuestVersion(peer, p)) return;
                 if (lanWorld.armorTest && p.number != ArmorTestLanVersion)
                 { lan.Send(peer,new Packet { kind="reject",text="Для теста брони обновите игру на обоих устройствах" }); return; }
-                m=new LanMember { peer=peer,id=p.id,last=Time.unscaledTime };
+                m=new LanMember { peer=peer,id=p.id,last=Time.unscaledTime,address=lan.RemoteAddress(peer)?.ToString() };
                 lanMembers.Add(peer,m); LanWelcome(m);
+                LanPublishCheckpoint();
                 if (lanMembers.Count==5)
                 {
                     ShowToast("В лобби 6 игроков. Возможны ошибки и вылеты.");
@@ -728,7 +765,9 @@ namespace AsciiHero
                     }
                     if (p.flag)
                     {
+                        m.leaving = true;
                         LanSave();
+                        LanPublishCheckpoint();
                         lan.Send(m.peer,new Packet { kind="goodbye" });
                     }
                     break;
@@ -754,6 +793,7 @@ namespace AsciiHero
                     var hello = LanVersionPacket("hello");
                     hello.id = lanId;
                     hello.number = ArmorTestLanVersion;
+                    hello.token = lanRecovery?.session;
                     lan.Send(1, hello);
                     break;
                 case "apk_request":
@@ -765,9 +805,11 @@ namespace AsciiHero
                     break;
                 case "goodbye": LanClose(true); lanStatus="Прогресс сохранён у хоста"; break;
                 case "disconnected":
-                    if (lanUpdateCancel != null || lanUpdatePath != null || lanUpdateFingerprint != null) break;
+                    if (lanUpdateCancel != null || lanUpdatePath != null || lanUpdateFingerprint != null ||
+                        LanRecoverHost()) break;
                     goto case "reject";
                 case "reject":
+                    if (lanRecovery != null) { LanRetryHost(); break; }
                     LanClose(true); lanStatus=p.text ?? "Хост завершил сетевую игру"; break;
                 case "welcome":
                     if (!LanSameVersion(p))
@@ -776,7 +818,10 @@ namespace AsciiHero
                         lanStatus = "Версии игры различаются. Установите одинаковую сборку на оба устройства.";
                         break;
                     }
-                    lanArrival=ReadLanJson<LanArrival>(p.text);
+                    var arrival = ReadLanJson<LanArrival>(p.text);
+                    bool recovering = lanRecovery != null;
+                    if (recovering && arrival?.session != lanRecovery.session) { LanRetryHost(); break; }
+                    lanArrival = arrival;
                     if (lanArrival?.armorTest == true && lanArrival.armorTestVersion != ArmorTestLanVersion)
                     {
                         LanClose(true); lanStatus="Для теста брони обновите игру на обоих устройствах"; break;
@@ -786,7 +831,9 @@ namespace AsciiHero
                         lanPvp=lanArrival.pvp; lanCampaign=lanArrival.campaign;
                         lanStatus=p.number>5 ? "6–10 игроков: возможны ошибки и вылеты." : "";
                     }
+                    if (recovering) LanResumeHandoff(arrival);
                     break;
+                case "handoff_state": LanReadCheckpoint(p); break;
                 case "party":
                     if (p.number>5) { lanStatus="6–10 игроков: возможны ошибки и вылеты."; ShowToast(lanStatus); }
                     break;

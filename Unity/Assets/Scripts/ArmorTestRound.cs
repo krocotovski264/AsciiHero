@@ -9,6 +9,21 @@ namespace AsciiHero
         internal int Number { get; private set; }
         internal string First { get; private set; }
 
+        internal string[] Occupants()
+        {
+            var ids = new string[occupants.Count];
+            occupants.CopyTo(ids);
+            return ids;
+        }
+
+        internal void Restore(int number, string first, string[] ids)
+        {
+            Number = number;
+            First = first;
+            occupants.Clear();
+            if (ids != null) occupants.UnionWith(ids);
+        }
+
         internal bool Enter(string id)
         {
             if (!occupants.Add(id)) return false;
