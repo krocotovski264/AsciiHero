@@ -1,6 +1,5 @@
 using UnityEngine;
 using Packet = AsciiHero.LanTransport.Message;
-using Stage = AsciiHero.ArmorTestRound.Stage;
 
 namespace AsciiHero
 {
@@ -9,12 +8,11 @@ namespace AsciiHero
         const string ArmorTestStart = "armor_test_start", ArmorTestRoom = "armor_test_room";
         const string ArmorTestSolo = "solo";
         const int ArmorTestHealth = 40, ArmorTestLeftLeg = 1 << 3;
-        const float ArmorTestPickupRadius = 1.05f;
         static readonly Vector2 ArmorTestCenter = new Vector2(5, 5);
 
         ArmorTestRound armorTest;
         Packet armorTestState;
-        ArmourPile armorTestPile;
+        int armorTestPileRound = -1;
         StoryCampaign previousTestCampaign;
         StoryLocation previousTestLocation;
         Vector3 previousTestPosition;
@@ -25,9 +23,10 @@ namespace AsciiHero
         bool[] previousTestLimbs, previousTestBroken;
         int[] previousTestStrength;
         float armorTestLoadedAt = -1;
-        int armorTestReduced = -1, armorTestRestored = -1, armorTestCollectRequest = -1;
-        int armorTestReadyRequest = -1;
+        int armorTestReduced = -1;
         string ArmorTestPlayer => lan != null ? lanId : ArmorTestSolo;
+        bool ArmorTestCanPickUp => LanRegion == ArmorTestRoom && armorTestState != null && armorTestState.id == ArmorTestPlayer &&
+            armorTestState.number == armorTestReduced;
 
         static StoryCampaign CreateArmorTestCampaign()
         {
@@ -115,9 +114,9 @@ namespace AsciiHero
 
             armorTest = null;
             armorTestState = null;
-            armorTestPile = null;
+            armorTestPileRound = -1;
             armorTestLoadedAt = -1;
-            armorTestReduced = armorTestRestored = armorTestCollectRequest = armorTestReadyRequest = -1;
+            armorTestReduced = -1;
             previousTestCampaign = null;
             previousTestLocation = null;
         }
@@ -126,31 +125,26 @@ namespace AsciiHero
         {
             if (armorTest == null) return;
             armorTestLoadedAt = -1;
-            armorTestReadyRequest = armorTestCollectRequest = -1;
-            if (area.region == ArmorTestRoom && armorTestPile == null)
-            {
-                var center = area.ToWorld(ArmorTestCenter) - area.origin;
-                armorTestPile = NatureLib.Pile(mats, area.root.transform, center, 0, new[] { 0, 1, 2, 4 }, false);
-                GlyphLayer.Build(armorTestPile.root);
-            }
             if (lan == null) ArmorTestMembership(ArmorTestSolo, previous, area.region);
-            ArmorTestUpdatePile();
+            if (area.region == ArmorTestRoom) ArmorTestSpawnPile(armorTestState?.number ?? 0);
         }
 
         void ArmorTestMembership(string id, string previous, string current)
         {
             if (armorTest == null || current == previous) return;
-            if ((current == ArmorTestRoom && armorTest.Enter(id)) ||
-                (previous == ArmorTestRoom && armorTest.Leave(id)))
+            if (previous == ArmorTestRoom && armorTest.Leave(id))
+            {
+                lanAreas.Remove(ArmorTestRoom);
                 ArmorTestPublish();
+            }
+            if (current == ArmorTestRoom && armorTest.Enter(id)) ArmorTestPublish();
         }
 
         void ArmorTestPublish()
         {
             var state = new Packet
             {
-                kind = "armor_test_state", region = ArmorTestRoom, id = armorTest.First,
-                number = armorTest.Number, activity = (int)armorTest.Current
+                kind = "armor_test_state", region = ArmorTestRoom, id = armorTest.First, number = armorTest.Number
             };
             ArmorTestReceive(state);
             if (lanHost) LanSendToRoom(ArmorTestRoom, state);
@@ -160,38 +154,22 @@ namespace AsciiHero
         {
             if (armorTest == null || state.region != ArmorTestRoom) return;
             armorTestState = state;
-            ArmorTestUpdatePile();
+            ArmorTestSpawnPile(state.number);
         }
 
-        void ArmorTestUpdatePile()
+        void ArmorTestSpawnPile(int round)
         {
-            if (armorTestPile != null)
-                armorTestPile.root.SetActive(armorTestState?.activity != (int)Stage.Collected);
-        }
+            var area = SLoc(ArmorTestRoom);
+            if (area == null || armorTestPileRound == round) return;
 
-        static bool ArmorTestNearPile(Vector3 at, float radius)
-        {
-            var center = StoryAreaOrigin(1) + StoryLocation.L3(ArmorTestCenter);
-            return new Vector2(at.x - center.x, at.z - center.z).sqrMagnitude <= radius * radius;
-        }
-
-        void ArmorTestAction(Packet request, Vector3 at)
-        {
-            if (armorTest == null || request.region != ArmorTestRoom) return;
-            var stage = request.kind == "armor_test_ready" ? Stage.Reduced : Stage.Collected;
-            if (stage == Stage.Collected && !ArmorTestNearPile(at, ArmorTestPickupRadius)) return;
-            if (armorTest.Advance(request.id, request.number, stage)) ArmorTestPublish();
-        }
-
-        void ArmorTestSend(string kind, int round)
-        {
-            var request = new Packet { kind = kind, region = ArmorTestRoom, id = ArmorTestPlayer, number = round };
-            if (LanGuestOnly)
-            {
-                if (kind == "armor_test_collect") lan.Send(1, LanPose());
-                lan.Send(1, request);
-            }
-            else ArmorTestAction(request, pos);
+            // Keep the pile index stable for ordinary LAN area snapshots and pickup requests.
+            foreach (var old in area.piles) Destroy(old.root);
+            area.piles.Clear();
+            var center = area.ToWorld(ArmorTestCenter) - area.origin;
+            var pile = NatureLib.Pile(mats, area.root.transform, center, 0, new[] { 0, 1, 2, 4 }, false);
+            GlyphLayer.Build(pile.root, trackPairs:false);
+            area.piles.Add(pile);
+            armorTestPileRound = round;
         }
 
         void ArmorTestTick()
@@ -199,31 +177,8 @@ namespace AsciiHero
             if (LanRegion != ArmorTestRoom) return;
             if (armorTestLoadedAt < 0) armorTestLoadedAt = Time.unscaledTime;
             var state = armorTestState;
-            if (state == null || state.id != ArmorTestPlayer) return;
-            int round = state.number;
-            switch ((Stage)state.activity)
-            {
-                case Stage.Waiting:
-                    if (armorTestReadyRequest == round || Time.unscaledTime - armorTestLoadedAt < 2f) return;
-                    armorTestReadyRequest = round;
-                    ArmorTestSend("armor_test_ready", round);
-                    // Offline and the host receive their own confirmation synchronously.
-                    if (armorTestState.activity == (int)Stage.Reduced) ArmorTestReduce(round);
-                    break;
-                case Stage.Reduced:
-                    if (armorTestReduced != round) { ArmorTestReduce(round); return; }
-                    if (armorTestCollectRequest == round || !ArmorTestNearPile(pos, ArmorTestPickupRadius)) return;
-                    armorTestCollectRequest = round;
-                    ArmorTestSend("armor_test_collect", round);
-                    break;
-                case Stage.Collected:
-                    if (armorTestRestored == round || armorTestReduced != round) return;
-                    armorTestRestored = round;
-                    integrity.Reset();
-                    player.SetLimbs(limbs);
-                    ShowToast("Броня собрана · 100%");
-                    break;
-            }
+            if (state == null || state.id != ArmorTestPlayer || armorTestReduced == state.number) return;
+            if (Time.unscaledTime - armorTestLoadedAt >= 2f) ArmorTestReduce(state.number);
         }
 
         void ArmorTestReduce(int round)

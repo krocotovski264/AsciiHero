@@ -36,7 +36,7 @@ namespace AsciiHero
 
         void LanFlushArea()
         {
-            if (armorTest != null || lan==null || LanRegion==null || !LanSimulatesArea) return;
+            if (lan==null || LanRegion==null || !LanSimulatesArea) return;
             var state=LanCaptureArea();
             if (lanHost) LanReceiveArea(lanId,state);
             else lan.Send(1,new Packet { kind="area",region=state.region,text=JsonUtility.ToJson(state) });
@@ -306,11 +306,14 @@ namespace AsciiHero
             if (p.id==lanId) { LanReward(p); return; }
             if (!lanPoses.TryGetValue(p.id,out var recipient) || recipient.region!=p.region) return;
             var target=lanMembers.Values.FirstOrDefault(m=>m.id==p.id);
-            var record=LanGuestRecord(p.id);
-            record.rewards=record.rewards ?? new List<Packet>();
             p.token=System.Guid.NewGuid().ToString("N");
-            record.rewards.Add(p);
-            LanSave();
+            if (!lanWorld.armorTest)
+            {
+                var record=LanGuestRecord(p.id);
+                record.rewards=record.rewards ?? new List<Packet>();
+                record.rewards.Add(p);
+                LanSave();
+            }
             if (target!=null) lan.Send(target.peer,p);
         }
 

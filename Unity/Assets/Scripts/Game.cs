@@ -659,6 +659,12 @@ namespace AsciiHero
                 ShowToast("Подобрано: " + Character.LIMB_NAME[l] + " (цела, но уже разбивалась)\nЦелостность " + hp + "%"); Sound("cloth", 0.5f, pos);
                 break;
             }
+            PickUpArmourPiles();
+        }
+
+        void PickUpArmourPiles()
+        {
+            if (loc == null || hp <= 0) return;
             for (int pileIndex=0;pileIndex<loc.piles.Count;pileIndex++)
             {
                 var p=loc.piles[pileIndex];
@@ -679,7 +685,11 @@ namespace AsciiHero
                 string got = "";
                 for (int l = 0; l < 5; l++)
                     if (!limbs[l] && p.Take(l)) { integrity.RestorePiece(l, true); got += (got.Length > 0 ? ", " : "") + Character.LIMB_NAME[l]; }      // (a new piece: whole, never broken)
-                if (got.Length > 0) { player.SetLimbs(limbs); HpFromLimbs(); ShowToast("Подобрано: " + got + "\nЦелостность " + hp + "%"); }
+                if (got.Length == 0) continue;
+                player.SetLimbs(limbs);
+                HpFromLimbs();
+                ShowToast("Подобрано: " + got + "\nЦелостность " + hp + "%");
+                LanFlushArea();
             }
         }
 
@@ -2082,6 +2092,7 @@ namespace AsciiHero
             hero.go.transform.rotation = Quaternion.Euler(0, facing * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow);
             if (armorTest == null) { Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow); }
+            else if (ArmorTestCanPickUp) PickUpArmourPiles();
             StoryUpdate(dt);
             if (loadBusy) return;
             // the lake: every step in the water sends out a ring (standing still, now and then a small one)

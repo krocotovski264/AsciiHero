@@ -10,7 +10,7 @@ namespace AsciiHero
 {
     public partial class Game
     {
-        const int LanMenu = 5, LanSlots = 4, LanLimit = 10;
+        const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 2;
         [Serializable] sealed class LanWorld
         {
             public SaveData host;
@@ -42,6 +42,7 @@ namespace AsciiHero
         [Serializable] sealed class LanArrival
         {
             public bool started,pvp,armorTest;
+            public int armorTestVersion;
             public SaveData hero,campaign;
             public Packet[] rewards;
             public string region;
@@ -424,7 +425,7 @@ namespace AsciiHero
         {
             var guest=lanWorld.guests.FirstOrDefault(x=>x.id==m.id);
             var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,hero=guest?.save,campaign=lanWorld.campaign,
-                rewards=guest?.rewards?.ToArray(),
+                rewards=guest?.rewards?.ToArray(),armorTestVersion=ArmorTestLanVersion,
                 region=LanRegion,x=pos.x,z=pos.z };
             lan.Send(m.peer,new Packet { kind="welcome",text=JsonUtility.ToJson(arrival),number=lanMembers.Count+1 });
         }
@@ -578,15 +579,13 @@ namespace AsciiHero
                 var pose=LanPose();
                 if (lanHost) LanAcceptPose(lanId,pose); else lan.Send(1,pose);
             }
-            if (armorTest != null) { LanDrawPlayers(dt); return; }
-            if (lanHost) LanUpdateCaption();
+            if (lanHost && armorTest == null) LanUpdateCaption();
             if (time>=lanNextArea && LanSimulatesArea)
             {
                 lanNextArea=time+.18f;
-                var state=LanCaptureArea();
-                if (lanHost) LanReceiveArea(lanId,state); else lan.Send(1,new Packet { kind="area",region=state.region,text=JsonUtility.ToJson(state) });
+                LanFlushArea();
             }
-            if (time>=lanNextSave)
+            if (armorTest == null && time>=lanNextSave)
             {
                 lanNextSave=time+8;
                 if (lanHost)
@@ -676,7 +675,7 @@ namespace AsciiHero
                 if (p.kind!="hello" || !Guid.TryParseExact(p.id,"N",out _) || p.id==lanId) return;
                 if (lanMembers.Count>=LanLimit-1 || lanMembers.Values.Any(other=>other.id==p.id))
                 { lan.Send(peer,new Packet { kind="reject",text="Лобби заполнено или герой уже подключён" }); return; }
-                if (lanWorld.armorTest && !p.flag)
+                if (lanWorld.armorTest && p.number != ArmorTestLanVersion)
                 { lan.Send(peer,new Packet { kind="reject",text="Для теста брони обновите игру на обоих устройствах" }); return; }
                 m=new LanMember { peer=peer,id=p.id,last=Time.unscaledTime };
                 lanMembers.Add(peer,m); LanWelcome(m);
@@ -698,12 +697,7 @@ namespace AsciiHero
             }
             if (m.pose==null || p.region!=m.pose.region) return;
             p.id=m.id;
-            if (lanWorld.armorTest)
-            {
-                if (p.kind == "armor_test_ready" || p.kind == "armor_test_collect")
-                    ArmorTestAction(p, new Vector3(m.pose.x, m.pose.y, m.pose.z));
-                return;
-            }
+            if (lanWorld.armorTest && p.kind != "area" && p.kind != "pile" && p.kind != "reward") return;
             switch (p.kind)
             {
                 case "profile":
@@ -750,12 +744,16 @@ namespace AsciiHero
             lanLastPacket=Time.unscaledTime;
             switch (p.kind)
             {
-                case "connected": lan.Send(1,new Packet { kind="hello",id=lanId,flag=true }); break;
+                case "connected": lan.Send(1,new Packet { kind="hello",id=lanId,number=ArmorTestLanVersion }); break;
                 case "goodbye": LanClose(true); lanStatus="Прогресс сохранён у хоста"; break;
                 case "disconnected": case "reject":
                     LanClose(true); lanStatus=p.text ?? "Хост завершил сетевую игру"; break;
                 case "welcome":
                     lanArrival=ReadLanJson<LanArrival>(p.text);
+                    if (lanArrival?.armorTest == true && lanArrival.armorTestVersion != ArmorTestLanVersion)
+                    {
+                        LanClose(true); lanStatus="Для теста брони обновите игру на обоих устройствах"; break;
+                    }
                     if (lanArrival!=null)
                     {
                         lanPvp=lanArrival.pvp; lanCampaign=lanArrival.campaign;
