@@ -42,7 +42,7 @@ namespace AsciiHero
         }
         [Serializable] sealed class LanArrival
         {
-            public bool started,pvp,armorTest;
+            public bool started,pvp,armorTest,handoffLocked;
             public int armorTestVersion;
             public SaveData hero,campaign;
             public Packet[] rewards;
@@ -53,7 +53,6 @@ namespace AsciiHero
         {
             public int peer;
             public string id, address;
-            public bool leaving;
             public Packet pose;
             public float last,hitAt;
         }
@@ -106,21 +105,16 @@ namespace AsciiHero
             }
         }
 
-        void LanCaptureWorld()
+        void LanSave()
         {
-            if (lanStarted && !lanWorld.armorTest && world && story && LanRegion != null)
+            if (!lanHost || lanWorld == null || !lanStarted || lanWorld.armorTest) return;
+            if (world && story && LanRegion != null)
             {
                 lanWorld.host = CaptureSave();
                 lanWorld.campaign = new SaveData { clock=gameClock };
                 StorySaveInto(lanWorld.campaign);
             }
             lanWorld.areas = lanAreas.Values.ToList();
-        }
-
-        void LanSave()
-        {
-            if (!lanHost || lanWorld == null || !lanStarted || lanWorld.armorTest) return;
-            LanCaptureWorld();
             if (lanSlot < 0) return;
             string path=LanPath(lanSlot), temp=path+".tmp", backup=path+".bak";
             try
@@ -288,6 +282,9 @@ namespace AsciiHero
 
         void LanStartHost()
         {
+            if (!lanHost || loadBusy || world || lanCreatingHero) return;
+            LanLockHandoff();
+            foreach (var member in lanMembers.Values) lan.Send(member.peer, new Packet { kind = "handoff_lock" });
             if (lanWorld.armorTest) { StartArmorTest(); return; }
             lanSoloConfig=cfg.Clone();
             if (lanWorld.host == null)
@@ -411,6 +408,7 @@ namespace AsciiHero
         void LanRegionChanged()
         {
             if (lan == null || LanRegion == null) return;
+            LanLockHandoff();
             lanCreatingHero=false; lanStarted=true;
             lanOwner=lanConfirmedRegion=null;
             lanPendingLoot.Clear(); lanSentHits.Clear();
@@ -449,7 +447,7 @@ namespace AsciiHero
             var guest=lanWorld.guests.FirstOrDefault(x=>x.id==m.id);
             var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,hero=guest?.save,campaign=lanWorld.campaign,
                 rewards=guest?.rewards?.ToArray(),armorTestVersion=ArmorTestLanVersion,
-                region=LanRegion,x=pos.x,z=pos.z,session=lanWorld.session };
+                region=LanRegion,x=pos.x,z=pos.z,session=lanWorld.session,handoffLocked=lanLobbyLocked };
             var packet = LanVersionPacket("welcome");
             packet.text = JsonUtility.ToJson(arrival);
             packet.number = lanMembers.Count + 1;
@@ -510,9 +508,7 @@ namespace AsciiHero
             }
             lanPoses.TryGetValue(id,out var before);
             lanPoses[id]=pose;
-            string armorPrevious = lanArmorRecovery.Remove(id) ? ArmorTestRoom : before?.region;
-            ArmorTestMembership(id, armorPrevious, pose.region);
-            if (before?.region != pose.region) lanNextCheckpoint = 0;
+            ArmorTestMembership(id, before?.region, pose.region);
             if (arriving || before?.region!=pose.region || (id==lanId && lanConfirmedRegion!=pose.region))
             {
                 if (before!=null && before.region!=pose.region)
@@ -765,9 +761,7 @@ namespace AsciiHero
                     }
                     if (p.flag)
                     {
-                        m.leaving = true;
                         LanSave();
-                        LanPublishCheckpoint();
                         lan.Send(m.peer,new Packet { kind="goodbye" });
                     }
                     break;
@@ -805,7 +799,8 @@ namespace AsciiHero
                     break;
                 case "goodbye": LanClose(true); lanStatus="Прогресс сохранён у хоста"; break;
                 case "disconnected":
-                    if (lanUpdateCancel != null || lanUpdatePath != null || lanUpdateFingerprint != null ||
+                    if ((lanArrival == null &&
+                        (lanUpdateCancel != null || lanUpdatePath != null || lanUpdateFingerprint != null)) ||
                         LanRecoverHost()) break;
                     goto case "reject";
                 case "reject":
@@ -829,10 +824,12 @@ namespace AsciiHero
                     if (lanArrival!=null)
                     {
                         lanPvp=lanArrival.pvp; lanCampaign=lanArrival.campaign;
+                        if (lanArrival.handoffLocked || lanArrival.started) LanLockHandoff();
                         lanStatus=p.number>5 ? "6–10 игроков: возможны ошибки и вылеты." : "";
                     }
-                    if (recovering) LanResumeHandoff(arrival);
+                    if (recovering) LanResumeHandoff();
                     break;
+                case "handoff_lock": LanLockHandoff(); break;
                 case "handoff_state": LanReadCheckpoint(p); break;
                 case "party":
                     if (p.number>5) { lanStatus="6–10 игроков: возможны ошибки и вылеты."; ShowToast(lanStatus); }
