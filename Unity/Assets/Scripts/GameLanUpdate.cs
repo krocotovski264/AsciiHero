@@ -77,9 +77,8 @@ namespace AsciiHero
             flag = !string.IsNullOrEmpty(lanInstalledApk)
         };
 
-        bool LanSameVersion(Packet p) => p.build > 0 && lanInstalledBuild > 0
-            ? p.build == lanInstalledBuild && p.buildLabel == VERSION
-            : p.buildLabel == VERSION && p.build == lanInstalledBuild;
+        bool LanSameVersion(Packet p) => p.buildLabel == VERSION &&
+            (p.build == 0 || lanInstalledBuild == 0 || p.build == lanInstalledBuild);
 
         bool LanCheckGuestVersion(int peer, Packet hello)
         {
