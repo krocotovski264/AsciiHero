@@ -48,7 +48,7 @@ namespace AsciiHero
             public float pace, phase, pause, call;
             public float slopePitch, slopeRoll;
             public string model;
-            public bool goose, bird, moving, ridden;
+            public bool goose, bird, moving, ridden, whiteHorse;
             public float radius;
         }
 
@@ -83,10 +83,11 @@ namespace AsciiHero
             lifeRandom = new System.Random(6119);
             foreach (var prop in map.layoutProps)
             {
+                bool whiteHorse = prop.kind == "white-horse";
                 bool goose = prop.kind == "goose", birdModel = goose || prop.kind == "chicken";
-                if (!birdModel && prop.kind != "dog" && prop.kind != "cat" && prop.kind != "hare" &&
+                if (!whiteHorse && !birdModel && prop.kind != "dog" && prop.kind != "cat" && prop.kind != "hare" &&
                     prop.kind != "rideable-pig" && prop.kind != "riding-horse") continue;
-                string model = prop.kind == "chicken" ? "hen" : prop.kind;
+                string model = whiteHorse ? "riding-horse" : prop.kind == "chicken" ? "hen" : prop.kind;
                 bool large = model == "rideable-pig" || model == "riding-horse";
                 Vector2 home = prop.rect.center;
                 Rect? pen = null;
@@ -101,7 +102,7 @@ namespace AsciiHero
                     break;
                 }
                 var bird = new CampaignAnimal {
-                    home=home, point=home, target=home, pen=pen, goose=goose, bird=birdModel, model=model,
+                    home=home, point=home, target=home, pen=pen, goose=goose, bird=birdModel, model=model, whiteHorse=whiteHorse,
                     radius=large ? .44f : .19f,
                     pace=birdModel ? LifeRange(.43f,.77f) : LifeRange(.65f,1.10f),
                     phase=LifeRange(0,6.28f), pause=LifeRange(.1f,1.8f), call=LifeRange(3f,18f)
@@ -118,7 +119,7 @@ namespace AsciiHero
                     }
                     if (!found) continue;
                 }
-                bird.rig = AnimalModel.PlaceCampaign(model, mats, root.transform, MeadowPoint(bird.point), birdModel);
+                bird.rig = AnimalModel.PlaceCampaign(model, mats, root.transform, MeadowPoint(bird.point), birdModel, whiteHorse);
                 if (bird.rig == null && birdModel)
                     bird.rig = AnimalModel.Place(goose ? "duck" : "hen",mats,root.transform,MeadowPoint(bird.point));
                 if (bird.rig != null)
@@ -344,7 +345,7 @@ namespace AsciiHero
                             PlaceBankReed(mats,bank);
                         break;
                     }
-                    case "dog": case "cat": case "hare": case "rideable-pig": case "riding-horse":
+                    case "dog": case "cat": case "hare": case "rideable-pig": case "riding-horse": case "white-horse":
                         break;
                     case "earth-ratman-statue":
                     {

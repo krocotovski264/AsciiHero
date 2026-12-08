@@ -34,6 +34,7 @@ namespace AsciiHero
         {
             public Mesh mesh;
             public Material material;
+            public byte[] coatImage;
             public int[] parents;
             public Vector3[] positions;
             public Quaternion[] rotations;
@@ -42,6 +43,7 @@ namespace AsciiHero
         }
 
         static Asset asset;
+        static Material whiteCoat;
         readonly Transform root;
         readonly Transform[] joints;
         readonly Matrix4x4 saddleRest, neckRest;
@@ -52,7 +54,7 @@ namespace AsciiHero
 
         public float Phase => stridePhase*Mathf.PI*2f;
 
-        HorseRig(Asset source, Transform root)
+        HorseRig(Asset source, Transform root, Material material)
         {
             this.root = root;
             int length = source.positions.Length;
@@ -74,7 +76,7 @@ namespace AsciiHero
             source.mesh.bindposes = bind;
             var skin = root.gameObject.AddComponent<SkinnedMeshRenderer>();
             skin.sharedMesh = source.mesh;
-            skin.sharedMaterial = source.material;
+            skin.sharedMaterial = material;
             skin.bones = joints;
             skin.rootBone = root;
             var bounds = source.mesh.bounds;
@@ -82,7 +84,7 @@ namespace AsciiHero
             skin.localBounds = bounds;
         }
 
-        internal static HorseRig Attach(Transform root, Mats mats)
+        internal static HorseRig Attach(Transform root, Mats mats, bool white)
         {
             if (asset == null)
             {
@@ -90,7 +92,23 @@ namespace AsciiHero
                 if (file == null) return null;
                 asset = Read(file.bytes,mats);
             }
-            return new HorseRig(asset,root);
+            if (white && whiteCoat == null)
+            {
+                var coat = new Texture2D(2,2,TextureFormat.RGB24,true);
+                coat.LoadImage(asset.coatImage,false);
+                var pixels = coat.GetPixels32();
+                for (int i=0;i<pixels.Length;i++)
+                {
+                    var color = pixels[i];
+                    if (color.r <= color.g + 14 || color.g <= color.b + 5 || color.r < 80) continue;
+                    byte gray = (byte)Mathf.Min(255, 158 + color.r * .36f + color.g * .12f);
+                    pixels[i] = new Color32(gray, gray, (byte)(gray-4), 255);
+                }
+                coat.SetPixels32(pixels);
+                coat.Apply(true,true);
+                whiteCoat = new Material(asset.material) { name="White campaign horse", mainTexture=coat };
+            }
+            return new HorseRig(asset,root,white ? whiteCoat : asset.material);
         }
 
         static Asset Read(byte[] bytes, Mats mats)
@@ -101,7 +119,8 @@ namespace AsciiHero
                 int vertexCount = reader.ReadUInt16(), indexCount = reader.ReadInt32(), textureSize = reader.ReadInt32();
                 int joints = reader.ReadByte();
                 var texture = new Texture2D(2,2,TextureFormat.RGB24,true);
-                texture.LoadImage(reader.ReadBytes(textureSize),true);
+                byte[] coatImage = reader.ReadBytes(textureSize);
+                texture.LoadImage(coatImage,true);
                 var vertices = new Vector3[vertexCount];
                 var normals = new Vector3[vertexCount];
                 var uv = new Vector2[vertexCount];
@@ -135,7 +154,7 @@ namespace AsciiHero
                 var cell = material.GetVector("_GlyphCell");
                 material.SetVector("_GlyphCell",new Vector4(.024f,.033f,cell.z,cell.w));
 
-                var result = new Asset { mesh=mesh,material=material,parents=new int[joints],
+                var result = new Asset { mesh=mesh,material=material,coatImage=coatImage,parents=new int[joints],
                     positions=new Vector3[joints],rotations=new Quaternion[joints] };
                 for (int j = 0; j < joints; j++)
                 {

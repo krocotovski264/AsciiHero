@@ -277,12 +277,12 @@ namespace AsciiHero
         Vector3 campaignBase;
         float modelHeight;
 
-        public static AnimalModel PlaceCampaign(string name, Mats mats, Transform parent, Vector3 position, bool bird)
+        public static AnimalModel PlaceCampaign(string name, Mats mats, Transform parent, Vector3 position, bool bird, bool whiteHorse = false)
         {
             var obj = new GameObject(name);
             obj.transform.SetParent(parent, false);
             obj.transform.localPosition = position;
-            var horse = name == "riding-horse" ? HorseRig.Attach(obj.transform,mats) : null;
+            var horse = name == "riding-horse" ? HorseRig.Attach(obj.transform,mats,whiteHorse) : null;
             if (horse != null) return new AnimalModel { root=obj.transform,horseRig=horse };
             var a = CampaignModels.Load(name, mats, bird ? CampaignModels.Form.Bird : CampaignModels.Form.Animal);
             if (a == null) { UnityEngine.Object.Destroy(obj); return null; }

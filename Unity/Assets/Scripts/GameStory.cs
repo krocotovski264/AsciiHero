@@ -30,6 +30,7 @@ namespace AsciiHero
             if (worldLightsRoot == null) SetupWorldLights();
             var campaign = StoryCampaign.Load();
             LoadScenes();
+            LoadQuests();
             storyCampaign = campaign;
         }
 
@@ -173,6 +174,8 @@ namespace AsciiHero
         StoryLocation sLast; Vector3 sLastPos; float sLastHeading; float visT;
         void ResetStory()
         {
+            QuestClose();
+            questTrack = null;
             if (story)
             {
                 StoryHide();
@@ -192,6 +195,7 @@ namespace AsciiHero
         void StoryGo(StoryLocation L, Vector3 at, float heading)
         {
             string previousRegion = LanRegion;
+            QuestClose();
             LanFlushArea();
             EndFishing();
             ReleaseCampaignMount();
@@ -267,6 +271,7 @@ namespace AsciiHero
         }
         void StoryHide()
         {
+            QuestClose();
             EndFishing();
             ReleaseCampaignMount();
             Shader.SetGlobalFloat("_VisOn", 0);
@@ -516,6 +521,7 @@ namespace AsciiHero
                     ShowToast("Сначала одолей Большую Крысу");
                     continue;
                 }
+                if (!QuestPassageAllowed(L, g)) { passCd = .7f; continue; }
                 passCd = 1.5f;
                 string st = g.Style(L.region);
                 WithStoryLocation(g.Other(L.region), other =>
@@ -565,7 +571,8 @@ namespace AsciiHero
                             e.name.Contains("зомби") || e.id == "heavy_knight" ? "zombie" : "rat";
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
                         var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f, e.model);
-                        if (e.id == "heavy_knight") foe.hp = foe.maxHp *= 2;
+                        if (e.id == "heavy_knight" || e.id == "quest_heavy") foe.hp = foe.maxHp *= 2;
+                        if (e.id == "quest_gart") foe.act.SetLimbs(new[] { true, true, false, true, true });
                         RegisterStoryFoe(foe);
                     }
                     else if (e.type == "corpse")
@@ -1862,7 +1869,7 @@ namespace AsciiHero
         }
         void Choose(int n) { if (sDir == null || !sDir.choosing) return; sDir.chosen = n; sDir.choosing = false; Next(); }
         /// a full scene takes the hero; the guided one slows him to a walk
-        bool StoryLock() { return story && world && sDir != null && sDir.tier >= 3; }
+        bool StoryLock() { return story && world && (QuestLocksControls || sDir != null && sDir.tier >= 3); }
         float StoryCapMag(float mag) { if (HeroGrabbed) return 0; return story && sDir != null && sDir.tier == 2 ? Mathf.Min(mag, 1f) : mag; }
 
         /// once a frame in the world, after the hero has moved
@@ -1878,14 +1885,15 @@ namespace AsciiHero
                 else Shader.SetGlobalFloat("_VisOn", 0);
             }
             if (armorTest != null) { StoryPassages(dt); return; }
+            UpdateQuests();
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
             HeroHitsFoes(); LanRemotePvP();
             if (LanSimulatesArea) { UpdateFoes(dt); UpdateKnives(dt); UpdateFolk(dt); }
             else LanDrawArea(dt);
             UpdateChests(dt); UpdateSkull(dt);
-            if (!LanGuestOnly) StoryTriggers();
-            StoryPassages(dt);
+            if (!LanGuestOnly && !QuestModal) StoryTriggers();
+            if (!QuestModal || QuestWalkingTask) StoryPassages(dt);
             if (loadBusy) return;
             if (!LanGuestOnly) { UpdateDirector(dt); TravelWithYorick(); StoryIdleTalk(dt); }
             else LanGuestStoryTravel();

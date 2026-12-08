@@ -146,7 +146,8 @@ namespace AsciiHero
             new FishSpecies("Окунь", "Полосатый хищник с колючим спинным плавником. Попадается у свай.", 30, 230, 900, 27, 0),
             new FishSpecies("Линь", "Зеленовато-золотистая рыба. Ищет корм на мягком илистом дне.", 16, 420, 1700, 38, 1),
             new FishSpecies("Щука", "Длинный озёрный хищник с острыми зубами. Сильно тянет леску на рывках.", 7, 1100, 4400, 52, 2),
-            new FishSpecies("Золотой сазан", "Редкая рыба с крупной золотистой чешуёй. На рынке за неё дают хорошую цену.", 2, 1700, 5600, 75, 3)
+            new FishSpecies("Золотой сазан", "Редкая рыба с крупной золотистой чешуёй. На рынке за неё дают хорошую цену.", 2, 1700, 5600, 75, 3),
+            new FishSpecies("Светящийся крокодил", "Редкий ночной улов Заячьего озера.", 0, 2800, 5100, 90, 3)
         };
         const float ChargeDuration = 1.35f;
         const string FishInventoryPrefix = "fish|";
@@ -335,6 +336,7 @@ namespace AsciiHero
             fishingSpecies = 0;
             while (fishingSpecies + 1 < fishSpecies.Length && roll >= fishSpecies[fishingSpecies].chance)
                 roll -= fishSpecies[fishingSpecies++].chance;
+            if (QuestFishingTarget(fishingLocation)) fishingSpecies = fishSpecies.Length-1;
             var species = fishSpecies[fishingSpecies];
             float size = Mathf.Clamp01(Random.value * .82f + castPower * .18f);
             fishingGrams = Mathf.RoundToInt(Mathf.Lerp(species.min, species.max, size));
@@ -348,6 +350,7 @@ namespace AsciiHero
             if (caught)
             {
                 inventory.Add(FishInventoryPrefix + fishingSpecies + "|" + fishingGrams);
+                if (fishingSpecies == fishSpecies.Length-1) QuestCaughtFish(fishingLocation);
                 if (story) AutoSave(true);
             }
             fishingResult = message;

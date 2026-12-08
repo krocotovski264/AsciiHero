@@ -1574,6 +1574,7 @@ namespace AsciiHero
                 if (world)
                 {
                     if (IsFishing) EndFishing();
+                    else if (QuestModal) QuestClose();
                     else if (menuFromWorld) menuFromWorld = false;
                     else if (invOpen)
                     {
@@ -2833,9 +2834,11 @@ namespace AsciiHero
         {
             if (invOpen) { PocketUI(W, H); return; }
             if (armorTest != null) { ArmorTestGUI(); return; }
+            if (QuestLocksControls) { QuestGUI(W, H); return; }
             if (!IsFishing)
             {
                 StoryGUI(W, H);
+                if (story) QuestGUI(W, H);
                 if (setDev && loc != null && loc != tavern) SkyUI();
             }
             FishingGui(W, H);
