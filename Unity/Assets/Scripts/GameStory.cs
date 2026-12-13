@@ -93,6 +93,7 @@ namespace AsciiHero
             var root = location.root.transform;
             glows.RemoveAll(glow => glow.t == null || glow.t.IsChildOf(root));
             location.SetActive(false);
+            if(location.region==RatMaze.Id) GlyphLayer.ReleaseBurrow(location.root);
             Destroy(location.root);
         }
 
@@ -2012,6 +2013,18 @@ namespace AsciiHero
                 GUI.color = previous;
             }
 
+            if(ratMaze!=null)
+            {
+                for(int i=1;i<=7;i++)
+                    Marker(location.ToWorld(RatMaze.Node(i)),i.ToString(),Mats.Hex(i<=ratMaze.progress?0x79ae8au:0xe5c283u));
+                var change=ratMaze.state;
+                if(change.pending>=0)
+                {
+                    Marker(location.ToWorld(RatMaze.Mid(change.opening)),"+",Mats.Hex(0x96df8b));
+                    Marker(location.ToWorld(RatMaze.Mid(change.shutting)),"×",Mats.Hex(0xfb8261));
+                }
+                return;
+            }
             foreach (var passage in location.passages)
                 Marker(location.ToWorld(passage.P(location.region)),"+",Mats.Hex(0xf2c36b));
             foreach (var chest in chests)

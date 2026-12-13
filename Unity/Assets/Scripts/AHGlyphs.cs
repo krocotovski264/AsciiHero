@@ -34,6 +34,30 @@ namespace AsciiHero
             0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
             3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21 };
         static readonly Dictionary<string, Mesh> SAMPLED = new Dictionary<string, Mesh>();
+        // Cave chunks are unique per seed. Their glyph samples must die with the test world.
+        internal static void ReleaseBurrow(GameObject root)
+        {
+            var sources=new HashSet<Mesh>();
+            var samples=new HashSet<Mesh>();
+            var materials=new HashSet<Material>();
+            foreach(var filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mesh=filter.sharedMesh;
+                if(mesh==null || mesh.name!="storyrock") continue;
+                sources.Add(mesh);
+                var renderer=filter.GetComponent<Renderer>();
+                if(renderer!=null) materials.Add(renderer.sharedMaterial);
+                foreach(var child in filter.GetComponentsInChildren<MeshFilter>(true))
+                    if(child.gameObject.layer==LAYER && child.sharedMesh!=null) samples.Add(child.sharedMesh);
+            }
+            var keys=new List<string>();
+            foreach(var kv in SAMPLED) if(samples.Contains(kv.Value)) keys.Add(kv.Key);
+            foreach(var key in keys) SAMPLED.Remove(key);
+            foreach(var mesh in sources) Object.Destroy(mesh);
+            foreach(var mesh in samples) Object.Destroy(mesh);
+            foreach(var mat in materials) if(mat!=null) Object.Destroy(mat);
+        }
+
         public static readonly Dictionary<Renderer, Renderer> pairs = new Dictionary<Renderer, Renderer>();
         public static List<Renderer> Build(GameObject root, int[] limbOfBone = null, bool trackPairs = true)
         {

@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 615" width="960" height="615" font-family="DejaVu Sans, sans-serif"><rect width="960" height="615" fill="#11191c"/>
+<text x="40" y="42" fill="#eae5d7" font-size="25">Крысиная гора   /   Первый участок</text>
+<text x="40" y="72" fill="#a5b8bc" font-size="16">Схема генератора  ·  seed 2  ·  расстояние по центрам проходов</text>
+<text x="50" y="117" fill="#eae5d7" font-size="19">ДО   ·   126 м</text>
+<path d="M70 493L152 493" stroke="#43575a" stroke-width="30"/>
+<path d="M152 493L234 493" stroke="#43575a" stroke-width="30"/>
+<path d="M316 493L398 493" stroke="#43575a" stroke-width="30"/>
+<path d="M70 411L152 411" stroke="#43575a" stroke-width="30"/>
+<path d="M234 411L316 411" stroke="#43575a" stroke-width="30"/>
+<path d="M234 329L316 329" stroke="#43575a" stroke-width="30"/>
+<path d="M316 329L398 329" stroke="#43575a" stroke-width="30"/>
+<path d="M234 247L316 247" stroke="#43575a" stroke-width="30"/>
+<path d="M316 247L398 247" stroke="#43575a" stroke-width="30"/>
+<path d="M70 165L152 165" stroke="#43575a" stroke-width="30"/>
+<path d="M152 165L234 165" stroke="#43575a" stroke-width="30"/>
+<path d="M234 165L316 165" stroke="#43575a" stroke-width="30"/>
+<path d="M316 165L398 165" stroke="#43575a" stroke-width="30"/>
+<path d="M234 493L234 411" stroke="#43575a" stroke-width="30"/>
+<path d="M316 493L316 411" stroke="#43575a" stroke-width="30"/>
+<path d="M398 493L398 411" stroke="#43575a" stroke-width="30"/>
+<path d="M70 411L70 329" stroke="#43575a" stroke-width="30"/>
+<path d="M152 411L152 329" stroke="#43575a" stroke-width="30"/>
+<path d="M398 411L398 329" stroke="#43575a" stroke-width="30"/>
+<path d="M70 329L70 247" stroke="#43575a" stroke-width="30"/>
+<path d="M152 329L152 247" stroke="#43575a" stroke-width="30"/>
+<path d="M234 329L234 247" stroke="#43575a" stroke-width="30"/>
+<path d="M316 329L316 247" stroke="#43575a" stroke-width="30"/>
+<path d="M398 329L398 247" stroke="#43575a" stroke-width="30"/>
+<path d="M70 247L70 165" stroke="#43575a" stroke-width="30"/>
+<path d="M234 247L234 165" stroke="#43575a" stroke-width="30"/>
+<rect x="50" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="132" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="214" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="296" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="378" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="50" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="132" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="214" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="296" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="378" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="50" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="132" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="214" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="296" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="378" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="50" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="132" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="214" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="296" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="378" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="50" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="132" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="214" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="296" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="378" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<path d="M70 493L152 493" stroke="#f1d490" stroke-width="6"/>
+<path d="M152 493L234 493" stroke="#f1d490" stroke-width="6"/>
+<path d="M234 493L234 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M234 411L316 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M316 493L316 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M316 493L398 493" stroke="#f1d490" stroke-width="6"/>
+<path d="M398 493L398 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M398 411L398 329" stroke="#f1d490" stroke-width="6"/>
+<path d="M398 329L398 247" stroke="#f1d490" stroke-width="6"/>
+<path d="M316 247L398 247" stroke="#f1d490" stroke-width="6"/>
+<path d="M234 247L316 247" stroke="#f1d490" stroke-width="6"/>
+<path d="M234 247L234 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M234 165L316 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M316 165L398 165" stroke="#f1d490" stroke-width="6"/>
+<circle cx="70" cy="493" r="16" fill="#f1d490"/>
+<text x="64" y="499" fill="#11191c" font-size="16">А</text>
+<circle cx="398" cy="165" r="16" fill="#f1d490"/>
+<text x="392" y="171" fill="#11191c" font-size="16">Б</text>
+<circle cx="193.0" cy="493.0" r="14" stroke="#f08f65" fill="#11191c" stroke-width="2"/>
+<text x="185.0" y="499.0" fill="#f08f65" font-size="19">×</text>
+<text x="50" y="558" fill="#f08f65" font-size="17">×   Ход закроется</text>
+<text x="530" y="117" fill="#eae5d7" font-size="19">ПОСЛЕ   ·   90 м</text>
+<path d="M550 493L632 493" stroke="#43575a" stroke-width="30"/>
+<path d="M796 493L878 493" stroke="#43575a" stroke-width="30"/>
+<path d="M550 411L632 411" stroke="#43575a" stroke-width="30"/>
+<path d="M714 411L796 411" stroke="#43575a" stroke-width="30"/>
+<path d="M714 329L796 329" stroke="#43575a" stroke-width="30"/>
+<path d="M796 329L878 329" stroke="#43575a" stroke-width="30"/>
+<path d="M714 247L796 247" stroke="#43575a" stroke-width="30"/>
+<path d="M796 247L878 247" stroke="#43575a" stroke-width="30"/>
+<path d="M550 165L632 165" stroke="#43575a" stroke-width="30"/>
+<path d="M632 165L714 165" stroke="#43575a" stroke-width="30"/>
+<path d="M714 165L796 165" stroke="#43575a" stroke-width="30"/>
+<path d="M796 165L878 165" stroke="#43575a" stroke-width="30"/>
+<path d="M632 493L632 411" stroke="#43575a" stroke-width="30"/>
+<path d="M714 493L714 411" stroke="#43575a" stroke-width="30"/>
+<path d="M796 493L796 411" stroke="#43575a" stroke-width="30"/>
+<path d="M878 493L878 411" stroke="#43575a" stroke-width="30"/>
+<path d="M550 411L550 329" stroke="#43575a" stroke-width="30"/>
+<path d="M632 411L632 329" stroke="#43575a" stroke-width="30"/>
+<path d="M878 411L878 329" stroke="#43575a" stroke-width="30"/>
+<path d="M550 329L550 247" stroke="#43575a" stroke-width="30"/>
+<path d="M632 329L632 247" stroke="#43575a" stroke-width="30"/>
+<path d="M714 329L714 247" stroke="#43575a" stroke-width="30"/>
+<path d="M796 329L796 247" stroke="#43575a" stroke-width="30"/>
+<path d="M878 329L878 247" stroke="#43575a" stroke-width="30"/>
+<path d="M550 247L550 165" stroke="#43575a" stroke-width="30"/>
+<path d="M714 247L714 165" stroke="#43575a" stroke-width="30"/>
+<rect x="530" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="612" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="694" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="776" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="858" y="473" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="530" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="612" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="694" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="776" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="858" y="391" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="530" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="612" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="694" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="776" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="858" y="309" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="530" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="612" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="694" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="776" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="858" y="227" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="530" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="612" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="694" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="776" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<rect x="858" y="145" width="40" height="40" rx="6" fill="#43575a"/>
+<path d="M550 493L632 493" stroke="#f1d490" stroke-width="6"/>
+<path d="M632 493L632 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M550 411L632 411" stroke="#f1d490" stroke-width="6"/>
+<path d="M550 411L550 329" stroke="#f1d490" stroke-width="6"/>
+<path d="M550 329L550 247" stroke="#f1d490" stroke-width="6"/>
+<path d="M550 247L550 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M550 165L632 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M632 165L714 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M714 165L796 165" stroke="#f1d490" stroke-width="6"/>
+<path d="M796 165L878 165" stroke="#f1d490" stroke-width="6"/>
+<circle cx="550" cy="493" r="16" fill="#f1d490"/>
+<text x="544" y="499" fill="#11191c" font-size="16">А</text>
+<circle cx="878" cy="165" r="16" fill="#f1d490"/>
+<text x="872" y="171" fill="#11191c" font-size="16">Б</text>
+<circle cx="632.0" cy="452.0" r="14" stroke="#9ae977" fill="#11191c" stroke-width="2"/>
+<text x="624.0" y="458.0" fill="#9ae977" font-size="19">+</text>
+<text x="530" y="558" fill="#9ae977" font-size="17">+   Новый ход открыт</text>
+<text x="49" y="595" fill="#a5b8bc" font-size="15">А   вход       Б   выход       Золотая линия показывает один из кратчайших путей.</text>
+</svg>

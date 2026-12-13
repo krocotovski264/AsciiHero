@@ -5,11 +5,138 @@ namespace AsciiHero
     // One fixed seed per session. No Unity RNG, including on joining clients.
     internal sealed class RatMazePlan
     {
-        internal const int Count = 7;
-        internal readonly int[] type = new int[Count], level = new int[Count], width = new int[Count],
-            length = new int[Count], dx = new int[Count], dz = new int[Count], x = new int[8], z = new int[8];
-        internal readonly int total, initial;
+        internal const int Count=7, Rooms=25, Edges=40, Step=9, Links=Count*Edges;
+        internal readonly int[] type=new int[Count], level=new int[Count];
+        internal readonly int total;
         internal readonly Random rng;
+        internal readonly bool[] open=new bool[Links];
+        internal readonly int[] width=new int[Links], traps=new int[35];
+        internal static readonly int[] Entry={0,20,0,4,24,4,0}, Exit={24,4,24,20,0,20,4};
+        static readonly int[] Col={0,1,2,2,1,0,0}, Row={0,0,0,1,1,1,2};
+        internal static int X(int zone,int room)=>6+Step*(5*Col[zone]+room%5);
+        internal static int Z(int zone,int room)=>6+Step*(5*Row[zone]+room/5);
+        internal static int A(int edge)=>edge<20?edge+edge/4:edge-20;
+        internal static int B(int edge)=>A(edge)+(edge<20?1:5);
+        static readonly int[,] Adj=Adjacency();
+        static int[,] Adjacency()
+        {
+            var a=new int[Rooms,4];
+            for(int i=0;i<Edges;i++)
+            {
+                int dir=i<20?0:2;
+                a[A(i),dir]=i+1; a[B(i),dir+1]=i+1;
+            }
+            return a;
+        }
+        static int Other(int e,int room)=>A(e)+B(e)-room;
+        readonly int[] queue=new int[Rooms],dist=new int[Rooms],parent=new int[Rooms];
+        internal readonly int[] path=new int[Rooms];
+        // BFS from the exit. Removing an edge must never isolate even a dead-end room.
+        internal int Route(int zone,int from,bool[] links,int add=-1,int remove=-1)
+        {
+            for(int i=0;i<Rooms;i++) dist[i]=-1;
+            int end=Exit[zone], count=1;
+            queue[0]=end; dist[end]=0;
+            for(int k=0;k<count;k++)
+            {
+                int u=queue[k];
+                for(int d=0;d<4;d++)
+                {
+                    int e=Adj[u,d]-1;
+                    if(e<0 || e==remove || (e!=add && !links[zone*Edges+e])) continue;
+                    int v=Other(e,u);
+                    if(dist[v]>=0) continue;
+                    dist[v]=dist[u]+1; parent[v]=e; queue[count++]=v;
+                }
+            }
+            if(count<Rooms) return -1;
+            int len=0;
+            while(from!=end)
+            {
+                int e=parent[from]; path[len++]=zone*Edges+e;
+                from=Other(e,from);
+            }
+            return len;
+        }
+
+        internal bool WindingBranch(int zone,bool[] links,int add=-1,int remove=-1)
+        {
+            for(int i=0;i<Rooms;i++)
+            {
+                int u=i, prev=-1,turns=0;
+                if(u==Entry[zone] || u==Exit[zone]) continue;
+                for(int n=0;n<Rooms;n++)
+                {
+                    int next=-1;
+                    for(int d=0;d<4;d++)
+                    {
+                        int e=Adj[u,d]-1;
+                        if(e<0 || e==prev || e==remove || (e!=add && !links[zone*Edges+e])) continue;
+                        if(next>=0) { next=-1; break; }
+                        next=e;
+                    }
+                    if(next<0) break;
+                    if(prev>=0 && (next<20)!=(prev<20)) turns++;
+                    if(n>=3 && turns>=2) return true;
+                    u=Other(next,u); prev=next;
+                    if(u==Entry[zone] || u==Exit[zone]) break;
+                }
+            }
+            return false;
+        }
+        internal bool CanSwap(int zone,int add,int remove,bool[] links)
+        {
+            int offset=zone*Edges;
+            // Route uses path as scratch. Keep the caller's list of candidate edges intact.
+            Array.Copy(path,saved,Rooms);
+            bool ok=Route(zone,Entry[zone],links,add-offset,remove-offset)>=10
+                && WindingBranch(zone,links,add-offset,remove-offset);
+            Array.Copy(saved,path,Rooms);
+            return ok;
+        }
+        readonly int[] saved=new int[Rooms];
+        void Generate(int z)
+        {
+            int offset=z*Edges;
+            for(int trial=0;trial<512;trial++)
+            {
+                Array.Clear(open,offset,Edges);
+                int u=Entry[z], visited=1<<u, depth=0;
+                while(true)
+                {
+                    int choice=-1, n=0;
+                    for(int d=0;d<4;d++)
+                    {
+                        int e=Adj[u,d]-1;
+                        if(e>=0 && (visited&(1<<Other(e,u)))==0 && rng.Next(++n)==0) choice=e;
+                    }
+                    if(choice>=0)
+                    {
+                        open[offset+choice]=true;
+                        queue[depth++]=u; u=Other(choice,u); visited|=1<<u;
+                    }
+                    else if(depth>0) u=queue[--depth]; else break;
+                }
+                // Braid two walls into loops while keeping long, bent false trails.
+                for(int j=0;j<2;j++)
+                {
+                    int e;
+                    do e=rng.Next(Edges); while(open[offset+e]);
+                    open[offset+e]=true;
+                }
+                int length=Route(z,Entry[z],open);
+                if(length>=10 && WindingBranch(z,open)) return;
+            }
+            // Validated, connected fallback for each entrance/exit orientation.
+            string[] safe={
+                "1011101011101011111111111100110000110100","1101001101111010111111101110001010100111",
+                "1111010111000100101111001111100001111111","1001010101101011111111111100011110111000",
+                "1101010110100111101111110011011001111100","1110101110111001011010001011011010111111",
+                "1011001000011000110111001111111110111111"
+            };
+            for(int e=0;e<Edges;e++) open[offset+e]=safe[z][e]=='1';
+        }
+
         internal RatMazePlan(int seed, int players)
         {
             rng = new Random(seed);
@@ -34,8 +161,6 @@ namespace AsciiHero
                 slots[j]=slots[i]; slots[i]=slot;
                 type[slot]=pools[i][rng.Next(pools[i].Length)];
             }
-            x[0]=80; z[0]=4;
-            initial=rng.Next(128);
             for(int i=0;i<7;i++)
             {
                 if(type[i]==0)
@@ -44,25 +169,11 @@ namespace AsciiHero
                     do id=rng.Next(1,26); while(Array.IndexOf(type,id)>=0);
                     type[i]=id;
                 }
-                width[i]=rng.Next(6,13);
-                length[i]=12+4*rng.Next(3);
-                // Alternating axes, advancing north after each lateral run prevents crossings.
-                if(i%2==0) dz[i]=1; else dx[i]=rng.Next(2)*2-1;
-                x[i+1]=x[i]+dx[i]*(length[i]+4);
-                z[i+1]=z[i]+dz[i]*(length[i]+4);
+                Generate(i);
+                for(int e=0;e<Edges;e++) width[i*Edges+e]=rng.Next(7,11);
+                int len=Route(i,Entry[i],open);
+                for(int j=0;j<level[i];j++) traps[i*5+j]=path[(j+1)*len/(level[i]+1)];
             }
-        }
-        // One blind side passage opposite the horizontal route at each bend.
-        internal int Spur(int node) => (node%2==1 ? -dx[node] : dx[node-1])*(4+(type[node]%3));
-
-        static readonly int[] FamilyA={1,8,12,3,14}, FamilyB={3,10,14,2,8};
-        internal int Kind(int i,int slot,bool reverse)
-        {
-            int order=reverse ? level[i]-1-slot : slot;
-            int id=type[i];
-            if(id==25) return (reverse ? FamilyB : FamilyA)[order];
-            if(order==0 || order==2 || level[i]<4) return id;
-            return 1+(id+order*5+(reverse?2:0))%24;
         }
     }
 }

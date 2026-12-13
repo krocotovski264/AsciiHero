@@ -638,7 +638,7 @@ namespace AsciiHero
             var mPlank = new Material(mats["BEAM"]) { name = "StoryPlanks" }; mPlank.SetColor("_Color", Mats.Hex(0x6a4626)); mPlank.SetFloat("_SeeThrough", 1); mPlank.SetFloat("_Cull", 0); mPlank.SetVector("_GlyphCell", new Vector4(0.06f, 0.1f, 0, 0));
             var MAT = new[] { mRock, mBank, mPlank, mRock };
             bool tall = mountain != null && mountain.Count > 0;
-            float S = tall ? 0.35f : 0.25f; const float CH = 8f, Y0 = -0.25f; int NC = Mathf.RoundToInt(CH / S), NY = Mathf.CeilToInt(((tall ? 9.8f : 3.9f) - Y0) / S) + 1;
+            float S = map.ratMaze!=null ? .4f : tall ? 0.35f : 0.25f; const float CH = 8f, Y0 = -0.25f; int NC = Mathf.RoundToInt(CH / S), NY = Mathf.CeilToInt(((tall ? 9.8f : 3.9f) - Y0) / S) + 1;
             float X0 = gx0, Z0 = gy0, X1 = gx0 + gw * CELL, Z1 = gy0 + gh * CELL;
             int NP = NC + 3;      // points -1 .. NC+1
             var F = new float[NP * NY * NP];
@@ -1429,6 +1429,13 @@ namespace AsciiHero
         float seeFade;
         public override void Cutaway(Vector3 camOff)
         {
+            if (map.ratMaze!=null)
+            {
+                // No delayed ray test: a bend can occlude the walking surface before it hides the hero.
+                Shader.SetGlobalVector("_SeeHero",new Vector4(focus.x+origin.x,origin.y+.85f,focus.z+origin.z,.41f));
+                Shader.SetGlobalFloat("_SeeFade",1);
+                return;
+            }
             if (inn != null) { inn.focus = focus; inn.Cutaway(camOff); return; }
             if (outdoor) { OccluderSeeThrough(camOff); return; }
             var h = ToMap(focus + origin); var c2 = new Vector2(-camOff.x, camOff.z); float horiz = c2.magnitude; bool hidden = false;

@@ -34,7 +34,7 @@ namespace AsciiHero
             Smoke(r);
             GUI.Label(new Rect(x,y,326*k,25*k),"  Крысиная гора   ·   "+ratMaze.progress+"/7   ·   "+hp+"%   ·   "+ratMaze.plan.total+"/35",sSmall);
             string hint=ratMaze.progress==7 ? "Выход открыт · рейд пройден" :
-                ratMaze.state.pending>=0 ? "Осыпаются стены · ход "+(ratMaze.state.pending+1)+"…" :
+                ratMaze.state.pending>=0 ? (ratMaze.state.closing ? "Ход закрывается" : "Скалы расходятся")+" · "+(ratMaze.state.pending+1)+"/7" :
                 "Участок "+(ratMaze.progress+1)+"   ·   сложность "+ratMaze.plan.level[ratMaze.progress]+"/5";
             GUI.Label(new Rect(x,y+30*k,320*k,21*k),"  "+hint,sSmall);
             if(lan==null && Button(new Rect(safe.xMax-125*k,y,115*k,32*k),"К СПИСКУ",false,sSmallBtn()))
@@ -43,7 +43,11 @@ namespace AsciiHero
             }
         }
 
-        void RatWarning() => sfx?.Play("hit_stone",.45f,.72f);
+        void RatSound(Vector2 point,string sound,float volume,float pitch)
+        {
+            if(sfx!=null && ratMaze!=null)
+                sfx.Play(sound,volume,pitch,at:ratMaze.area.ToWorld(point,.55f));
+        }
 
         void RatMazeTick(float dt)
         {
@@ -55,16 +59,45 @@ namespace AsciiHero
                 foreach(var p in lanPoses.Values)
                     if(p.id!=lanId && p.region==RatMaze.Id) f.people.Add(f.area.ToMap(new Vector3(p.x,0,p.z)));
             int previous=f.progress;
-            int hit=f.Tick(dt,authority,hp>0,RatWarning);
+            int hit=f.Tick(dt,authority,hp>0,RatSound);
+            if(f.mapDirty)
+            {
+                // A delayed LAN pose can put a guest just inside a newly closed corridor.
+                if(!authority && !f.area.Walk(f.area.ToMap(pos)))
+                {
+                    Vector2 at=f.area.ToMap(pos), safePoint=RatMaze.Node(f.progress);
+                    float nearest=float.MaxValue;
+                    for(int z=0;z<7;z++) for(int j=0;j<25;j++)
+                    {
+                        var c=RatMaze.Room(z,j);
+                        float d=(c-at).sqrMagnitude;
+                        if(d<nearest) { safePoint=c; nearest=d; }
+                    }
+                    pos=f.area.ToWorld(safePoint); dashT=99; player.ResetSim();
+                    hero.go.transform.position=pos;
+                }
+                if(mapFor==loc) { if(mapTex!=null) Destroy(mapTex); mapTex=null; mapFor=null; }
+                f.mapDirty=false;
+            }
             if(previous!=f.progress) sfx?.Play("drip",.8f);
             if(hit>0)
             {
                 Damage(hit);
                 if(f.fall && hp>0)
                 {
-                    pos=f.Checkpoint(); player.ResetSim(); dashT=99;
+                    f.drop=.61f; f.dropOrigin=pos;
+                    player.ResetSim(); dashT=99;
                     hero.go.transform.position=pos;
                 }
+            }
+            if(f.drop>0)
+            {
+                f.drop=Mathf.Max(0,f.drop-dt);
+                float t=1-f.drop/.61f;
+                pos=f.drop>0?f.dropOrigin:f.Checkpoint();
+                hero.go.transform.position=pos-Vector3.up*(f.drop>0?2.45f*t*t:0);
+                hero.go.transform.rotation*=Quaternion.Euler(14*Mathf.Sin(t*Mathf.PI),0,16*Mathf.Sin(t*Mathf.PI));
+                if(f.drop<=0) { player.ResetSim(); camTgt=pos+Vector3.up*.6f; }
             }
             if(lanHost && f.sendIn<=0)
             {
@@ -83,48 +116,55 @@ namespace AsciiHero
         }
         internal void BurrowGrid(RatMazePlan p)
         {
-            gx0=gy0=0; gw=640; gh=432;
+            gx0=gy0=0; gw=gh=560;
             walk=new bool[gw*gh]; cellBiome=new string[walk.Length];
-            void Paint(int x,int z,int w,int h)
+            for(int z=0;z<7;z++)
             {
-                for(int j=z;j<z+h;j++) for(int i=x;i<x+w;i++)
+                for(int j=0;j<25;j++) PaintBurrow(RatMaze.Room(z,j),5,5,true);
+                if(z>0)
                 {
-                    walk[j*gw+i]=true;
-                    cellBiome[j*gw+i]="cave";
+                    RatMaze.Bridge(z,out var mid,out bool alongX);
+                    PaintBurrow(mid,4,4,true);
                 }
             }
-            for(int i=0;i<8;i++)
-            {
-                int x=p.x[i]*4,z=p.z[i]*4;
-                Paint(x-8,z-8,16,16);
-                if(i==7) break;
-                if(i>0)
-                {
-                    int spur=p.Spur(i)*4;
-                    Paint(spur<0?x-8+spur:x+8,z-4,Mathf.Abs(spur),8);
-                }
-                int width=p.width[i],length=p.length[i]*4;
-                if(p.dz[i]!=0) Paint(x-width/2,z+8,width,length);
-                else Paint(Mathf.Min(x,p.x[i+1]*4)+8,z-width/2,length,width);
-            }
-            bounds=Rect.MinMaxRect(-160,0,0,108);
-            BuildPathGrid();
+            // Rock skin encloses every possible corridor. Sliding stone fills the closed links.
+            for(int e=0;e<RatMazePlan.Links;e++) Passage(e,p.width[e]*.5f,true);
+            bounds=Rect.MinMaxRect(-140,0,0,140);
         }
+        void PaintBurrow(Vector2 c,float w,float d,bool open)
+        {
+            int x=Mathf.RoundToInt((c.x-w*.5f)*4), y=Mathf.RoundToInt((c.y-d*.5f)*4);
+            int xmax=x+Mathf.RoundToInt(w*4), ymax=y+Mathf.RoundToInt(d*4);
+            for(int j=y;j<ymax;j++) for(int i=x;i<xmax;i++)
+            {
+                walk[j*gw+i]=open;
+                cellBiome[j*gw+i]=open?"cave":null;
+            }
+        }
+        internal void Passage(int e,float width,bool open)
+        {
+            bool x=e%40<20;
+            PaintBurrow(RatMaze.Mid(e),x?4:width,x?width:4,open);
+        }
+        internal void RefreshBurrow() => BuildPathGrid();
     }
 
-    internal sealed class RatMaze
+    internal sealed partial class RatMaze
     {
         internal const string Id="dev_rat_mountain",Title="Крысиная гора";
         internal readonly RatMazePlan plan;
         internal StoryLocation area;
         internal int progress;
-        internal float sendIn;
-        internal bool fall;
+        internal float sendIn,drop;
+        internal Vector3 dropOrigin;
+        internal bool fall,mapDirty;
         internal readonly List<Vector2> people=new List<Vector2>();
         [System.Serializable] internal sealed class State
         {
-            public float clock,change;
-            public int variants,pending=-1;
+            public float clock,change,start;
+            public bool[] links;
+            public int pending=-1,opening=-1,shutting=-1;
+            public bool closing;
             public float[] fired=new float[35];
         }
         internal State state=new State();
@@ -132,19 +172,22 @@ namespace AsciiHero
         float immune;
         bool synced;
         Vector2 last;
-        int previous=-1,previous2=-1;
         internal RatMaze(int seed,int players)
         {
             plan=new RatMazePlan(seed,players);
-            state.variants=plan.initial;
-            state.change=plan.rng.Next(25,46);
+            state.links=(bool[])plan.open.Clone();
+            state.change=5;
             for(int i=0;i<35;i++) state.fired[i]=-20;
             last=Node(0);
         }
-        Vector2 Node(int i)=>new Vector2(plan.x[i],plan.z[i]);
-        Vector2 Axis(int i)=>new Vector2(plan.dx[i],plan.dz[i]);
-        Vector2 Center(int i)=>Node(i)+Axis(i)*(2+plan.length[i]*.5f)+
-            (plan.width[i]%2)*.125f*new Vector2(plan.dz[i],Mathf.Abs(plan.dx[i]));
+        internal static Vector2 Room(int z,int r)=>new Vector2(RatMazePlan.X(z,r),RatMazePlan.Z(z,r));
+        internal static Vector2 Mid(int e)=>(Room(e/40,RatMazePlan.A(e%40))+Room(e/40,RatMazePlan.B(e%40)))*.5f;
+        internal static void Bridge(int z,out Vector2 mid,out bool horizontal)
+        {
+            Vector2 a=Room(z-1,RatMazePlan.Exit[z-1]), b=Room(z,RatMazePlan.Entry[z]);
+            mid=(a+b)*.5f; horizontal=a.x!=b.x;
+        }
+        internal static Vector2 Node(int i)=>i==7?Room(6,RatMazePlan.Exit[6]):Room(i,RatMazePlan.Entry[i]);
         internal Vector3 Checkpoint()=>area.ToWorld(Node(progress));
         internal StoryCampaign Campaign()
         {
@@ -156,14 +199,19 @@ namespace AsciiHero
         internal void Receive(string json)
         {
             var snapshot=JsonUtility.FromJson<State>(json);
-            if(snapshot==null || snapshot.fired==null || snapshot.fired.Length!=35) return;
+            if(snapshot==null || snapshot.fired==null || snapshot.fired.Length!=35 || snapshot.links==null || snapshot.links.Length!=RatMazePlan.Links) return;
             state=snapshot; synced=true;
         }
 
         // Local Z follows the passage. All moving parts are children of its culling root.
         static readonly Dictionary<Vector3,Mesh> boxes=new Dictionary<Vector3,Mesh>();
         static Mesh tooth;
-        Material earth,bone,rock,moss,glow;
+        static Mesh CaveProp(string name)
+        {
+            if(!props.TryGetValue(name,out Mesh mesh)) props[name]=mesh=Cave.CaveMesh(name,Vector3.one);
+            return mesh;
+        }
+        Material earth,bone,glow;
         static Transform Group(Transform parent,Vector3 position,string name)
         {
             var t=new GameObject(name).transform;
@@ -221,62 +269,90 @@ namespace AsciiHero
             }
         }
         readonly List<Den> dens=new List<Den>();
-        readonly Transform[] slides=new Transform[7];
-        readonly int[] colliderIndex=new int[7];
-        int activeMask=-1;
-        void MoveRocks()
-        {
-            if(activeMask==state.variants) return;
-            activeMask=state.variants;
-            for(int i=0;i<7;i++)
-            {
-                var t=slides[i];
-                if(t==null) continue;
-                float sign=(activeMask&(1<<i))!=0?1:-1;
-                float radius=(plan.width[i]-6)*.125f;
-                t.localPosition=new Vector3(sign*(plan.width[i]*.125f+.03f),0,0);
-                var center=area.root.transform.InverseTransformPoint(t.position);
-                area.colliders[colliderIndex[i]]=Collider2.Circle(center.x,center.z,radius);
-            }
-        }
-
         System.Collections.IEnumerator BuildParts(Mats m)
         {
-            earth=m.Big(m.Tint("CAVEFLOOR",0x836858));
             bone=m.Mid(m["BONE"]);
-            rock=m.Big(m["WETROCK"]);
-            moss=m.Big(m["MOSS"]);
             glow=m.Mid(m.Tint("GLOWSHROOM",0xbce57a,0x679140));
             var idol=CampaignModels.Load("earth-ratman-statue",m,CampaignModels.Form.Statue);
-            var rib=Cave.CaveMesh("b_rib",Vector3.one);
-            var skull=Cave.CaveMesh("skull",Vector3.one);
-            var stone=Cave.CaveMesh("boulder_a",Vector3.one);
+            var rib=CaveProp("b_rib");
+            var skull=CaveProp("skull");
+            var stone=CaveProp("boulder_a");
             var cap=MeshGen.Sphere(.18f,8,5);
             var fur=m.Tint("HAIR",0x916a51);
             var straw=m.Mid(m.Tint("WOOD",0xb58a52));
             var roots=m.Mid(m.Tint("ROCK",0x86593e));
             var hollow=MeshGen.Sphere(.25f,12,8);
             if(tooth==null) tooth=MeshGen.Cylinder(.095f,.008f,.72f,6);
+            var walls=m.Big(m.Tint("WETROCK",0x766656));
+            walls.SetFloat("_SeeThrough",1);
+            var shale=CaveProp("boulder_b");
+            var dust=MeshGen.Sphere(.085f,6,4);
+            uint[] shades={0x80664e,0x75665d,0x66594b,0x686353,0x65544b,0x544b49,0x695749};
+            for(int z=0;z<7;z++)
+            {
+                earth=m.Big(m.Tint("CAVEFLOOR",shades[z]));
+                for(int r=0;r<25;r++)
+                {
+                    var floor=Group(area.root.transform,StoryLocation.L3(Room(z,r)),"Chamber");
+                    Box(floor,earth,0,-.1f,0,5,.2f,5);
+                    int hash=plan.type[z]*7+r*53;
+                    float sx=(hash%2==0?1:-1)*2.03f, sz=(hash%5<3?1:-1)*2;
+                    if(hash%3!=0)
+                    {
+                        var ledge=MeshGen.Obj(hash%2==1?shale:stone,m.Big(m["WETROCK"]),floor,Vector3.zero,Quaternion.identity,false,"Scree").transform;
+                        var b=ledge.GetComponent<MeshFilter>().sharedMesh.bounds;
+                        ledge.localScale=new Vector3(.66f/b.size.x,(.14f+.065f*(hash%7))/b.size.y,.73f/b.size.z);
+                        ledge.localRotation=Quaternion.Euler(0,hash,0);
+                        ledge.localPosition=new Vector3(-sx,.04f,-sz)-ledge.localRotation*Vector3.Scale(b.center,ledge.localScale);
+                    }
+                    if(hash%4==0) area.Fungi(floor,m,sx,sz);
+                    if(hash%3==0) Prop("Nest",floor,straw,new Vector3(sx,-.07f,sz),.8f,hash);
+                    if(hash%5==1) Prop("Skull",floor,bone,new Vector3(-sx,.01f,sz),.52f,hash);
+                    MeshGen.Obj(rib,bone,floor,new Vector3(sx,.01f,-sz),Quaternion.Euler(0,hash,0),false,"Remains");
+                }
+                if(z>0)
+                {
+                    Bridge(z,out var mid,out bool alongX);
+                    var threshold=Group(area.root.transform,StoryLocation.L3(mid),"Threshold");
+                    if(alongX) threshold.localRotation=Quaternion.Euler(0,90,0);
+                    Box(threshold,earth,0,-.1f,0,4,.2f,4);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        area.Fungi(threshold,m,1.7f*s,0);
+                        Prop("Skull",threshold,bone,new Vector3(1.68f*s,0,.65f),.55f,90*s);
+                    }
+                }
+                for(int j=0;j<40;j++)
+                {
+                    int e=z*40+j;
+                    float w=plan.width[e]*.5f;
+                    var root=Group(area.root.transform,StoryLocation.L3(Mid(e)),"Tunnel");
+                    if(j<20) root.localRotation=Quaternion.Euler(0,-90,0);
+                    gates[e]=new Gate(root,w,stone,shale,dust,walls,earth);
+                    int slot=System.Array.IndexOf(plan.traps,e,z*5,plan.level[z]);
+                    if(slot<0) Box(root,earth,0,-.1f,0,w,.2f,4);
+                    else traps.Add(new Trap(root,w,e,slot,plan,m,earth,bone,glow,cap));
+                }
+                yield return null;
+            }
             for(int i=0;i<8;i++)
             {
                 var node=Group(area.root.transform,StoryLocation.L3(Node(i)),"Landing");
-                Box(node,earth,0,-.12f,0,4,.24f,4);
+
                 if(idol!=null && (i==0 || i==7))
                 {
                     var stand=Group(node,new Vector3(1.37f,0,i==0?-1.35f:1.35f),"Rat King");
                     stand.localRotation=Quaternion.Euler(0,i==0?-40:210,0);
                     stand.localScale=Vector3.one*(2.15f/Mathf.Max(.1f,idol.height));
                     CampaignModels.Attach(idol,stand);
-                    area.colliders.Add(Collider2.Circle(-plan.x[i]+1.37f,plan.z[i]+stand.localPosition.z,.35f));
+                    area.colliders.Add(Collider2.Circle(-Node(i).x+1.37f,Node(i).y+stand.localPosition.z,.35f));
                 }
                 for(int b=0;b<5;b++)
                     MeshGen.Obj(b==0?skull:rib,bone,node,new Vector3(-1.5f+.09f*b,.02f,1.35f+.16f*Mathf.Sin(7*b+i)),Quaternion.Euler(0,b*37,0),false,"Gnawed bones");
                 area.Fungi(node,m,1.42f,-1.45f);
                 // Face the open landing from its back wall, clear of the two portals.
-                Vector2 face=i==7?Vector2.down:i==0?Vector2.up:plan.dz[i]!=0?Vector2.up:Vector2.down;
-                Vector2 sideDir=new Vector2(face.y,0);
-                if(i>0 && i<7) sideDir=new Vector2(plan.dz[i]!=0?-plan.dx[i-1]:plan.dx[i],0);
-                var den=Group(node,StoryLocation.L3(-face*1.7f+sideDir*.72f),"Warren");
+                Vector2 face=new Vector2(Node(i).x%45<20?1:-1,Node(i).y%45<20?1:-1).normalized;
+                var den=Group(node,StoryLocation.L3(-face*2.72f),"Warren");
                 den.localRotation=Quaternion.LookRotation(StoryLocation.L3(face));
                 var burrow=Prop("Burrow",den,roots,Vector3.down*.06f,1.52f,0);
                 burrow.localScale=new Vector3(1.52f,2.7f,1.24f);
@@ -287,223 +363,13 @@ namespace AsciiHero
                 Prop("Skull",den,bone,new Vector3(-.57f,.01f,.69f),i==7?.72f:.39f,33-11*i);
                 var rat=Prop("Rat",den,fur,new Vector3(0,.01f,.38f),.66f,0);
                 dens.Add(new Den{rat=rat,home=rat.localPosition,phase=i*2.7f});
-                if(i==7) break;
-                if(i>0)
-                {
-                    int spur=plan.Spur(i);
-                    var hollowEnd=Group(node,new Vector3(-Mathf.Sign(spur)*2,0,0),"Side tunnel");
-                    hollowEnd.localRotation=Quaternion.LookRotation(Vector3.left*Mathf.Sign(spur));
-                    int len=Mathf.Abs(spur);
-                    Box(hollowEnd,earth,0,-.1f,len*.5f,2,.2f,len);
-                    Prop("Nest",hollowEnd,straw,new Vector3(.1f,-.08f,len-.7f),1.25f,i*41);
-                    Prop("Skull",hollowEnd,bone,new Vector3(-.48f,0,len-1.42f),.54f,160);
-                    area.Fungi(hollowEnd,m,.72f,len-1.74f);
-                }
-                float width=plan.width[i]*.25f,length=plan.length[i];
-                var root=Group(area.root.transform,StoryLocation.L3(Center(i)),"Passage "+i);
-                root.localRotation=Quaternion.LookRotation(StoryLocation.L3(Axis(i)));
-                if(plan.width[i]>6)
-                {
-                    var slide=slides[i]=Group(root,Vector3.zero,"Shifting rubble");
-                    var r=(plan.width[i]-6)*.125f;
-                    var chunk=MeshGen.Obj(stone,rock,slide,Vector3.zero,Quaternion.identity,false,"Outcrop").transform;
-                    chunk.localScale=new Vector3(2*r/stone.bounds.size.x,.78f/stone.bounds.size.y,1.1f/stone.bounds.size.z);
-                    chunk.localPosition=Vector3.up*.34f-Vector3.Scale(stone.bounds.center,chunk.localScale);
-                    colliderIndex[i]=area.colliders.Count;
-                    area.colliders.Add(default(Collider2));
-                }
-                for(int sign=-1;sign<=1;sign+=2)
-                {
-                    float side=sign*(width*.5f-.1f);
-                    for(int j=1;j<length;j+=3)
-                    {
-                        float z=j-length*.5f;
-                        if(((j/3)+i+sign)%3==0) area.Fungi(root,m,side,z);
-                        else MeshGen.Obj((j+i)%2==0?rib:skull,bone,root,new Vector3(side,0,z),Quaternion.Euler(0,j*64,0),false,"Bones");
-                    }
-                }
-                for(int j=0;j<plan.level[i];j++)
-                {
-                    float center=(j-(plan.level[i]-1)*.5f)*2.25f;
-                    var trap=new Trap {section=i,index=j,id=i*5+j,offset=center,width=width};
-                    traps.Add(trap);
-                    trap.root=Group(root,Vector3.forward*center,"Panel");
-                    trap.deck=Box(trap.root,earth,0,-.09f,0,width,.18f,1);
-                    Box(trap.root,rock,0,-.95f,0,width,.15f,1);
-                    trap.signal=Box(trap.root,glow,0,.015f,-.49f,width,.03f,.05f);
-                    trap.signal.gameObject.SetActive(false);
-                    trap.mover=Group(trap.root,Vector3.zero,"Motion");
-                    trap.spikes=Group(trap.mover,Vector3.zero,"Teeth");
-                    for(float a=-width*.5f+.15f;a<width*.5f;a+=.32f)
-                        MeshGen.Obj(tooth,bone,trap.spikes,new Vector3(a,.36f,0),Quaternion.identity,false,"Tooth");
-                    trap.boulder=MeshGen.Obj(stone,rock,trap.mover,Vector3.zero,Quaternion.identity,false,"Cave-in").transform;
-                    var size=stone.bounds.size;
-                    trap.boulder.localScale=new Vector3(width/size.x,1.05f/size.y,1f/size.z);
-                    trap.boulder.localPosition=-Vector3.Scale(stone.bounds.center,trap.boulder.localScale);
-                    trap.cloud=Group(trap.mover,Vector3.zero,"Cloud");
-                    Box(trap.cloud,moss,0,.02f,0,width,.09f,.95f);
-                    for(int b=0;b<5;b++)
-                        MeshGen.Obj(cap,glow,trap.cloud,new Vector3(width*(b-2)*.18f,.14f+(b%2)*.18f,0),Quaternion.identity,false,"Poison spores");
-                    if(j>0) Box(root,earth,0,-.1f,center-1.125f,width,.2f,1.25f);
-                    trap.Render(plan.Kind(i,j,false),false,0,0,0);
-                }
-                float rest=(length-(plan.level[i]-1)*2.25f-1)*.5f;
-                for(int sign=-1;sign<=1;sign+=2)
-                    Box(root,earth,0,-.1f,sign*(length-rest)*.5f,width,.2f,rest);
-                yield return null;
             }
         }
         internal System.Collections.IEnumerator Build(StoryLocation location,Mats mats)
         {
             area=location;
             yield return BuildParts(mats);
-            MoveRocks();
-        }
-        sealed class Trap
-        {
-            internal Transform root,deck,signal,mover,spikes,boulder,cloud;
-            internal int section,index,id;
-            internal float offset,width;
-            internal bool warning;
-            int lastKind=-1;
-            internal static bool Pit(int kind)=>kind==1 || kind==14;
-            internal static bool Teeth(int kind)=>Pit(kind)||kind==2||kind==3||kind==15;
-            internal static bool Spores(int kind)=>kind==7||kind==8||kind==9||kind==10||kind==11||kind==16||kind==17||kind==18||kind==21||kind==23;
-            internal void Render(int kind,bool flip,float warn,float active,float clock)
-            {
-                bool hole=Pit(kind), spores=Spores(kind), sharp=Teeth(kind);
-                if(lastKind!=kind)
-                {
-                    spikes.gameObject.SetActive(sharp && kind!=14);
-                    boulder.gameObject.SetActive(!sharp && !spores);
-                    cloud.gameObject.SetActive(spores || kind==14);
-                    lastKind=kind;
-                }
-                signal.gameObject.SetActive(warn>0);
-                signal.localScale=new Vector3(.3f+.7f*warn,1,1);
-                float sign=flip?-1:1;
-                float shake=warn*.035f*Mathf.Sin(35*clock);
-                deck.localPosition=new Vector3(0,-.09f+shake-(hole?active*.78f:0),0);
-                mover.localRotation=Quaternion.identity;
-                mover.localScale=Vector3.one;
-                float x=0,y=0;
-                if(hole) y=-.82f;
-                else if(spores)
-                {
-                    y=active>0?.03f:-1;
-                    mover.localScale=new Vector3(1,.25f+active*(.9f+.21f*Mathf.Sin(clock*22+id)),1);
-                    if(kind==7||kind==11||kind==18) mover.localScale=new Vector3(1,.08f,1);
-                }
-                else if(kind==3)
-                {
-                    mover.localRotation=Quaternion.Euler(0,0,90*sign);
-                    mover.localScale=new Vector3(.45f,width/.72f,1);
-                    x=sign*width*(1-active); y=.4f;
-                }
-                else if(sharp) y=-.75f+active*.78f;
-                else if(kind==13||kind==24||kind==6||kind==5)
-                {
-                    x=sign*(width+.08f)*(1-active); y=.44f;
-                    if(kind==5) mover.localRotation=Quaternion.Euler(0,0,sign*65*(1-active));
-                }
-                else if(kind==22 || kind==19 || kind==20)
-                {
-                    y=-.41f+active*.78f;
-                    if(kind==22) mover.localRotation=Quaternion.Euler(0,clock*120,0);
-                }
-                else y=2.65f-active*2.12f+shake;
-                if(!sharp && !spores) boulder.gameObject.SetActive(active>0 || warn>0);
-                if(kind==3) spikes.gameObject.SetActive(active>0 || warn>0);
-                mover.localPosition=new Vector3(x,y,0);
-            }
-        }
-
-        bool Reserved(int i)
-        {
-            foreach(var p in people)
-            {
-                var d=p-Center(i);
-                if(Mathf.Abs(Vector2.Dot(d,Axis(i)))<=plan.length[i]*.5f+6 &&
-                   Mathf.Abs(d.x*plan.dz[i]-d.y*plan.dx[i])<6) return true;
-            }
-            return false;
-        }
-        void Shift()
-        {
-            if(state.pending<0 && state.clock>=state.change-3)
-            {
-                int count=0;
-                for(int i=0;i<7;i++)
-                    if(i!=previous && i!=previous2 && !Reserved(i) && plan.rng.Next(++count)==0)
-                        state.pending=i;
-                if(count==0) state.change=state.clock+8;
-                sendIn=0;
-            }
-            int pick=state.pending;
-            if(pick<0) return;
-            if(Reserved(pick)) { state.pending=-1; state.change=state.clock+8; sendIn=0; return; }
-            if(state.clock<state.change) return;
-            state.variants^=1<<pick;
-            for(int j=0;j<5;j++) state.fired[pick*5+j]=-20;
-            previous2=previous; previous=pick;
-            state.change=state.clock+plan.rng.Next(25,46);
-            state.pending=-1; sendIn=0;
-        }
-        internal int Tick(float dt,bool authority,bool alive,System.Action rumble)
-        {
-            sendIn-=dt;
-            immune-=dt;
-            if(!authority && !synced) return 0;
-            state.clock+=dt;
-            if(authority) Shift();
-            MoveRocks();
-            Vector2 here=people[0];
-            var player=area.ToWorld(here);
-            foreach(var den in dens) den.Animate(state.clock,player);
-            if(alive && progress<7)
-            {
-                Vector2 d=here-Node(progress+1);
-                if(Mathf.Abs(d.x)<1.98f && Mathf.Abs(d.y)<1.98f) progress++;
-            }
-            int hit=0;
-            fall=false;
-
-            foreach(var t in traps)
-            {
-                int i=t.section;
-                bool flip=(state.variants&(1<<i))!=0;
-                int kind=plan.Kind(i,t.index,flip);
-                Vector2 a=Axis(i),center=Center(i)+a*t.offset;
-                float at=Vector2.Dot(here-center,a);
-                bool inside=Mathf.Abs(at)<.68f && (here-center).sqrMagnitude<4;
-                bool triggered=kind==1||kind==16;
-                float warning=2-.15f*plan.level[i];
-                float time=state.clock-state.fired[t.id];
-                if(triggered)
-                {
-                    if(authority && time>=7)
-                        foreach(var p in people)
-                            if((p-center).sqrMagnitude<4 && Mathf.Abs(Vector2.Dot(p-center,a))<.55f)
-                            {
-                                state.fired[t.id]=state.clock; time=0; sendIn=0; break;
-                            }
-                }
-                else time=(state.clock+(flip ? plan.level[i]-1-t.index : t.index)*1.6f+i*.65f)%6;
-                float warn=time<warning ? .1f+.9f*time/warning : 0;
-                float active=Mathf.Clamp01(Mathf.Min(time-warning,warning+1.65f-time)*5);
-                if(!t.warning && warn>0 && (here-center).sqrMagnitude<10) rumble();
-                t.warning=warn>0;
-                t.Render(kind,flip,warn,active,state.clock);
-                bool crossed=(last-here).sqrMagnitude<16 && (last-center).sqrMagnitude<16 &&
-                    (here-center).sqrMagnitude<16 && Vector2.Dot(last-center,a)*at<0;
-                if((inside||crossed) && alive && immune<=0 && active>.6f)
-                {
-                    hit=6+plan.level[i]; fall=Trap.Pit(kind);
-                    immune=1.85f;
-                }
-            }
-            last=here;
-            return hit;
+            ApplyLinks();
         }
     }
 }

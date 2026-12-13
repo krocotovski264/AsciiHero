@@ -79,6 +79,12 @@ Shader "AsciiHero/Lit"
             float2 d = (pc.xy / pc.w - hc.xy / hc.w) * 0.5; d.x *= _ScreenParams.x / _ScreenParams.y;
             float hz = -TransformWorldToView(_SeeHero.xyz).z, pz = -TransformWorldToView(pWS).z;
             float front = saturate((hz - pz - 0.25) / 0.6);
+                // In Rat Mountain keep the footprint of a foreground wall while revealing the passage.
+                if (_SeeHero.w > 0.35)
+                {
+                    float towardCamera = dot(pWS.xz - _SeeHero.xz, normalize(_WorldSpaceCameraPos.xz - _SeeHero.xz + float2(0.0001,0)));
+                    front = smoothstep(-0.15,0.22,towardCamera) * smoothstep(-0.69,-0.42,pWS.y - _SeeHero.y);
+                }
             return front * (1.0 - smoothstep(_SeeHero.w, _SeeHero.w * 1.4, length(d))) * _SeeFade;      // fully clear inside the circle, a gradient at its rim
         }
         float Bayer4(float2 pix)

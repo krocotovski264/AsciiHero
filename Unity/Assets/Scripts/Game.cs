@@ -1809,7 +1809,7 @@ namespace AsciiHero
         Rect atkRect, defRect, dashRect;
         void DoAttack(AttackDirection direction = AttackDirection.Auto)
         {
-            if (!IsFishing && world && player != null && dashT >= DASH_T && !StoryLock() && RideSettled)
+            if (!IsFishing && (ratMaze == null || ratMaze.drop<=0) && world && player != null && dashT >= DASH_T && !StoryLock() && RideSettled)
             {
                 if (campaignMount != null && direction == AttackDirection.Auto) direction = MountedAttackDirection();
                 player.StartAttack(direction);
@@ -1818,7 +1818,7 @@ namespace AsciiHero
         }
         void DoDash(Vector2? swipe = null)
         {
-            if (IsFishing || campaignMount != null || StoryLock() || HeroGrabbed) return;
+            if (IsFishing || campaignMount != null || StoryLock() || HeroGrabbed || ratMaze != null && ratMaze.drop>0) return;
             if (!world || player == null || dashCd > 0 || !(limbs[3] || limbs[4])) return;
             if (player.IdleBusy) { player.PokeIdle(); return; }      // sitting: he gets up first
             // moving: where the stick points; standing: where the hero looks
@@ -2028,7 +2028,7 @@ namespace AsciiHero
                 float a = perfT*Mathf.PI*2/(perfPhase <= 1 ? PERF_T1 : PERF_T2);
                 input = new Vector2(Mathf.Cos(a),Mathf.Sin(a))*.62f;
             }
-            if (StoryLock()) input = Vector2.zero;
+            if (StoryLock() || ratMaze != null && ratMaze.drop>0) input = Vector2.zero;
             float mag = analogMove ? Mathf.InverseLerp(.12f,1f,input.magnitude)*2f :
                 Mathf.Min(1f,input.magnitude/.8f);
             if (!analogMove && mag > .85f && InputHub.Key("Run")) mag = 2f;
@@ -2183,9 +2183,10 @@ namespace AsciiHero
             float walk = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.65f,moveSpeed));
             float run = mag > 1f ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.25f,player.maxSpeed*.8f,moveSpeed)) : 0;
             float targetAngle = perfRun ? RunViewAngle : Mathf.Lerp(Mathf.Lerp(IdleViewAngle,WalkViewAngle,walk),RunViewAngle,run);
+            if (ratMaze != null) targetAngle = Mathf.Lerp(38f,45f,run);
             worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*WorldZoomResponse));
             Shader.SetGlobalFloat("_AsciiLod",1f);
-            Vector3 off = WorldViewOffset;
+            Vector3 off = ratMaze != null ? new Vector3(0,15.65f,6.65f) : WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
             loc.focus = pos - loc.origin; loc.Cutaway(off);
             camTgt = Vector3.Lerp(camTgt, pos, Mathf.Min(1, dt * 5));
