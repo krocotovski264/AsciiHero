@@ -91,7 +91,10 @@ namespace AsciiHero
             float half=plan.width[edge]*.25f;
             foreach(var hunter in state.hunters)
             {
-                if(hunter==null || !hunter.Live(state.clock)) continue;
+                if(hunter==null) continue;
+                // Keep dropped armour accessible until its last piece is collected.
+                bool dropped=hunter.id>=Rats && hunter.life==0 && warrens[hunter.id].loot.Count>0;
+                if(!dropped && !hunter.Live(state.clock)) continue;
                 var delta=hunter.at-c;
                 if(Mathf.Abs(delta.x)<(edge%40<20?2:half)+.34f &&
                    Mathf.Abs(delta.y)<(edge%40<20?half:2)+.34f) return true;

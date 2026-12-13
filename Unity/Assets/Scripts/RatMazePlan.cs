@@ -174,6 +174,64 @@ namespace AsciiHero
             return Math.Min(3.2f,speed*(delay+lead));
         }
 
+        internal static int SweepDamage(bool direct,bool around,float facing,float distance,float reach,
+            float impactSquared,bool clearFromHero,bool clearFromImpact)
+        {
+            if(!clearFromHero) return 0;
+            if(direct && distance<=reach) return 10;
+            return clearFromImpact && impactSquared<=1.6f*1.6f && distance<=reach+.65f &&
+                (around || facing>=-.32f) ? 7 : 0;
+        }
+        internal static int RatHealth(bool veteran)=>veteran?12:6;
+        internal const int Dens=14, Slots=4, Rats=Dens*Slots, Guards=14;
+        // Separate random stream. Encounter placement never advances the route generator.
+        internal readonly int[] broods=new int[Dens],sizes=new int[Rats],gear=new int[35],rooms=new int[35];
+        internal readonly bool[] veteran=new bool[Rats*Slots];
+        void Populate(int seed)
+        {
+            var random=new Random(seed^0x4ab39);
+            for(int den=0;den<Dens;den++)
+            {
+                broods[den]=random.Next(3,5);
+                for(int wave=0;wave<broods[den];wave++)
+                {
+                    int group=den*Slots+wave;
+                    sizes[group]=random.Next(3,5);
+                    for(int n=0;n<sizes[group];n++) veteran[group*Slots+n]=random.Next(10)==0;
+                }
+            }
+            for(int z=0;z<Count;z++)
+            {
+                int len=Route(z,Entry[z],open),room=Entry[z];
+                var road=new int[len];
+                for(int k=0;k<len;k++)
+                {
+                    int e=path[k]%Edges;
+                    room=A(e)==room?B(e):A(e);
+                    road[k]=room;
+                }
+                // Skeleton and zombie guard different stretches. Leave a corpse off the route too.
+                rooms[z*5]=road[len/4];
+                rooms[z*5+1]=road[3*len/4];
+                rooms[z*5+2]=road[0];
+                rooms[z*5+3]=road[len/2];
+                int spare=random.Next(Rooms);
+                while(spare==Entry[z] || Array.IndexOf(road,spare)>=0) spare=(spare+1)%Rooms;
+                rooms[z*5+4]=spare;
+                for(int n=0;n<5;n++)
+                {
+                    int mask=0;
+                    for(int left=random.Next(2,6);left>0;)
+                    {
+                        int bit=1<<random.Next(5);
+                        if((mask&bit)!=0) continue;
+                        mask|=bit;left--;
+                    }
+                    gear[z*5+n]=mask;
+                }
+            }
+        }
+
         internal RatMazePlan(int seed, int players)
         {
             rng = new Random(seed);
@@ -211,6 +269,7 @@ namespace AsciiHero
                 int len=Route(i,Entry[i],open);
                 for(int j=0;j<level[i];j++) traps[i*5+j]=path[(j+1)*len/(level[i]+1)];
             }
+            Populate(seed);
         }
     }
 }

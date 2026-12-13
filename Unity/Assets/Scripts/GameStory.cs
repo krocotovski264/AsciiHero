@@ -67,6 +67,7 @@ namespace AsciiHero
                 l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
                 l.map?.ratMaze?.PrepareHunters(mats);
+                if(l.map?.ratMaze!=null) yield return StageCrypt(l.map.ratMaze);
                 CollectGlows(l.root);
                 l.addRipple = (x, z, strength) => AddRipple(x + l.origin.x, z + l.origin.z, strength);
                 l.onDrip = (x, z) => Sound("drip", 0.5f, new Vector3(x + l.origin.x, 0, z + l.origin.z));
@@ -1507,6 +1508,8 @@ namespace AsciiHero
         {
             var L = loc as StoryLocation; if (L == null || !player.Cutting) return;
             var hf = new Vector2(Mathf.Sin(player.heading), Mathf.Cos(player.heading));
+            Vector3 impact=pos;
+            float closest=float.MaxValue;
             for (int i = 0; i < foes.Count; i++)
             {
                 var f = foes[i]; if (f.L != L || f.Dead || f.grabber || player.atkHits.Contains(1000 + i)) continue;
@@ -1521,10 +1524,27 @@ namespace AsciiHero
                     if (front < -.31f || (flank < .18f && front < .66f)) continue;
                 }
                 else if (Vector2.Dot(hf,toward) < .3f && !player.Around) continue;
-                if (dist > reach) continue;
+                if (dist > reach || L.gridCollide && !L.SightW(pos,f.p)) continue;
+                if(dist<closest) { closest=dist;impact=f.p; }
                 player.atkHits.Add(1000 + i);
                 if (LanSimulatesArea) HitStoryFoe(f,pos,cfg.weapon=="none" ? 6 : 10);
                 else LanSendAction("strike",f.id);
+            }
+            if(closest==float.MaxValue || !player.atkHits.Add(-6000)) return;
+            float radius=player.Reach+(campaignMount!=null?.34f:0);
+            for(int i=0;i<foes.Count;i++)
+            {
+                var f=foes[i];
+                if(f.L!=L || f.Dead || f.grabber || f.kind=="drunk" || player.atkHits.Contains(1000+i)) continue;
+                var d=new Vector2(f.p.x-pos.x,f.p.z-pos.z);
+                if(d.sqrMagnitude>(radius+.65f)*(radius+.65f)) continue;
+                var gap=new Vector2(f.p.x-impact.x,f.p.z-impact.z);
+                int damage=RatMazePlan.SweepDamage(false,player.Around,Vector2.Dot(hf,d.normalized),d.magnitude,radius,
+                    gap.sqrMagnitude,!L.gridCollide || L.SightW(pos,f.p),!L.gridCollide || L.SightW(impact,f.p));
+                if(damage==0) continue;
+                player.atkHits.Add(1000+i);
+                if(LanSimulatesArea) HitStoryFoe(f,pos,cfg.weapon=="none"?4:damage);
+                else LanSendAction("strike",f.id,cfg.weapon=="none"?4:damage);
             }
         }
 

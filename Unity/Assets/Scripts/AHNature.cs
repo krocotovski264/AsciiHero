@@ -11,10 +11,13 @@ namespace AsciiHero
 {
     public class ArmourPile
     {
+        public bool locked;
         public Vector3 pos; public GameObject root;
         public readonly GameObject[] items = new GameObject[5];   // head, armL, armR, legL, legR (null = not in this pile)
         /// take the piece for limb l; true if the pile had one
-        public bool Take(int l) { if (items[l] == null) return false; items[l].SetActive(false); items[l] = null; return true; }
+        public bool Take(int l) => !locked && RemoveTaken(l);
+        // A shared removal can arrive before the death animation ends locally.
+        internal bool RemoveTaken(int l) { if (items[l] == null) return false; items[l].SetActive(false); items[l] = null; return true; }
         public int Count { get { int n = 0; foreach (var g in items) if (g != null) n++; return n; } }
     }
 

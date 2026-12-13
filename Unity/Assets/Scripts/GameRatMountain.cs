@@ -62,6 +62,13 @@ namespace AsciiHero
             int previous=f.progress;
             int hit=f.Tick(dt,authority,hp>0,RatSound);
             HunterTick(dt,authority);
+            for(int i=0;i<loc.piles.Count;i++) if(i%5>=2)
+            {
+                var pile=loc.piles[i];
+                bool near=(pos-loc.origin-pile.pos).sqrMagnitude<400;
+                if(pile.root.activeSelf!=near) pile.root.SetActive(near);
+            }
+            if(f.drop<=0 && !f.fall) PickUpArmourPiles();
             if(f.mapDirty)
             {
                 visT=0;
@@ -105,7 +112,7 @@ namespace AsciiHero
             if(lanHost && f.sendIn<=0)
             {
                 f.sendIn=.12f;
-                LanSendToRoom(RatMaze.Id,new Packet { kind="ratMaze", region=RatMaze.Id, text=JsonUtility.ToJson(f.state) });
+                LanSendToRoom(RatMaze.Id,new Packet { kind="ratMaze", region=RatMaze.Id, text=f.Snapshot() });
             }
         }
     }
@@ -168,7 +175,8 @@ namespace AsciiHero
             public bool[] links;
             public int pending=-1,opening=-1,shutting=-1;
             public bool closing;
-            public Hunter[] hunters=new Hunter[Pack];
+            [System.NonSerialized] public Hunter[] hunters=new Hunter[Pack];
+            public Hunter[] actors;
             public float[] fired=new float[35];
         }
         internal State state=new State();
@@ -204,7 +212,14 @@ namespace AsciiHero
         {
             var snapshot=JsonUtility.FromJson<State>(json);
             if(snapshot==null || snapshot.fired==null || snapshot.fired.Length!=35 || snapshot.links==null || snapshot.links.Length!=RatMazePlan.Links) return;
-            if(snapshot.hunters==null || snapshot.hunters.Length!=Pack || System.Array.Exists(snapshot.hunters,h=>h==null)) return;
+            if(snapshot.actors==null || snapshot.actors.Length>Pack || warrens[Pack-1]==null) return;
+            snapshot.hunters=new Hunter[Pack];
+            foreach(var h in snapshot.actors)
+            {
+                if(h==null || h.id<0 || h.id>=Pack || snapshot.hunters[h.id]!=null) return;
+                snapshot.hunters[h.id]=h;
+            }
+            for(int i=Rats;i<Pack;i++) if(snapshot.hunters[i]==null) return;
             state=snapshot; synced=true;
         }
 

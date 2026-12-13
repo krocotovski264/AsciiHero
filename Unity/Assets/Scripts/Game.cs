@@ -669,6 +669,7 @@ namespace AsciiHero
             {
                 var p=loc.piles[pileIndex];
                 if ((new Vector2(pos.x - p.pos.x - loc.origin.x, pos.z - p.pos.z - loc.origin.z)).magnitude > 0.95f) continue;
+                if(p.locked || p.Count==0 || (ratMaze!=null && !ratMaze.area.SightW(pos,p.pos+loc.origin))) continue;
                 if (!LanSimulatesArea)
                 {
                     if (lanConfirmedRegion!=LanRegion) continue;

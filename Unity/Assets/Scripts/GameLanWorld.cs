@@ -60,7 +60,7 @@ namespace AsciiHero
             if (state.piles!=null && state.piles.Length==area.piles.Count)
                 for (int i=0;i<state.piles.Length;i++)
                     for (int limb=0;limb<5;limb++)
-                        if ((state.piles[i] & (1<<limb))==0) area.piles[i].Take(limb);
+                        if ((state.piles[i] & (1<<limb))==0) area.piles[i].RemoveTaken(limb);
             var open=new HashSet<string>(state.opened);
             savedOpenChests.UnionWith(open);
             foreach (var c in chests)
@@ -277,7 +277,7 @@ namespace AsciiHero
             {
                 var f=foes.FirstOrDefault(candidate=>candidate.L==loc && candidate.id==p.text && !candidate.Dead && !candidate.grabber);
                 if (f==null || (f.p-at).sqrMagnitude>12.25f || !f.L.SightW(at,f.p)) return;
-                HitStoryFoe(f,at,10);
+                HitStoryFoe(f,at,p.number==7 || p.number==4?p.number:10);
                 LanFlushArea();
                 return;
             }
@@ -286,7 +286,7 @@ namespace AsciiHero
             {
                 if (!int.TryParse(p.text,out var index) || index<0 || index>=loc.piles.Count || p.number<0 || p.number>=5) return;
                 var pile=loc.piles[index];
-                if ((pile.pos+loc.origin-at).sqrMagnitude>2.65f || !pile.Take(p.number)) return;
+                if (pile.locked || (ratMaze!=null && !ratMaze.area.SightW(at,pile.pos+loc.origin)) || (pile.pos+loc.origin-at).sqrMagnitude>2.65f || !pile.Take(p.number)) return;
                 reward="@limb:"+p.number;
             }
             else

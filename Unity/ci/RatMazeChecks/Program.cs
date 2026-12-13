@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using AsciiHero;
 
+int swarm=0,heavy=0,smallest=999,largest=0;
 int shortest=int.MaxValue, longest=0, sum=0, exchanges=0;
 for(int seed=0;seed<10000;seed++)
 {
@@ -10,6 +11,34 @@ for(int seed=0;seed<10000;seed++)
     var p=new RatMazePlan(seed,party);
     if(p.level.Sum()!=Math.Min(35,28+party) || p.type.Distinct().Count()!=7 ||
        p.width.Any(w=>w<7 || w>10)) throw new Exception($"Bad budget or width at {seed}");
+    int rats=0;
+    for(int den=0;den<RatMazePlan.Dens;den++)
+    {
+        if(p.broods[den]<3 || p.broods[den]>4) throw new Exception("Invalid brood count");
+        for(int wave=0;wave<p.broods[den];wave++)
+        {
+            int g=den*4+wave;
+            if(p.sizes[g]<3 || p.sizes[g]>4) throw new Exception("Invalid swarm size");
+            rats+=p.sizes[g];
+        }
+    }
+    swarm+=rats; heavy+=p.veteran.Count(v=>v);
+    smallest=Math.Min(smallest,rats);largest=Math.Max(largest,rats);
+    for(int z=0;z<7;z++)
+    {
+        var rooms=p.rooms.Skip(z*5).Take(5).ToArray();
+        if(rooms.Distinct().Count()!=5 || rooms.Any(r=>r<0 || r>=25 || r==RatMazePlan.Entry[z] || r==RatMazePlan.Exit[z]))
+            throw new Exception($"Overlapping encounter at {seed}/{z}");
+    }
+    foreach(int mask in p.gear)
+        if(mask>=32 || System.Numerics.BitOperations.PopCount((uint)mask)<2) throw new Exception("Bad armour roll");
+    if(seed<100)
+    {
+        var copy=new RatMazePlan(seed,party);
+        if(!p.rooms.SequenceEqual(copy.rooms) || !p.gear.SequenceEqual(copy.gear) ||
+            !p.sizes.SequenceEqual(copy.sizes) || !p.veteran.SequenceEqual(copy.veteran))
+            throw new Exception("Non-deterministic co-op encounters");
+    }
     int length=6;
     for(int z=0;z<7;z++)
     {
@@ -110,3 +139,19 @@ CheckRay(.25f*MathF.Sqrt(2),1.75f,.75f,.70710678f,.70710678f);
 grid[4*16+8]=false;
 CheckRay(1.5f,.5f,1.1f,1,0);
 Console.WriteLine("Sight checks passed, including sealed, opening, resealed and corner cases.");
+
+Console.WriteLine($"Swarm {smallest}-{largest}, mean {swarm/10000.0}, veterans {100.0*heavy/swarm:F2}%, 350000 gear rolls.");
+if(heavy*100<9*swarm || heavy*100>11*swarm) throw new Exception("Veteran distribution");
+
+int Damage(bool direct,bool heroClear=true,bool impactClear=true,float gap=1,float range=1.8f,float dot=.1f)
+    =>RatMazePlan.SweepDamage(direct,false,dot,range,2,gap*gap,heroClear,impactClear);
+if(Damage(true)!=10 || Damage(false)!=7 || Damage(false,false)!=0 || Damage(false,true,false)!=0 ||
+   Damage(true,false)!=0 || Damage(false,gap:1.61f)!=0 || Damage(false,range:2.66f)!=0 || Damage(false,dot:-1)!=0)
+    throw new Exception("Invalid sweep, range or visibility");
+foreach(bool direct in new[]{true,false})
+{
+    int normal=RatMazePlan.RatHealth(false),elite=RatMazePlan.RatHealth(true);
+    int strike=Damage(direct);
+    if(normal>strike || elite<=strike || elite>2*strike) throw new Exception("Incorrect hits to kill");
+}
+Console.WriteLine("Direct and splash damage checks passed.");

@@ -10,7 +10,7 @@ namespace AsciiHero
 {
     public partial class Game
     {
-        const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 3;
+        const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 4;
         [Serializable] sealed class LanWorld
         {
             public string session, worldId;
@@ -481,7 +481,8 @@ namespace AsciiHero
         {
             if (string.IsNullOrEmpty(region)) return;
             if (lanOwners.TryGetValue(region,out var owner) && lanPoses.TryGetValue(owner,out var active) && active.region==region) return;
-            owner=lanPoses.Values.FirstOrDefault(p=>p.region==region)?.id;
+            owner=region==RatMaze.Id && lanWorld?.ratMountain==true ? lanId
+                : lanPoses.Values.FirstOrDefault(p=>p.region==region)?.id;
             if (owner == null) { lanOwners.Remove(region); return; }
             lanOwners[region]=owner;
             var update=new Packet { kind="authority",id=owner,region=region,
@@ -755,7 +756,8 @@ namespace AsciiHero
             {
                 if (m.pose.number<=0 || Time.unscaledTime<m.ratHitAt) return;
                 m.ratHitAt=Time.unscaledTime+.21f;
-                HurtHunter(p.number,new Vector3(m.pose.x,0,m.pose.z),2.5f,10);
+                if(!LanFinite(p.pace) || !LanFinite(p.heading)) return;
+                SweepWarren(new Vector3(m.pose.x,0,m.pose.z),p.heading,Mathf.Clamp(p.pace+.15f,.5f,2.65f),p.flag,false);
                 return;
             }
             if (lanWorld.armorTest && p.kind != "area" && p.kind != "pile" && p.kind != "reward") return;
