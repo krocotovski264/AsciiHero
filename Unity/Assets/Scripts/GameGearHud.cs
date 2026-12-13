@@ -47,7 +47,7 @@ namespace AsciiHero
             for(int i=0;i<3;i++)
             {
                 var rect=SkillKey(i);
-                var item=kit.worn[i];var tint=Mats.Hex(item.Set.tint);
+                var item=kit.worn[i];var tint=SpellTint(item.Magic);
                 uiRects.Add(rect);
                 float left=kit.cooldown[i];
                 bool ready=limbs[i] && left<=0;
@@ -55,13 +55,15 @@ namespace AsciiHero
                 Rune(rect,37,ready?tint:Rule);
                 Rune(Centred(rect.center,rect.width*.64f),(int)item.Magic,ready?tint:new Color(.46f,.43f,.55f,.5f));
                 if(!ready) GearLabel(rect,limbs[i]?Mathf.CeilToInt(left).ToString():"×",18,Paper);
-                else if(comboTime>0 && (Element(item.Magic) || item.Magic==Spell.Life))
+                else if(comboTime>0 && (CurrentLink(item.Magic)!=SpellLink.Single ||
+                    item.Magic==Spell.Life && Element(previousSpell) || previousSpell==Spell.Life && Element(item.Magic)))
                     Rune(Centred(rect.center,rect.width*(1.06f+.04f*Mathf.Sin(Time.time*6))),37,Brass);
             }
+            AimControls();
             var menu=new Rect(safe.xMax-44*k,safe.y+52*k,38*k,38*k);
             uiRects.Add(menu);Rune(menu,38,Ink);Rune(Centred(menu.center,25*k),36,Paper);
             if(Tapped(menu)) { OpenBackpack();return; }
-            if(!gallery && !OriginalTest && loc!=null)
+            if(aimPointer==null && tNow>=magicUntil && !gallery && !OriginalTest && loc!=null)
                 foreach(var pile in loc.piles)
                 {
                     if(!CanReach(pile) || pile.Count==0) continue;
@@ -71,18 +73,118 @@ namespace AsciiHero
                     break;
                 }
         }
+        Pointer aimPointer;
+        int aimSlot;
+        Relic aimingItem;
+        Location aimRoom;
+        Rect CancelKey => Centred(new Vector2(safe.xMax-84*k,safe.yMax-208*k),71*k);
+
+        bool CanAim(int slot) => ready && world && loc!=null && hp>0 && !invOpen && !menuFromWorld &&
+            !IsFishing && !perfRun && !OriginalTest && !StoryLock() && !QuestLocksControls && !HeroGrabbed &&
+            !loadBusy && !LanHandoffBusy && !LanUpdateModal && !Cine && gfxDlg==null && !consoleOpen &&
+            (ratMaze==null || ratMaze.drop<=0) && limbs[slot] && kit.cooldown[slot]<=0 &&
+            (aimPointer==null || aimRoom==loc && kit.worn[slot]==aimingItem);
+
+        void StopAim()
+        {
+            aimPointer=null;
+            aimingItem=null;
+            aimRoom=null;
+        }
+        void OnApplicationFocus(bool focused) { if(!focused) StopAim(); }
         bool BeginSkill(Pointer p)
         {
-            if(!world || invOpen || menuFromWorld || IsFishing || perfRun || OriginalTest || StoryLock()) return false;
-            for(int i=0;i<3;i++) if(InCircle(SkillKey(i),p.start)) {p.owner="magic"+i;return true;}
+            if(!world || invOpen || menuFromWorld || IsFishing || perfRun || OriginalTest ||
+                StoryLock() || QuestLocksControls || consoleOpen || hp<=0) return false;
+            if(aimPointer!=null && InCircle(CancelKey,p.start))
+            {
+                p.owner="ignored"; StopAim(); return true;
+            }
+            for(int i=0;i<3;i++)
+            {
+                if(!InCircle(SkillKey(i),p.start)) continue;
+                p.owner="magic";
+                if(aimPointer==null && CanAim(i))
+                {
+                    aimPointer=p;aimSlot=i;aimingItem=kit.worn[i];aimRoom=loc;
+                }
+                return true;
+            }
             return false;
         }
         bool EndSkill(Pointer p)
         {
-            if(p.owner==null || !p.owner.StartsWith("magic",System.StringComparison.Ordinal)) return false;
-            int index=p.owner[5]-'0';
-            if(!p.cancelled && world && InCircle(SkillKey(index),p.pos)) Cast(index);
+            if(p.owner!="magic") return false;
+            if(p!=aimPointer) return true;
+            if(!p.cancelled && !InCircle(CancelKey,p.pos) && CanAim(aimSlot))
+            {
+                var shot=AimedSpell();
+                if(shot.valid) Cast(aimSlot,shot);
+                else MagicCaption("Путь перекрыт",Ash);
+            }
+            StopAim();
             return true;
+        }
+
+        // A tap uses the nearest visible enemy. A deliberate drag overrides it,
+        // even while the left thumb is moving the hero.
+        Vector2 QuickAim(float distance)
+        {
+            var result=new Vector2(Mathf.Sin(player.heading),Mathf.Cos(player.heading))*distance;
+            float best=distance*distance;
+            void Consider(Vector3 at)
+            {
+                var offset=new Vector2(at.x-pos.x,at.z-pos.z);
+                float sq=offset.sqrMagnitude;
+                if(sq<.0001f || sq>best || loc is StoryLocation area && !area.SightW(pos,at)) return;
+                best=sq; result=offset;
+            }
+            if(ratMaze!=null)
+            {
+                foreach(var h in ratMaze.state.hunters)
+                    if(h!=null && h.Live(ratMaze.state.clock)) Consider(ratMaze.area.ToWorld(h.at));
+            }
+            else if(story)
+            {
+                foreach(var f in foes)
+                    if(f.L==loc && !f.Dead && !f.grabber && f.kind!="drunk") Consider(f.p);
+            }
+            else if(field!=null && loc==field)
+                foreach(var d in dummies)
+                    if(d.root!=null && d.dead<=0) Consider(d.p+field.origin);
+            return result;
+        }
+        SpellCast AimedSpell()
+        {
+            var magic=aimingItem.Magic;
+            var link=CurrentLink(magic);
+            var area=SpellArea.For(magic,link);
+            var diff=aimPointer.pos-aimPointer.start;
+            float pull=diff.magnitude/Mathf.Max(k,.01f);
+            var offset=Vector2.up;
+            if(area.shape==SpellShape.Sector || area.shape==SpellShape.Target)
+            {
+                float reach=area.reach>0?area.reach:area.radius;
+                offset=pull<6 ? QuickAim(reach) : ScreenToWorldDir(diff)*reach*Mathf.InverseLerp(6,46,pull);
+                if(pull>=6 && area.shape==SpellShape.Sector) offset=ScreenToWorldDir(diff);
+            }
+            return MakeCast(pos,magic,link,offset);
+        }
+        void AimControls()
+        {
+            if(aimPointer==null || !CanAim(aimSlot)) return;
+            var key=SkillKey(aimSlot);
+            var cancel=CancelKey;
+            bool over=InCircle(cancel,aimPointer.pos);
+            Color tint=over?CancelTint:SpellTint(aimingItem.Magic);
+            uiRects.Add(cancel);
+            Rune(cancel,38,over?CancelTint:Ink);
+            Rune(cancel,37,over?Paper:CancelTint);
+            GearLabel(new Rect(cancel.x,cancel.y+6*k,cancel.width,31*k),"×",25,Paper);
+            GearLabel(new Rect(cancel.x,cancel.y+35*k,cancel.width,19*k),"Отмена",11,Paper);
+            Rune(Centred(key.center,94*k),37,new Color(tint.r,tint.g,tint.b,.7f));
+            var delta=Vector2.ClampMagnitude(aimPointer.pos-aimPointer.start,43*k);
+            Rune(Centred(key.center+delta,21*k),38,tint);
         }
     }
 }

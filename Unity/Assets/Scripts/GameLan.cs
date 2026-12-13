@@ -65,7 +65,8 @@ namespace AsciiHero
             public StoryLocation area;
             public StoryLocation.CampaignAnimal mount;
             public Transform rod;
-            public int armour = -1,outfit;
+            public int armour = -1,outfit=-1;
+            public ArmourBook aura;
         }
 
         LanTransport lan;
@@ -159,6 +160,7 @@ namespace AsciiHero
             lanOwner=lanConfirmedRegion=null;
             lanLeaveUntil=lanSearchUntil=0;
             lanArrival=null; lanCampaign=null; lanWorld=null;
+            remoteCast.Clear();
             lanMembers.Clear(); lanOwners.Clear(); lanAreas.Clear(); lanPoses.Clear(); lanLobbies.Clear();
             lanSentHits.Clear(); lanPendingLoot.Clear(); lanReceipts.Clear();
             lanCaption=lanLastCaption=lanCaptionRoom=null;
@@ -790,7 +792,8 @@ namespace AsciiHero
                     }
                     break;
                 case "area": LanReceiveArea(m.id,ReadLanJson<LanArea>(p.text)); break;
-                case "strike": case "loot": case "pile": case "pulse": LanRouteAction(p); break;
+                case "strike": case "loot": case "pile": LanRouteAction(p); break;
+                case "pulse": RemotePulse(p,peer); break;
                 case "pvp": LanPvpEvent(p,m); break;
                 case "reward":
                     var prize=ReadLanJson<Packet>(p.text);
@@ -870,7 +873,8 @@ namespace AsciiHero
                     var area=ReadLanJson<LanArea>(p.text);
                     if (area!=null) LanApplyArea(area);
                     break;
-                case "strike": case "loot": case "pile": case "pulse": LanHandleAction(p); break;
+                case "strike": case "loot": case "pile": LanHandleAction(p); break;
+                case "pulse": RemotePulse(p); break;
                 case "reward": LanReward(p,true); break;
                 case "ack_reward": if (p.receipts!=null) lanReceipts.ExceptWith(p.receipts); break;
                 case "damage": if ((!p.flag || lanPvp) && p.region==LanRegion && p.number>0 && hp>0 && respawnT<=0) Damage(Mathf.Min(12,p.number)); break;

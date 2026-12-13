@@ -52,3 +52,38 @@ Check(loaded.worn[1].culture==3 && loaded.bag.Count==60 && loaded.bag[0].conditi
 Check(!ArmourBook.Read(null).custom && !ArmourBook.Decode(-5).custom,"legacy");
 Check(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Icons.bytes"))[1]==80,"icon atlas");
 Console.WriteLine("OK — 10 sets / 60 parts, 30 unique actions, element slots, swaps, missing limb, save DTO and LAN encoding");
+
+int cones=0,targets=0,rings=0,personal=0;
+foreach(var s in slots.Keys)
+{
+    var a=SpellArea.For(s);
+    Check(a.Hint.Length>0 && a.radius>0,s+" profile");
+    if(a.shape==SpellShape.Self)
+    {
+        personal++;
+        Check(!a.Covers(0,0,0,1) && a.damage==0 && a.stun==0,s+" self");
+        continue;
+    }
+    Check(a.damage>0 || a.stun>0,s+" impact");
+    Check(a.Covers(0,a.radius,0,1) && !a.Covers(0,a.radius+.01f,0,1),s+" radius");
+    if(a.shape==SpellShape.Sector)
+    {
+        cones++;
+        for(int angle=-180;angle<=180;angle++)
+        {
+            float x=(float)Math.Sin(angle*Math.PI/180),z=(float)Math.Cos(angle*Math.PI/180);
+            bool inside=Math.Abs(angle)*2<=a.arc;
+            Check(a.Covers(x,z,0,1)==inside && a.Covers(z,-x,1,0)==inside,s+" sector "+angle);
+        }
+    }
+    else
+    {
+        Check(a.Covers(0,-a.radius,0,1),s+" rear edge");
+        if(a.shape==SpellShape.Target) { targets++;Check(a.reach>0 && a.reach<=5,s+" reach"); }
+        else rings++;
+    }
+}
+Check(cones==6 && targets==7 && rings==5 && personal==12,"shape totals");
+Check(SpellArea.For(Spell.Fire,SpellLink.Torrent).radius==5 && SpellArea.For(Spell.Water,SpellLink.Mud).shape==SpellShape.Target,"combo zone");
+Check(SpellArea.For(Spell.Water,SpellLink.Steam).damage==4 && SpellArea.For(Spell.Fire,SpellLink.Ember).shape==SpellShape.Ring,"combo damage");
+Console.WriteLine($"OK — {cones} sectors, {targets} aimed zones, {rings} rings, {personal} self casts and elemental links");

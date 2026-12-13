@@ -94,7 +94,7 @@ namespace AsciiHero
         void ItemLine(Rect r,Relic item,int source,bool active=true)
         {
             var accent=Mats.Hex(item.Set.tint);
-            Fill(r,item==selectedGear?new Color(.25f,.2f,.15f,.87f):new Color(.1f,.09f,.14f,.8f));
+            Fill(r,item==selectedGear?new Color(.45f,.32f,.17f,.46f):new Color(.42f,.37f,.54f,.12f));
             Fill(new Rect(r.x,r.y,2*k,r.height),active?accent:Rule);
             Rune(Centred(new Vector2(r.x+18*k,r.center.y),24*k),31+item.slot,active?accent:Ash);
             string label=active?item.Title:ArmourBook.Parts[item.slot]+" · утрачено";
@@ -106,7 +106,7 @@ namespace AsciiHero
         void PieceDetails(Rect r,Relic part,bool full)
         {
             var co=Mats.Hex(part.Set.tint);
-            float line=Mathf.Min((full?27:23)*k,r.height/(full?9:5));
+            float line=Mathf.Min((full?27:23)*k,r.height/(full?9.5f:5));
             float y=r.y;
             void Row(string s,Color c,float fs,float units)
             {
@@ -125,7 +125,8 @@ namespace AsciiHero
             {
                 var spell=ArmourBook.Skills[(int)part.Magic];
                 Row(spell.title+"  ·  "+spell.cooldown+" с",Brass,12,1);
-                Row(spell.description,Ash,11,full?1.7f:1.55f);
+                Row(spell.description,Ash,11,full?1.4f:1.55f);
+                if(full) Row(SpellArea.For(part.Magic).Hint,co,10,.88f);
             }
             else Row("Без активного навыка",Ash,11,1);
             if(full)
@@ -215,21 +216,39 @@ namespace AsciiHero
                 var r=new Rect(list.x,list.y+32*k+j*36*k,list.width-6*k,33*k);
                 if(i<kit.bag.Count) {ItemLine(r,kit.bag[i],Bag);continue;}
                 string item=items[i-kit.bag.Count];
-                Fill(r,Ink);DrawPocketIcon(new Rect(r.x,r.y,r.height,r.height),PocketIcon(item),alpha,.82f);
+                Fill(r,new Color(.42f,.37f,.54f,.12f));DrawPocketIcon(new Rect(r.x,r.y,r.height,r.height),PocketIcon(item),alpha,.82f);
                 GearLabel(new Rect(r.x+r.height,r.y,r.width-r.height,r.height),item,12,Paper,TextAnchor.MiddleLeft);
                 if(Tapped(r)) SelectPocketItem(item);
             }
+        }
+        // Both clouds use the same bounds as the touch targets. The smoke pass
+        // merges their edges and the four action buttons before text is drawn.
+        void WardrobeSmoke(float w,float h)
+        {
+            float x=PocketBtn(Screen.width,Screen.height,0).xMax+16*k,y=safe.y+19*k;
+            float usable=safe.xMax-x-24*k;
+            nearPanel=new Rect(x,y,usable*.337f,safe.height-38*k);
+            pagePanel=new Rect(nearPanel.xMax+14*k,y,usable-nearPanel.width-14*k,nearPanel.height);
+            float merge=Mathf.SmoothStep(0,1,pocketExp);
+            var big=PocketBigRect(w,h);
+            float close=Mathf.Max(0,pocketClose);
+            float bloom=Mathf.SmoothStep(0,1,pocketT/.35f)*(1+.25f*close);
+            void Cloud(Rect panel)
+            {
+                var centre=Vector2.Lerp(panel.center,big.center,merge);
+                var extent=Vector2.Lerp(panel.size,big.size,merge)+new Vector2(32,23)*k;
+                extent*=Mathf.Max(.02f,bloom);
+                AddPiece(new Rect(centre-extent*.5f,extent),Mathf.Min(46*k,extent.y*.22f),false,0,1-close);
+            }
+            Cloud(nearPanel);
+            if(merge<1) Cloud(pagePanel);
         }
         void DrawWardrobe(float alpha,bool live)
         {
             gearHits.Clear();heroDrop=bagPanel=Rect.zero;
             if(gearFinger==int.MinValue) RefreshNearby();
             if(gearOrigin==Ground && !sourcePile.ContainsKey(selectedGear)) ClearGearDetail();
-            float x=PocketBtn(Screen.width,Screen.height,0).xMax+16*k,y=safe.y+19*k;
-            float usable=safe.xMax-x-24*k;
-            nearPanel=new Rect(x,y,usable*.337f,safe.height-38*k);
-            pagePanel=new Rect(nearPanel.xMax+14*k,y,usable-nearPanel.width-14*k,nearPanel.height);
-            Fill(nearPanel,Ink);Fill(pagePanel,Ink);Frame(nearPanel,Rule,k);Frame(pagePanel,Rule,k);
+            if(!smokeReady) { Fill(nearPanel,Ink);Fill(pagePanel,Ink); }
             ArmourList(nearPanel);
             float tabWidth=(pagePanel.width-42*k)/4;
             for(int i=0;i<4;i++)

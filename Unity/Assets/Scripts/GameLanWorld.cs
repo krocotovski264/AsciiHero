@@ -154,7 +154,8 @@ namespace AsciiHero
                 if(actor.outfit!=p.outfit)
                 {
                     actor.outfit=p.outfit;
-                    FitOutfit(actor.hero,ArmourBook.Decode(p.outfit));
+                    actor.aura=ArmourBook.Decode(p.outfit);
+                    FitOutfit(actor.hero,actor.aura);
                     actor.armour=-1;
                 }
                 if (actor.armour != p.armour)
@@ -281,7 +282,6 @@ namespace AsciiHero
             if (p.region!=LanRegion || !LanSimulatesArea || string.IsNullOrEmpty(p.text) ||
                 !lanPoses.TryGetValue(p.id,out var attacker) || attacker.region!=p.region || attacker.number<=0) return;
             var at=new Vector3(attacker.x,attacker.y,attacker.z);
-            if(p.kind=="pulse") { RemotePulse(p.id,p.text,p.number,at);return; }
             if (p.kind=="strike")
             {
                 var f=foes.FirstOrDefault(candidate=>candidate.L==loc && candidate.id==p.text && !candidate.Dead && !candidate.grabber);

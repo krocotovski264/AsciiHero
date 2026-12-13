@@ -145,6 +145,7 @@ namespace AsciiHero
         }
         void ResetKit(ArmourBook next)
         {
+            ResetMagicView();
             kit=ArmourBook.Read(next);
             ClearGearDetail();nearby.Clear();sourcePile.Clear();
             boostTime=protectionTime=powerTime=hasteTime=comboTime=elementTime=0;

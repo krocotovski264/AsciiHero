@@ -1495,6 +1495,13 @@ namespace AsciiHero
             }
             if (inn != null) { inn.focus = focus; inn.Cutaway(camOff); return; }
             if (outdoor) { OccluderSeeThrough(camOff); return; }
+            // Floor-only rooms stop before Fields(). They have no wall labels to sample.
+            if (map.floorOnly || lab == null)
+            {
+                seeFade = 0;
+                Shader.SetGlobalFloat("_SeeFade", 0);
+                return;
+            }
             var h = ToMap(focus + origin); var c2 = new Vector2(-camOff.x, camOff.z); float horiz = c2.magnitude; bool hidden = false;
             if (horiz > 1e-3f)
             {

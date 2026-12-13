@@ -139,7 +139,7 @@ namespace AsciiHero
         float invT, heroSink;
         // the shadow pocket (the hero's menu): time since it opened, how far it has blown apart closing (-1 = open), the
         // window shown (0 the hero's state, 1 the backpack); the interface's opacity while it appears
-        float pocketT, pocketClose = -1; Material pocketMat; float uiAlpha = 1;      // time the backpack has been open; how deep the hero stands in the lake
+        float pocketT, pocketClose = -1; float uiAlpha = 1;      // time the backpack has been open; how deep the hero stands in the lake
         // the backpack shows a projection of the hero: a still copy of him in a "studio" far outside the world, filmed by
         // its own camera through its own ASCII renderer
         static readonly Vector3 STUDIO = new Vector3(600, 0, 600);
@@ -1183,6 +1183,7 @@ namespace AsciiHero
         void AddRipple(float x, float z, float a) { ripples[rippleIx] = new Vector4(x, z, tNow, a); rippleIx = (rippleIx + 1) % ripples.Length; }
         void LeaveWorld()
         {
+            ResetMagicView();
             StoryHide();
             world = false;
             if (tavern != null) { tavern.SetActive(false); bartenderChar.go.SetActive(false); }
@@ -1552,6 +1553,7 @@ namespace AsciiHero
             if (ascii != null) ascii.Dispose();
             if (mapTex != null) Destroy(mapTex);
             if (mapMat != null) Destroy(mapMat);
+            if (magicInk != null) Destroy(magicInk);
         }
         void ShowToast(string t) { toast = t; toastT = 2.6f; }
 
@@ -1565,15 +1567,18 @@ namespace AsciiHero
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             LanUpdateTick();
             LanGameTick(dt);
-            if (loadBusy || LanHandoffBusy) return;
+            if (loadBusy || LanHandoffBusy) { ResetMagicView(); return; }
             if (armorTest != null) ArmorTestTick();
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
             if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
             if (rebuildPending) { EndFishing(); rebuildPending = false; Rebuild(); }
+            bool cancelAim = aimPointer != null && InputHub.Key("Back");
+            if (cancelAim || aimPointer != null && !CanAim(aimSlot)) StopAim();
             HandlePointers(dt);
+            if (aimPointer != null && (!InputHub.active.TryGetValue(aimPointer.id, out var finger) || finger != aimPointer)) StopAim();
             DragGear();
-            if (InputHub.Key("Back"))
+            if (!cancelAim && InputHub.Key("Back"))
             {
                 if (!world && devLocations) devLocations = false;
                 else if (world)
@@ -2192,7 +2197,14 @@ namespace AsciiHero
             float run = mag > 1f ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.25f,player.maxSpeed*.8f,moveSpeed)) : 0;
             float targetAngle = perfRun ? RunViewAngle : Mathf.Lerp(Mathf.Lerp(IdleViewAngle,WalkViewAngle,walk),RunViewAngle,run);
             if (ratMaze != null) targetAngle = Mathf.Lerp(38f,45f,run);
-            worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*WorldZoomResponse));
+            bool aiming = aimPointer != null && Time.unscaledTime-aimPointer.t0 > .10f;
+            if (aiming)
+            {
+                var area = SpellArea.For(aimingItem.Magic, CurrentLink(aimingItem.Magic));
+                if (area.shape != SpellShape.Self)
+                    targetAngle = Mathf.Max(targetAngle, area.reach > 0 ? 57f : 45f);
+            }
+            worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*(aiming ? 9f : WorldZoomResponse)));
             Shader.SetGlobalFloat("_AsciiLod",1f);
             Vector3 off = ratMaze != null ? new Vector3(0,15.65f,6.65f) : WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
@@ -2316,6 +2328,7 @@ namespace AsciiHero
         void OpenBackpack()
         {
             if (!world || perfRun || IsFishing) return;
+            StopAim();
             if (invOpen && pocketClose >= 0) { pocketClose = -1; return; }      // (tapped again while it was closing: it stays)
             pocketItem = null; pocketItemOpen = false; pocketItemTime = 0;
             invOpen = true; menuFromWorld = false; invT = 0; pocketT = 0; pocketClose = -1; pocketBig = 0; pocketBigShown = 0; pocketExp = 0;
@@ -2641,6 +2654,15 @@ namespace AsciiHero
                 else GUI.Label(new Rect(vr.x + 20 * k, vr.center.y, vr.width - 40 * k, 30 * k), "Кадр ASCII ещё не готов", sSmall);
             }
             if (inMenu && !world) MenuLandscape(W, H);
+            if (world && !loadBusy && !menuFromWorld && !LanHandoffBusy && !perfRun)
+            {
+                if (invOpen)
+                {
+                    float veil = Mathf.SmoothStep(0, 1, pocketT / .3f) * (1 - Mathf.Max(0, pocketClose));
+                    Fill(new Rect(0, 0, W, H), new Color(.014f,.012f,.026f,.43f*veil));
+                }
+                else DrawMagicView();
+            }
             SmokeLayerDraw();           // (all the interface's smoke at once, under its text)
             float L = safe.x + 12 * k, T = safe.y + 8 * k;
             if (perfRun)
@@ -2867,7 +2889,11 @@ namespace AsciiHero
         void WorldUI(float W, float H, float L, float T)
         {
             if (invOpen) { PocketUI(W, H); return; }
-            if(!IsFishing && !QuestLocksControls && !perfRun) GearHud();
+            if(!IsFishing && !QuestLocksControls && !perfRun)
+            {
+                GearHud();
+                DrawMagicBanner();
+            }
             if(gallery) { GalleryHud();return; }
             if (ratMaze != null) { RatMazeGUI(); return; }
             if (armorTest != null) { ArmorTestGUI(); return; }
@@ -3351,24 +3377,11 @@ namespace AsciiHero
                 TurnPage(pocketPage+pocketSwipe);
             }
             pocketSwipe = 0; pocketPageT = Mathf.Min(1, pocketPageT + dt / 0.25f);
-            Vector4 c1, c2; PocketClouds(W, H, out c1, out c2);
-            // the smoke
-            if (pocketMat == null) { var sh = Shader.Find("Hidden/AsciiHero/Pocket"); if (sh != null) pocketMat = new Material(sh); }
-            float cellW = ascii != null && ascii.cols > 0 ? W / ascii.cols : 8 * k, cellH = ascii != null && ascii.rows > 0 ? H / ascii.rows : 14 * k;
-            {   // the two clouds: pieces of the interface's smoke (they run into each other and into the buttons beside them)
-                float cl = pocketClose < 0 ? 0 : pocketClose;
-                float g = Mathf.SmoothStep(0, 1, pocketT / 0.35f) * (1 + 0.06f * Mathf.Sin(Mathf.Clamp01(pocketT / 0.7f) * Mathf.PI)), sc = Mathf.Max(g, 0.02f) * (1 + 0.3f * cl);
-                foreach (var c in new[] { c1, c2 })
-                {
-                    float hy = c.z * sc * 0.97f, hx = c.z * c.w * sc * 0.97f;
-                    AddPiece(new Rect(c.x - hx, c.y - hy, 2 * hx, 2 * hy), hy, false, 0, 1 - cl);
-                }
-            }
+            WardrobeSmoke(W, H);
             // what lies on it fades in after the smoke has gathered, and goes first when it closes
             float ua = Mathf.SmoothStep(0, 1, (pocketT - .10f) / .26f);
             if (pocketClose >= 0) ua *= 1 - Mathf.SmoothStep(0, 1, pocketClose / 0.45f);
             if (ua <= 0.01f) return;
-            Fill(new Rect(0, 0, W, H), new Color(.014f,.012f,.026f,.85f*ua));
             var oldC = GUI.color;
             bool live = ua > 0.6f;
             if (!live) taps.Clear();
