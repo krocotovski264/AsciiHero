@@ -27,6 +27,10 @@ for(int seed=0;seed<10000;seed++)
     for(int z=0;z<7;z++)
     {
         var rooms=p.rooms.Skip(z*5).Take(5).ToArray();
+        int wet=p.wetRoom[z];
+        if(wet<0 || wet>=25 || wet%5!=0 && wet%5!=4 && wet>=5 && wet<20 ||
+            wet==p.denRoom[z] || wet==RatMazePlan.Entry[z] || wet==RatMazePlan.Exit[z] || rooms.Contains(wet))
+            throw new Exception($"Wet hall overlaps an encounter at {seed}/{z}");
         if(rooms.Distinct().Count()!=5 || rooms.Any(r=>r<0 || r>=25 || r==RatMazePlan.Entry[z] || r==RatMazePlan.Exit[z]))
             throw new Exception($"Overlapping encounter at {seed}/{z}");
     }
@@ -35,7 +39,8 @@ for(int seed=0;seed<10000;seed++)
     if(seed<100)
     {
         var copy=new RatMazePlan(seed,party);
-        if(!p.rooms.SequenceEqual(copy.rooms) || !p.gear.SequenceEqual(copy.gear) ||
+        if(!p.wetRoom.SequenceEqual(copy.wetRoom) || !p.denRoom.SequenceEqual(copy.denRoom) ||
+            !p.rooms.SequenceEqual(copy.rooms) || !p.gear.SequenceEqual(copy.gear) ||
             !p.sizes.SequenceEqual(copy.sizes) || !p.veteran.SequenceEqual(copy.veteran))
             throw new Exception("Non-deterministic co-op encounters");
     }
@@ -155,3 +160,35 @@ foreach(bool direct in new[]{true,false})
     if(normal>strike || elite<=strike || elite>2*strike) throw new Exception("Incorrect hits to kill");
 }
 Console.WriteLine("Direct and splash damage checks passed.");
+
+Console.WriteLine("70,000 wet chambers checked for fixed walls and clear encounter sites.");
+using var file=System.IO.File.OpenRead(System.IO.Path.Combine(AppContext.BaseDirectory,"GuardMotion.bytes"));
+using var reader=new System.IO.BinaryReader(file);
+if(reader.ReadUInt32()!=0x31304743) throw new Exception("Invalid animation format");
+for(int id=0;id<11;id++)
+{
+    float length=reader.ReadSingle(),contact=reader.ReadSingle();
+    if(!(length>0 && length<10) || ((id==2 || id==7 || id==10) && !(contact>.2f && contact<.8f)))
+        throw new Exception($"Invalid animation timing {id}");
+    var first=new byte[140];
+    for(int f=0;f<49;f++)
+    {
+        long start=file.Position;
+        if(f==0) { first=reader.ReadBytes(140); file.Position=start; }
+        if(f==48 && (id==0 || id==1 || id==5 || id==6))
+        {
+            if(!first.SequenceEqual(reader.ReadBytes(140))) throw new Exception($"Loop seam {id}");
+            file.Position=start;
+        }
+        for(int i=0;i<3;i++)
+            if(!(Math.Abs(reader.ReadSingle())<1.1f)) throw new Exception($"Bad pelvis offset {id}/{f}");
+        for(int joint=0;joint<16;joint++)
+        {
+            double norm=0;
+            for(int k=0;k<4;k++) norm+=Math.Pow(reader.ReadInt16()/32767.0,2);
+            if(Math.Abs(norm-1)>.0001) throw new Exception($"Bad joint {id}/{f}/{joint}");
+        }
+    }
+}
+if(file.Position!=file.Length) throw new Exception("Unexpected animation data");
+Console.WriteLine("11 guard clips, 4 seamless loops, 3 strike timings and 8,624 joint samples checked.");

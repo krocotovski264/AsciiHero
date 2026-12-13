@@ -54,19 +54,10 @@ namespace AsciiHero
             // Fixed perimeter walls only. No den can turn into an open passage.
             for(int z=0;z<7;z++)
             {
-                int room=RatMazePlan.Entry[z],len=plan.Route(z,room,plan.open);
-                int middle=-1,best=99;
-                for(int k=0;k<len-1;k++)
-                {
-                    int e=plan.path[k]%40;
-                    room=room==RatMazePlan.A(e)?RatMazePlan.B(e):RatMazePlan.A(e);
-                    int score=Mathf.Abs(2*(k+1)-len);
-                    if(score<best && (room%5==0 || room%5==4 || room<5 || room>=20)) {middle=room;best=score;}
-                }
                 for(int slot=0;slot<2;slot++)
                 {
                     int i=z*2+slot;
-                    room=slot==0?(middle<0?2:middle):RatMazePlan.Exit[z];
+                    int room=slot==0?plan.denRoom[z]:RatMazePlan.Exit[z];
                     Vector2 center=Room(z,room);
                     Vector2 face=room%5==0?Vector2.right:room%5==4?Vector2.left:room<5?Vector2.up:Vector2.down;
                     if(slot==1 && z<6 && Vector2.Dot(Node(z+1)-center,face)<0)
@@ -221,14 +212,23 @@ namespace AsciiHero
                 if(!visible)
                 {
                     if(w.rig!=null) { maze.Recycle(w.rig); w.rig=null; }
-                    if(w.guard!=null) w.guard.root.gameObject.SetActive(false);
+                    if(w.guard!=null)
+                    {
+                        w.guard.root.gameObject.SetActive(false);
+                        maze.guards[i&1].Push(w.guard);
+                        w.guard=null;
+                    }
                     continue;
                 }
                 float age=now-h.born;
                 Vector3 p=area.ToWorld(h.at);
                 if(guard)
                 {
-                    if(w.guard==null) w.guard=new CryptGuard(area.root.transform,mats,(i&1)!=0,maze.plan.gear[(i-RatMaze.Rats)/2*5+(i&1)]);
+                    if(w.guard==null)
+                    {
+                        var pool=maze.guards[i&1];
+                        w.guard=pool.Count>0?pool.Pop():CreateGuard(area,(i&1)!=0);
+                    }
                     w.guard.Pose(p,h,now,dt);
                     continue;
                 }
@@ -276,9 +276,9 @@ namespace AsciiHero
             if(seen) { w.memory=now+3.1f;w.goal=target; }
             float swing=now-h.attack;
             var heading=new Vector2(-Mathf.Sin(h.yaw*Mathf.Deg2Rad),Mathf.Cos(h.yaw*Mathf.Deg2Rad));
-            if(swing<(guard?1.12f:.63f))
+            if(swing<(guard?RatMaze.GuardSwing:.63f))
             {
-                if(swing>=(guard?.48f:.27f) && !w.connected)
+                if(swing>=(guard?RatMaze.GuardImpact:.27f) && !w.connected)
                 {
                     w.connected=true;
                     if(!seen || range>1.31f || Vector2.Dot(heading,(target-h.at).normalized)<.32f) return;

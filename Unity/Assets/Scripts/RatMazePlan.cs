@@ -187,9 +187,38 @@ namespace AsciiHero
         // Separate random stream. Encounter placement never advances the route generator.
         internal readonly int[] broods=new int[Dens],sizes=new int[Rats],gear=new int[35],rooms=new int[35];
         internal readonly bool[] veteran=new bool[Rats*Slots];
+        internal readonly int[] denRoom=new int[Count],wetRoom=new int[Count];
+        static bool Perimeter(int r)=>r%5==0 || r%5==4 || r<5 || r>=20;
+        void ChooseChambers(int z,int[] road,Random decor)
+        {
+            // Reserve the same midway den as before. Prefer a wet hall along
+            // the main route, with an unoccupied perimeter room as fallback.
+            int best=int.MaxValue;
+            denRoom[z]=2;
+            for(int k=0;k<road.Length-1;k++)
+            {
+                int score=Math.Abs(2*(k+1)-road.Length);
+                if(score>=best || !Perimeter(road[k])) continue;
+                denRoom[z]=road[k]; best=score;
+            }
+            int pick=-1,options=0;
+            for(int r=0;r<Rooms;r++)
+            {
+                if(!Perimeter(r) || r==Entry[z] || r==Exit[z] || r==denRoom[z] ||
+                   Array.IndexOf(rooms,r,z*5,5)>=0) continue;
+                if(Array.IndexOf(road,r)<0)
+                {
+                    if(pick<0) pick=r;
+                    continue;
+                }
+                if(decor.Next(++options)==0) pick=r;
+            }
+            wetRoom[z]=pick;
+        }
         void Populate(int seed)
         {
             var random=new Random(seed^0x4ab39);
+            var decor=new Random(seed^0x22ac);
             for(int den=0;den<Dens;den++)
             {
                 broods[den]=random.Next(3,5);
@@ -218,6 +247,7 @@ namespace AsciiHero
                 int spare=random.Next(Rooms);
                 while(spare==Entry[z] || Array.IndexOf(road,spare)>=0) spare=(spare+1)%Rooms;
                 rooms[z*5+4]=spare;
+                ChooseChambers(z,road,decor);
                 for(int n=0;n<5;n++)
                 {
                     int mask=0;

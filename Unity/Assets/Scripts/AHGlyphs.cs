@@ -35,13 +35,38 @@ namespace AsciiHero
             3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21 };
         static readonly Dictionary<string, Mesh> SAMPLED = new Dictionary<string, Mesh>();
         // Cave chunks are unique per seed. Their glyph samples must die with the test world.
-        internal static void ReleaseBurrow(GameObject root)
+        internal static void ReleaseBurrow(GameObject root,List<Transform> decor)
         {
+            bool IsGuard(Transform t)
+            {
+                for(;t!=null && t!=root.transform;t=t.parent) if(t.name=="Crypt guard") return true;
+                return false;
+            }
             var sources=new HashSet<Mesh>();
             var samples=new HashSet<Mesh>();
             var materials=new HashSet<Material>();
+            foreach(var group in decor)
+            {
+                if(group==null) continue;
+                foreach(var filter in group.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mesh=filter.sharedMesh;
+                    if(mesh==null) continue;
+                    if(filter.gameObject.layer==LAYER) samples.Add(mesh);
+                    else sources.Add(mesh);
+                    // Water, motes, fire and beams each own a generated material.
+                    var renderer=filter.GetComponent<Renderer>();
+                    var mat=renderer!=null?renderer.sharedMaterial:null;
+                    if(mat==null || mat.shader==null) continue;
+                    switch(mat.shader.name)
+                    {
+                        case "AsciiHero/Motes": case "AsciiHero/Beam":
+                        case "AsciiHero/Water": case "AsciiHero/Fire": materials.Add(mat); break;
+                    }
+                }
+            }
             foreach(var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                if(skin.gameObject.layer==LAYER && skin.sharedMesh!=null && skin.rootBone!=null && (skin.rootBone.name=="Warren skin" || skin.rootBone.name=="Crypt skin"))
+                if(skin.gameObject.layer==LAYER && skin.sharedMesh!=null && skin.rootBone!=null && (skin.rootBone.name=="Warren skin" || IsGuard(skin.transform)))
                     samples.Add(skin.sharedMesh);
             foreach(var filter in root.GetComponentsInChildren<MeshFilter>(true))
             {

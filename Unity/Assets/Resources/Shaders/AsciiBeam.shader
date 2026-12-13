@@ -29,6 +29,7 @@ Shader "AsciiHero/Beam"
                 float4 _BeamColor;
             CBUFFER_END
             float _AsciiNDPass, _AsciiTime;
+            TEXTURE2D(_VisTex); SAMPLER(sampler_VisTex); float4 _VisRect; float _VisOn;
             float BHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
             float BNoise(float2 p)
             {
@@ -46,6 +47,12 @@ Shader "AsciiHero/Beam"
             }
             half4 frag (Varyings i, bool front : SV_IsFrontFace) : SV_Target
             {
+                if (_VisOn > 1.5)
+                {
+                    float2 uv = (i.pW.xz - _VisRect.xy) * _VisRect.zw;
+                    if (any(uv < 0.0) || any(uv > 1.0)) discard;
+                    clip(SAMPLE_TEXTURE2D_LOD(_VisTex, sampler_VisTex, uv, 0).r - 0.5);
+                }
                 float3 V = normalize(_WorldSpaceCameraPos - i.pW), N = normalize(i.nW); if (!front) N = -N;
                 float edge = pow(saturate(abs(dot(N, V))), 1.6);                       // thick where we look through the middle
                 float v = i.uv.y, t = _AsciiTime;

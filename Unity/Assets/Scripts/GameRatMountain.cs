@@ -163,6 +163,7 @@ namespace AsciiHero
     {
         internal const string Id="dev_rat_mountain",Title="Крысиная гора";
         internal readonly RatMazePlan plan;
+        internal readonly int decorSeed;
         internal StoryLocation area;
         internal int progress;
         internal float sendIn,drop,sprint;
@@ -187,6 +188,7 @@ namespace AsciiHero
         internal RatMaze(int seed,int players)
         {
             plan=new RatMazePlan(seed,players);
+            decorSeed=seed^0x6d5f73;
             state.links=(bool[])plan.open.Clone();
             state.change=5;
             for(int i=0;i<35;i++) state.fired[i]=-20;
@@ -306,10 +308,9 @@ namespace AsciiHero
             var walls=area.faultRock;
             var shale=CaveProp("boulder_b");
             var dust=MeshGen.Sphere(.085f,6,4);
-            uint[] shades={0x80664e,0x75665d,0x66594b,0x686353,0x65544b,0x544b49,0x695749};
+            earth=m["CAVEFLOOR"];
             for(int z=0;z<7;z++)
             {
-                earth=m.Big(m.Tint("CAVEFLOOR",shades[z]));
                 for(int r=0;r<25;r++)
                 {
                     var floor=Group(area.root.transform,StoryLocation.L3(Room(z,r)),"Chamber");
@@ -327,7 +328,7 @@ namespace AsciiHero
                     if(hash%4==0) area.Fungi(floor,m,sx,sz);
                     if(hash%3==0) Prop("Nest",floor,straw,new Vector3(sx,-.07f,sz),.8f,hash);
                     if(hash%5==1) Prop("Skull",floor,bone,new Vector3(-sx,.01f,sz),.52f,hash);
-                    MeshGen.Obj(rib,bone,floor,new Vector3(sx,.01f,-sz),Quaternion.Euler(0,hash,0),false,"Remains");
+                    if(hash%7==3) MeshGen.Obj(rib,bone,floor,new Vector3(sx,.01f,-sz),Quaternion.Euler(0,hash,0),false,"Remains");
                 }
                 if(z>0)
                 {

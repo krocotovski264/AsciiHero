@@ -62,7 +62,7 @@ namespace AsciiHero
                 string kind = area.kind;
                 if (kind == "out") { l.ambSky = Mats.Hex(0x8fa4d8) * 0.55f; l.ambEq = Mats.Hex(0x4a5a58) * 0.55f; l.ambGround = Mats.Hex(0x1a2414) * 0.55f; l.moonK = 1; l.heroLightK = 1.6f; l.exposure = 1.3f; }
                 else { l.ambSky = Mats.Hex(0x40506a) * 0.16f; l.ambEq = Mats.Hex(0x303840) * 0.14f; l.ambGround = Mats.Hex(0x181410) * 0.12f; l.moonK = 0; l.heroLightK = 1.05f; l.exposure = 1.3f; }
-                if (kind == "inn" || kind == "interior") { l.ambSky = Mats.Hex(0x50465a) * 0.45f; l.ambEq = Mats.Hex(0x342b32) * 0.45f; l.ambGround = Mats.Hex(0x18100a) * 0.45f; l.heroLightK = 1f; }
+                if (kind == "inn" || (kind == "interior" && l.map?.ratMaze == null)) { l.ambSky = Mats.Hex(0x50465a) * 0.45f; l.ambEq = Mats.Hex(0x342b32) * 0.45f; l.ambGround = Mats.Hex(0x18100a) * 0.45f; l.heroLightK = 1f; }
                 yield return null;
                 l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
@@ -95,7 +95,7 @@ namespace AsciiHero
             var root = location.root.transform;
             glows.RemoveAll(glow => glow.t == null || glow.t.IsChildOf(root));
             location.SetActive(false);
-            if(location.region==RatMaze.Id) GlyphLayer.ReleaseBurrow(location.root);
+            if(location.region==RatMaze.Id) GlyphLayer.ReleaseBurrow(location.root,location.raidDecor);
             Destroy(location.root);
         }
 
@@ -825,7 +825,7 @@ namespace AsciiHero
                 arm = BoneArm.Make(hb, "L", ch.go.transform, actorMats["BONE"]);
             }
             ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w; ch.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
-            GlyphLayer.Build(ch.go);
+            GlyphLayer.Build(ch.go, trackPairs: L.map?.ratMaze == null);
             var f = new Foe { id = id, name = name, kind = kind, ch = ch, act = new MotionActor(ch), L = L, p = w, home = w, goal = w };
             f.bones = arm; f.act.heading = heading;
             if (tB != null) { f.tailB = tB; f.tailRest = tRest; f.tailRoot = tRoot; f.tailOff = tOff; f.tailSeg = tSeg; } f.act.maxSpeed = boss ? player.maxSpeed * 1.05f : zombie ? 1.3f : player.maxSpeed;       // (as fast as the hero runs)
@@ -2063,7 +2063,10 @@ namespace AsciiHero
         {
             var pile = new ArmourPile { pos = w - L.origin, root = new GameObject("DeadKnight") };
             var P = pile.root.transform; P.SetParent(L.root.transform, false); P.position = w; P.rotation = Quaternion.Euler(0, yaw, 0);
-            var ch = Character.Build(new CharConfig { sex = 'm', build = 0, height = 176, armor = "plate", weapon = "none" }, actorMats, "Fallen");
+            var ch = Character.Build(new CharConfig { sex = 'm', build = 0, height = 176, armor = "plate", weapon = "none" }, actorMats, "Fallen", L.map?.ratMaze != null);
+            // The worn mesh is one skinned piece. Use the existing segmented
+            // version to let picking up a limb actually remove its plates.
+            if (L.map?.ratMaze != null) ch.BuildFlightArmour();
             ch.go.transform.position = w; ch.go.transform.rotation = P.rotation;
             var act = new MotionActor(ch); act.PlayCut("die", false, false, 1, true);
             for (int i = 0; i < 100; i++) { act.Locomotion(1 / 30f, null, 0, null, new Vector2(w.x, w.z), null); act.Animate(i / 30f, 1 / 30f); }
@@ -2082,7 +2085,8 @@ namespace AsciiHero
                     m = new Mesh(); smr.BakeMesh(m, true);
                     // the limb most of its vertices hang on
                     var cnt = new int[6]; var bw = smr.sharedMesh.boneWeights;
-                    foreach (var b in bw) { var bt = b.boneIndex0 < smr.bones.Length ? smr.bones[b.boneIndex0] : null; cnt[LimbOf(bt) + 1]++; }
+                    var joints = smr.bones;
+                    foreach (var b in bw) { var bt = b.boneIndex0 < joints.Length ? joints[b.boneIndex0] : null; cnt[LimbOf(bt) + 1]++; }
                     int best = 0; for (int q = 1; q < 6; q++) if (cnt[q] > cnt[best]) best = q; limb = best - 1;
                 }
                 else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; m = Instantiate(mf.sharedMesh); limb = LimbOf(r.transform); var v = m.vertices; var sc = r.transform.lossyScale; for (int i = 0; i < v.Length; i++) v[i] = Vector3.Scale(v[i], sc); m.vertices = v; }
@@ -2116,7 +2120,7 @@ namespace AsciiHero
             }
             Destroy(ch.go);
             for (int l = 0; l < 5; l++) { if (have.Contains(l)) pile.items[l] = groups[l].gameObject; else groups[l].gameObject.SetActive(false); }
-            GlyphLayer.Build(pile.root);
+            GlyphLayer.Build(pile.root, trackPairs: L.map?.ratMaze == null);
             return pile;
         }
         // ---- KayKit pieces (CC0, Kay Lousberg): Resources/kaykit.bytes, each a few one-colour meshes, 1 m wide ----

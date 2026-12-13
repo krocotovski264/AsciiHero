@@ -5,5 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/RatMazePlan.cs" Link="RatMazePlan.cs" />
+    <None Include="../../Assets/Resources/RatMountain/GuardMotion.bytes" Link="GuardMotion.bytes" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -22,50 +22,17 @@ namespace AsciiHero
     internal sealed class CryptGuard
     {
         internal readonly Transform root;
-        readonly Transform[] bones;
+        readonly CryptMotion motion;
         readonly bool zombie;
         float phase,walk;
         Vector3 last;
         bool started;
-        static Mesh skull,rib,spine;
-        static readonly Dictionary<float,Mesh> shafts=new Dictionary<float,Mesh>();
         static Transform Joint(Transform parent,string name,Vector3 local)
         {
             var t=new GameObject(name).transform;
             t.SetParent(parent,false);t.localPosition=local;
             return t;
         }
-        static void Skeleton(Transform[] b,Mats mats)
-        {
-            var ivory=mats.Tint("BONE",0xb5aa8b);
-            if(!skull)
-            {
-                skull=Cave.CaveMesh("skull",Vector3.one);
-                rib=MeshGen.Torus(.135f,.012f,14,5);
-                spine=MeshGen.Sphere(.052f,7,5);
-            }
-            var head=MeshGen.Obj(skull,ivory,b[2],Vector3.zero,Quaternion.identity,false,"Skull").transform;
-            head.localScale=Vector3.one*(.235f/skull.bounds.size.y);
-            head.localPosition=Vector3.up*.085f-skull.bounds.center*head.localScale.x;
-            for(int i=0;i<5;i++)
-            {
-                var t=MeshGen.Obj(rib,ivory,b[1],new Vector3(0,-.126f+.048f*i,.01f),Quaternion.Euler(-9,0,0),false,"Rib").transform;
-                t.localScale=new Vector3(1.04f+.23f*Mathf.Sin(i*.8f),1,.8f);
-            }
-            for(int i=1;i<b.Length;i++)
-            {
-                var v=b[i].localPosition;
-                if(!shafts.TryGetValue(v.magnitude,out var mesh))
-                {
-                    mesh=MeshGen.Cylinder(.024f,.018f,v.magnitude,7);
-                    shafts.Add(v.magnitude,mesh);
-                }
-                MeshGen.Obj(mesh,ivory,b[i].parent,v*.5f,Quaternion.FromToRotation(Vector3.up,v),false,"Bone");
-                MeshGen.Obj(spine,ivory,b[i],Vector3.zero,Quaternion.identity,false,"Joint");
-            }
-        }
-        // Each armour group is attached to one moving joint. Taking a group
-        // leaves the skeleton beneath it and removes exactly that limb's gear.
         static Transform Gear(Mats m,Transform joint,int slot,Vector3 axis)
         {
             var t=Joint(joint,"Salvage "+slot,Vector3.zero);
@@ -96,82 +63,67 @@ namespace AsciiHero
             t.gameObject.SetActive(false);
             return pile;
         }
-        internal CryptGuard(Transform parent,Mats m,bool isZombie,int mask=31,ArmourPile remains=null)
+        internal CryptGuard(Character character,Game.BoneArm arm,bool isZombie)
         {
             zombie=isZombie;
-            root=Joint(parent,remains!=null?"Fallen knight":zombie?"Plague knight":"Ossuary guard",Vector3.zero);
-            var model=CampaignModels.Load("zombie-knight",m,CampaignModels.Form.Person);
-            if(zombie) bones=CampaignModels.Attach(model,Joint(root,"Crypt skin",Vector3.zero));
-            else
-            {
-                bones=new Transform[15];
-                for(int i=0;i<15;i++)
-                {
-                    int par=model.parents[i];
-                    bones[i]=Joint(par<0?root:bones[par],"Bone "+i,model.joints[i]-(par<0?Vector3.zero:model.joints[par]));
-                }
-                Skeleton(bones,m);
-                Character.Salvage(m,"Cuirass",bones[1],new Vector3(0,-.11f,0),new Vector3(.42f,.49f,.273f),Quaternion.identity,m.Tint("PLATE",0x695447));
-            }
-            for(int l=0;l<5;l++)
-            {
-                if((mask&(1<<l))==0) continue;
-                int index=l==0?2:l==1?6:l==2?3:l==3?13:10;
-                var group=Gear(m,bones[index],l,l==0?Vector3.up:bones[index+1].localPosition);
-                if(remains!=null) remains.items[l]=group.gameObject;
-            }
-            if(remains!=null)
-            {
-                remains.root=root.gameObject;
-                bones[0].localRotation=Quaternion.Euler(-88,0,0);
-                bones[0].localPosition=new Vector3(0,.16f,0);
-                bones[2].localRotation=Quaternion.Euler(0,42,0);
-                bones[3].localRotation=Quaternion.Euler(0,0,-58);
-                bones[6].localRotation=Quaternion.Euler(0,0,37);
-                bones[4].localRotation=Quaternion.Euler(0,-22,-9);
-                bones[9].localRotation=Quaternion.Euler(-21,0,15);
-                bones[10].localRotation=Quaternion.Euler(34,0,0);
-                bones[12].localRotation=Quaternion.Euler(-6,0,-11);
-            }
-            else Character.Salvage(m,"KnightSword",bones[5],Vector3.zero,Vector3.one*.76f,Quaternion.Euler(76,0,0));
-            GlyphLayer.Build(root.gameObject,trackPairs:false);
+            root=character.go.transform;
+            motion=new CryptMotion(character,arm,zombie);
         }
         internal void Pose(Vector3 p,RatMaze.Hunter h,float now,float dt)
         {
-            if(!root.gameObject.activeSelf) {root.gameObject.SetActive(true);started=false;}
+            if(!root.gameObject.activeSelf)
+            {
+                started=false;
+                walk=0;
+                phase=Mathf.Repeat(h.id*.37f,1);
+                root.gameObject.SetActive(true);
+            }
             if(started && (p-last).sqrMagnitude<1) p=Vector3.Lerp(last,p,1-Mathf.Exp(-16*dt));
             float distance=started?Mathf.Min(.18f,(p-last).magnitude):0;
-            phase+=distance*(zombie?5.4f:4.7f);
+            phase=Mathf.Repeat(phase+distance/(zombie?1.06f:1.47f),1);
             walk=Mathf.MoveTowards(walk,Mathf.Clamp01(distance/Mathf.Max(.001f,dt)),dt*6);
-            float age=now-h.hurt;
-            float death=h.life>0?0:Mathf.SmoothStep(0,1,age/.59f);
             float yaw=started?Mathf.LerpAngle(root.eulerAngles.y,h.yaw,dt*13):h.yaw;
             last=p;started=true;
-            root.SetPositionAndRotation(p+Vector3.up*(.15f*death-(h.life>0?0:Mathf.SmoothStep(0,1,(age-.81f)/.72f))),Quaternion.Euler(0,yaw,0));
-            float step=Mathf.Sin(phase)*walk;
-            float hit=Mathf.Sin(Mathf.Clamp01(age/.38f)*Mathf.PI);
-            float t=(now-h.attack)/1.12f;
-            float cut=Mathf.SmoothStep(0,1,t/.42f)-Mathf.SmoothStep(0,1,(t-.48f)/.48f);
-            float lift=Mathf.SmoothStep(0,1,t/.25f)-Mathf.SmoothStep(0,1,(t-.25f)/.18f);
-            bones[0].localRotation=Quaternion.Euler(-87*death,step*7,4*step);
-            bones[0].localPosition=Vector3.up*(.966f+.038f*Mathf.Abs(step))*(1-death);
-            bones[1].localRotation=Quaternion.Euler((zombie?21:8)-16*hit+cut*11,26*cut-22*lift-step*6,3*Mathf.Sin(now*2));
-            bones[2].localRotation=Quaternion.Euler(-9+6*hit,Mathf.Sin(now*2.7f)*9,0);
-            for(int side=0;side<2;side++)
-            {
-                float s=side==0?1:-1;
-                int a=3+side*3,l=9+side*3;
-                float arm=side==0?lift*95+cut*57:zombie?43:13;
-                bones[a].localRotation=Quaternion.Euler(-arm-step*s*19,0,-s*74);
-                bones[a+1].localRotation=Quaternion.Euler(0,-s*(22+arm*.45f),0);
-                bones[l].localRotation=Quaternion.Euler(29*s*step,0,3*s);
-                bones[l+1].localRotation=Quaternion.Euler(6+30*Mathf.Max(0,s*Mathf.Cos(phase))*walk,0,0);
-            }
+            float sink=h.life>0?0:Mathf.SmoothStep(0,1,(now-h.hurt-.89f)/.65f);
+            root.SetPositionAndRotation(p+Vector3.down*sink,Quaternion.Euler(0,yaw,0));
+            motion.Apply(h,now,phase,walk);
         }
+    }
+
+    internal sealed partial class RatMaze
+    {
+        internal const float GuardSwing=1.12f,GuardImpact=.48f;
+        internal readonly Stack<CryptGuard>[] guards={new Stack<CryptGuard>(),new Stack<CryptGuard>()};
+        internal Vector2 CryptSite(int i)=>Room(i/5,plan.rooms[i])+new Vector2((i%2==0?1:-1)*.92f,.51f*Mathf.Sin(i*2));
     }
 
     public partial class Game
     {
+        CryptGuard CreateGuard(StoryLocation area,bool zombie)
+        {
+            // Share the campaign visuals, without registering a second AI in the story.
+            var foe=MakeFoe("crypt","Crypt guard","zombie",area,area.ToWorld(RatMaze.Node(0)),0,
+                zombie?"zombie-knight":null);
+            return new CryptGuard(foe.ch,foe.bones,zombie);
+        }
+
+        // Bake one plate set in the campaign death pose. Clones share meshes,
+        // but the five loot groups are independent objects in each chamber.
+        ArmourPile FallenKnight(StoryLocation area,GameObject template,Vector3 position,float yaw,int mask)
+        {
+            var copy=Instantiate(template,area.root.transform,false);
+            var pile=new ArmourPile {root=copy,pos=position};
+            copy.transform.localPosition=position;
+            copy.transform.localRotation=Quaternion.Euler(0,yaw,0);
+            for(int slot=0;slot<5;slot++)
+            {
+                var group=copy.transform.Find("Limb"+slot).gameObject;
+                if((mask&(1<<slot))!=0) pile.items[slot]=group;
+                else group.SetActive(false);
+            }
+            return pile;
+        }
+
         System.Collections.IEnumerator StageCrypt(RatMaze maze)
         {
             var area=maze.area;
@@ -180,11 +132,20 @@ namespace AsciiHero
                 maze.PrepareHunters(mats);
                 yield return null;
             }
+            for(int j=0;j<2;j++)
+            {
+                var guard=CreateGuard(area,j!=0);
+                guard.root.gameObject.SetActive(false);
+                maze.guards[j].Push(guard);
+                yield return null;
+            }
+            var template=DeadKnight(area,area.origin,0,new[]{0,1,2,3,4}).root;
+            template.SetActive(false);
+            yield return null;
             for(int i=0;i<maze.plan.rooms.Length;i++)
             {
                 int z=i/5,n=i%5,mask=maze.plan.gear[i];
-                var center=RatMaze.Room(z,maze.plan.rooms[i]);
-                var p=center+new Vector2((i%2==0?1:-1)*.92f,.51f*Mathf.Sin(i*2));
+                var p=maze.CryptSite(i);
                 ArmourPile pile;
                 if(n<2)
                 {
@@ -193,17 +154,11 @@ namespace AsciiHero
                     pile=CryptGuard.Drop(area.root.transform,mats,StoryLocation.L3(p),mask);
                     maze.warrens[index]=new RatMaze.Warren{loot=pile,goal=p};
                 }
-                else
-                {
-                    pile=new ArmourPile {pos=StoryLocation.L3(p)};
-                    var fallen=new CryptGuard(area.root.transform,mats,false,mask,pile);
-                    fallen.root.localPosition=pile.pos;
-                    fallen.root.localRotation=Quaternion.Euler(0,i*137.5f,0);
-                    pile.root.SetActive(false);
-                }
+                else pile=FallenKnight(area,template,StoryLocation.L3(p),i*137.5f,mask);
                 area.piles.Add(pile);
                 yield return null;
             }
+            Destroy(template);
         }
     }
 }

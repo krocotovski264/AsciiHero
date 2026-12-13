@@ -323,6 +323,13 @@ namespace AsciiHero
                 L.Fields();
                 yield return L.Rock(mats);
                 yield return map.ratMaze.Build(L,mats);
+                L.ReserveBurrows(map.ratMaze);
+                int first=L.root.transform.childCount;
+                yield return L.Decor(mats);
+                // Track only generated scenery. Shared assets from the raid
+                // (rat meshes, traps and walls) have independent lifetimes.
+                for(int i=first;i<L.root.transform.childCount;i++)
+                    L.raidDecor.Add(L.root.transform.GetChild(i));
             }
             else
             {
@@ -542,7 +549,7 @@ namespace AsciiHero
                 keepFree.Add(map.layoutSpawn);
                 yield return BuildCampaignDecor(mats);
             }
-            Decor(mats); tLog += Lap("убранство");
+            yield return Decor(mats); tLog += Lap("убранство");
             if (woodland)
             {
                 yield return WoodlandBackdrop(mats);
@@ -770,7 +777,7 @@ namespace AsciiHero
         // Placed by rules from the ground itself, so a new map gets it right away: by the walls (stalagmites, boulders,
         // moss, mushrooms - some glowing), in the open (puddles with drops falling into them, skeletons, bones, sharp
         // stones), hanging from the dark (stalactites); never on a thing of the map (a creature, a chest, a way out).
-        struct Pool { public Vector2 c; public float rx, ry, ang, depth; }
+        struct Pool { public Vector2 c; public float rx, ry, ang, depth; public bool stream; }
         readonly List<Pool> pools = new List<Pool>();
         class GlowC { public Light l; public float baseI, ph; public List<Renderer> caps = new List<Renderer>(); }
         readonly List<GlowC> glowsC = new List<GlowC>(); MaterialPropertyBlock mpbC;
@@ -780,8 +787,12 @@ namespace AsciiHero
         static float Frac(float x) { return x - Mathf.Floor(x); }
         float PoolK(Pool p, float x, float y)
         {
-            float dx = x - p.c.x, dy = y - p.c.y, cs = Mathf.Cos(p.ang), sn = Mathf.Sin(p.ang);
+            float dx = x - p.c.x, dy = y - p.c.y;
+            float radius = 1.5f * Mathf.Max(p.rx,p.ry);
+            if (Mathf.Abs(dx)>radius || Mathf.Abs(dy)>radius) return 9;
+            float cs = Mathf.Cos(p.ang), sn = Mathf.Sin(p.ang);
             float u = (dx * cs + dy * sn) / p.rx, v = (-dx * sn + dy * cs) / p.ry;
+            if(p.stream) return Mathf.Max(Mathf.Abs(u),Mathf.Abs(v-StreamBend(u)));
             float a = Mathf.Atan2(v, u), wob = 1 + 0.08f * Mathf.Sin(a * 3 + p.c.x) + 0.05f * Mathf.Sin(a * 5 + p.c.y);
             return Mathf.Sqrt(u * u + v * v) / wob;
         }
@@ -813,11 +824,12 @@ namespace AsciiHero
             return (shore == null || CampaignShore(p) < -.38f) && WaterK(p) > 1.25f;
         }
         /// a random free spot on this ground whose distance from the rock is within [d0, d1]
-        bool Spot(string biome, float d0, float d1, float r, out Vector2 p)
+        bool Spot(string biome, float d0, float d1, float r, out Vector2 p, bool solid=false)
         {
             for (int k = 0; k < 60; k++)
             {
-                p = new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL));
+                p = map.ratMaze!=null ? ChamberSpot(r,solid)
+                    : new Vector2(Rr(gx0, gx0 + gw * CELL), Rr(gy0, gy0 + gh * CELL));
                 if (BiomeAt(p) != biome) continue;
                 float wd = WallDist(p); if (wd < d0 || wd > d1) continue;
                 if (Free(p, r)) return true;
@@ -825,9 +837,12 @@ namespace AsciiHero
             p = Vector2.zero; return false;
         }
         float AreaOf(string biome) { int n = 0; for (int q = 0; q < walk.Length; q++) if (walk[q] && cellBiome[q] == biome) n++; return n * CELL * CELL; }
+        internal readonly List<Transform> raidDecor=new List<Transform>();
+        Mesh mossDome,mushroomCap;
         void Moss(Transform T, Mats mats, Vector2 p, float r, float y)
         {
-            var g = MeshGen.Obj(MeshGen.Sphere(1, 8, 3, Mathf.PI / 2), mats["MOSS"], T, L3(p, y), Quaternion.Euler(0, Rr(0, 360), 0), false, "Moss");
+            if(!mossDome) mossDome=MeshGen.Sphere(1,8,3,Mathf.PI/2);
+            var g = MeshGen.Obj(mossDome, mats["MOSS"], T, L3(p, y), Quaternion.Euler(0, Rr(0, 360), 0), false, "Moss");
             g.transform.localScale = new Vector3(r * Rr(0.8f, 1.2f), Rr(0.04f, 0.08f), r * Rr(0.8f, 1.2f));
         }
         void Mushroom(Transform T, Mats mats, Vector2 p, float s, bool glow, List<Renderer> caps)
@@ -836,38 +851,39 @@ namespace AsciiHero
             holder.localPosition = L3(p); holder.localRotation = Quaternion.Euler(Rr(-12, 12), Rr(0, 360), Rr(-12, 12)); holder.localScale = Vector3.one * s;
             float h = Rr(0.07f, 0.16f);
             MeshGen.Obj(MeshGen.Cylinder(0.022f, 0.016f, h, 6), mats["LINEN"], holder, new Vector3(0, h / 2, 0), Quaternion.identity, false, "Stem");
-            var cap = MeshGen.Obj(MeshGen.Sphere(0.06f, 8, 4, Mathf.PI / 2), mats[glow ? "GLOWSHROOM" : "MUSH"], holder, new Vector3(0, h - 0.005f, 0), Quaternion.identity, false, "Cap");
+            if(!mushroomCap) mushroomCap=MeshGen.Sphere(.06f,8,4,Mathf.PI/2);
+            var cap = MeshGen.Obj(mushroomCap, mats[glow ? "GLOWSHROOM" : "MUSH"], holder, new Vector3(0, h - 0.005f, 0), Quaternion.identity, false, "Cap");
             cap.transform.localScale = new Vector3(1, glow ? 0.75f : 0.55f, 1);
             if (caps != null) caps.Add(cap.GetComponent<Renderer>());
         }
         static readonly string[] BONES = { "b_femur", "b_humerus", "b_tibia", "b_rib", "b_rib", "b_pelvis", "b_jaw" };
-        void Decor(Mats mats)
+        System.Collections.IEnumerator Decor(Mats mats)
         {
             var T = root.transform;
             foreach (var g in passages) { var gp = g.P(region); var gn = g.N(region); keepFree.Add(gp); keepFree.Add(gp + gn * 1.5f); keepFree.Add(gp - gn * 1.5f); }
-            float cave = AreaOf("cave"), meadow = AreaOf("meadow");
+            float cave = map.ratMaze!=null ? RatMazePlan.Count*RatMazePlan.Rooms*25 : AreaOf("cave");
+            float meadow = outdoor ? AreaOf("meadow") : 0;
             Vector2 p;
             if (cave > 1)
             {
                 // puddles first (the rest keeps off them): in the open, a drop falling into each now and then
                 var dpts = new List<Vector3>(); var dsd = new List<Vector2>();
+                if(map.ratMaze!=null) WetChambers(mats,dpts,dsd);
                 for (int k = 0, n = Mathf.RoundToInt(cave / 100); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 1.4f, 99, 1.0f, out p)) continue;
                     var pl = new Pool { c = p, rx = Rr(0.5f, 1.1f), ry = Rr(0.35f, 0.8f), ang = Rr(0, 3.14f), depth = 0.06f };
                     pools.Add(pl);
                     WaterMesh(T, mats, pl);
-                    for (int q = 0; q < 2; q++)
-                    {
-                        float a = Rr(0, 6.28f), rr = Rr(0, 0.6f); var dp = pl.c + new Vector2(Mathf.Cos(a) * pl.rx * rr, Mathf.Sin(a) * pl.ry * rr); float ph = Rr(0, 1);
-                        dpts.Add(L3(dp, WATER_Y)); dsd.Add(new Vector2(ph, Rr(0, 1))); drips.Add(new Vector3(dp.x, dp.y, ph));
-                    }
+                    CaveDrops(pl,2,dpts,dsd);
                 }
                 if (dpts.Count > 0) GlyphLayer.MakeMotes(T, Vector3.zero, Quaternion.identity, Vector3.one, dpts, dsd, 2, new Color(0.65f, 0.8f, 0.9f), new Vector4(0.05f, Cave.DRIP_TOP, Cave.DRIP_PERIOD, 0));
                 // stalagmites and boulders by the walls (they block the way: colliders)
                 for (int k = 0, n = Mathf.RoundToInt(cave / 45); k < n; k++)
                 {
-                    float r = Rr(0.09f, 0.2f); if (!Spot("cave", 0.65f, 1.3f, r, out p)) continue;
+                    if(Slicer.Due) yield return null;
+                    float r = Rr(0.09f, 0.2f); if (!Spot("cave", 0.65f, 1.3f, r, out p, true)) continue;
                     float h = Rr(0.5f, 1.7f);
                     MeshGen.Obj(MeshGen.Cylinder(r, 0.015f, h, 8), mats["WETROCK"], T, L3(p, h / 2), Quaternion.Euler(Rr(-5, 5), Rr(0, 360), Rr(-5, 5)), true, "Stalagmite");
                     colliders.Add(Collider2.Circle(-p.x, p.y, r + 0.08f));
@@ -875,7 +891,8 @@ namespace AsciiHero
                 }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 70); k < n; k++)
                 {
-                    float s = Rr(0.3f, 0.7f); if (!Spot("cave", 0.65f, 1.6f, s, out p)) continue;
+                    if(Slicer.Due) yield return null;
+                    float s = Rr(0.3f, 0.7f); if (!Spot("cave", 0.65f, 1.6f, s, out p, true)) continue;
                     float d = s * 2.3f;
                     MeshGen.Obj(Cave.CaveMesh(Rr(0, 1) < 0.5f ? "boulder_a" : "boulder_b", new Vector3(d * Rr(0.9f, 1.1f), d * Rr(0.85f, 1.15f), d * Rr(0.9f, 1.1f)), Rr(0, 1) < 0.5f), mats[Rr(0, 1) < 0.5f ? "ROCK" : "WETROCK"], T, L3(p, -0.04f), Quaternion.Euler(0, Rr(0, 360), 0), true, "Boulder");
                     if (s > 0.42f && WallDist(p) > .84f) colliders.Add(Collider2.Circle(-p.x, p.y, s * 1.05f));
@@ -884,22 +901,30 @@ namespace AsciiHero
                 // stalactites over the ground, 3 m up
                 for (int k = 0, n = Mathf.RoundToInt(cave / 35); k < n; k++)
                 {
-                    if (!Spot("cave", 0.2f, 99, 0, out p)) continue;
+                    if(Slicer.Due) yield return null;
+                    if (!Spot("cave", 0.2f, map.ratMaze!=null ? .75f : 99, 0, out p)) continue;
                     float h = Rr(0.35f, 1.2f), r = Rr(0.06f, 0.15f);
                     MeshGen.Obj(MeshGen.Cylinder(0.012f, r, h, 7), mats["WETROCK"], T, L3(p, 3.0f - h / 2), Quaternion.Euler(0, Rr(0, 360), 0), false, "Stalactite");
                 }
                 // small sharp stones, walked over
                 for (int k = 0, n = Mathf.RoundToInt(cave / 50); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     float r = Rr(0.08f, 0.18f), sc = r * 2.6f; if (!Spot("cave", 0.2f, 99, r, out p)) continue;
                     MeshGen.Obj(Cave.CaveMesh("stone", new Vector3(sc, sc * Rr(0.9f, 1.4f), sc), Rr(0, 1) < 0.5f), mats["ROCK"], T, L3(p, -0.02f), Quaternion.Euler(Rr(-12, 12), Rr(0, 360), Rr(-12, 12)), true, "SharpRock");
                 }
                 // moss at the foot of the walls
-                for (int k = 0, n = Mathf.RoundToInt(cave / 25); k < n; k++) { if (!Spot("cave", 0.1f, 0.6f, 0.2f, out p)) continue; Moss(T, mats, p, Rr(0.25f, 0.6f), 0.01f); }
+                for (int k = 0, n = Mathf.RoundToInt(cave / 25); k < n; k++)
+                {
+                    if(Slicer.Due) yield return null;
+                    if (!Spot("cave", 0.1f, 0.6f, 0.2f, out p)) continue;
+                    Moss(T, mats, p, Rr(0.25f, 0.6f), 0.01f);
+                }
                 // mushrooms: clusters by the walls, a third of them glowing (a slow pulse of their light)
                 int lights = 0;
                 for (int k = 0, n = Mathf.RoundToInt(cave / 90); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.2f, 1.0f, 0.3f, out p)) continue;
                     bool glow = k % 3 == 0;
                     var gl = glow ? new GlowC { ph = Rr(0, 6.28f), baseI = 0.55f } : null;
@@ -916,15 +941,17 @@ namespace AsciiHero
                 // the dead of earlier days: skeletons lying, skulls, loose bones
                 for (int k = 0, n = Mathf.Max(2, Mathf.RoundToInt(cave / 350)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 1.6f, 99, 0.6f, out p)) continue;
                     MeshGen.Obj(Cave.CaveMesh(Rr(0, 1) < 0.6f ? "anat_lie" : "anat_curl", Vector3.one * Rr(0.95f, 1.03f)), mats["BONE"], T, L3(p), Quaternion.Euler(0, Rr(0, 360), 0), false, "Skeleton");
-                    colliders.Add(Collider2.Circle(-p.x, p.y, 0.4f));
+                    if(map.ratMaze==null) colliders.Add(Collider2.Circle(-p.x, p.y, 0.4f));
                 }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 250); k < n; k++) { if (!Spot("cave", 0.2f, 99, 0.15f, out p)) continue; MeshGen.Obj(Cave.CaveMesh("skull", Vector3.one * Rr(0.85f, 1f)), mats["BONE"], T, L3(p, -0.015f), Quaternion.Euler(Rr(-15, 15), Rr(0, 360), Rr(-25, 25)), true, "Skull"); }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 40); k < n; k++) { if (!Spot("cave", 0.1f, 99, 0.1f, out p)) continue; MeshGen.Obj(Cave.CaveMesh(BONES[rnd.Next(BONES.Length)], Vector3.one * Rr(0.9f, 1.05f)), mats["BONE"], T, L3(p, -0.005f), Quaternion.Euler(0, Rr(0, 360), 0), false, "LooseBone"); }
                 // what the miners left: burnt-out torches, pickaxes
                 for (int k = 0, n = Mathf.RoundToInt(cave / 500); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.3f, 99, 0.2f, out p)) continue;
                     var t = new GameObject("OldTorch").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.05f);
                     t.localRotation = Quaternion.Euler(0, Rr(0, 360), 0) * Quaternion.Euler(Rr(0, 1) < 0.5f ? Rr(55, 70) : 86, 0, 0);
@@ -933,6 +960,7 @@ namespace AsciiHero
                 }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 600); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.3f, 99, 0.2f, out p)) continue;
                     var t = new GameObject("Pickaxe").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.03f);
                     t.localRotation = Quaternion.Euler(0, Rr(0, 360), 0) * Quaternion.Euler(88, 0, 0);
@@ -942,12 +970,14 @@ namespace AsciiHero
                 // light through the rock: shafts from breaks in the vault, beams from cracks in the walls
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 420)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 1.2f, 99, 0.3f, out p)) continue;
                     var from = L3(p + new Vector2(Rr(-0.7f, 0.7f), Rr(-0.7f, 0.7f)), 7.5f); var to = L3(p);
                     Beam(T, to, from, Rr(0.45f, 0.8f), 160, Color.Lerp(new Color(1f, 0.93f, 0.78f), new Color(0.8f, 0.9f, 1f), Rr(0, 1)), Rr(3.2f, 5.5f), Rr(20, 30));
                 }
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 500)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.6f, 1.6f, 0.3f, out p)) continue;
                     var tw = WallDir(p); if (tw == Vector2.zero) continue;
                     var to = L3(p - tw * 0.6f); var from = L3(p + tw * (WallDist(p) + 3.5f), Rr(1.9f, 2.4f));
@@ -956,6 +986,7 @@ namespace AsciiHero
                 // the dead walled into the rock (their backs sunk into it), a torch still burning on a wall
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 600)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.25f, 0.6f, 0.4f, out p)) continue;
                     var tw = WallDir(p); if (tw == Vector2.zero) continue;
                     var at = p + tw * (WallDist(p) + 0.07f); var face = -tw; var fw = L3(face) - L3(Vector2.zero);
@@ -963,6 +994,7 @@ namespace AsciiHero
                 }
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 800)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.3f, 0.7f, 0.3f, out p)) continue;
                     var tw = WallDir(p); if (tw == Vector2.zero) continue;
                     var at = p + tw * (WallDist(p) - 0.03f); var fw = L3(-tw) - L3(Vector2.zero);
@@ -977,6 +1009,7 @@ namespace AsciiHero
                 // sticky mud in the open (it slows the step)
                 for (int k = 0, n = Mathf.RoundToInt(cave / 420); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 1.3f, 99, 0.9f, out p)) continue;
                     var md = new Pool { c = p, rx = Rr(0.8f, 1.5f), ry = Rr(0.6f, 1.0f), ang = Rr(0, 3.14f) }; muds.Add(md);
                     Patch(T, mats["MUD"], (x, z) => PoolK(md, -x, z), L3(md.c) is Vector3 lc ? new Vector2(lc.x, lc.z) : Vector2.zero, Mathf.Max(md.rx, md.ry) + 0.4f, 0.015f, "Mud");
@@ -984,6 +1017,7 @@ namespace AsciiHero
                 // fireflies, here and there
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 900)); k < n; k++)
                 {
+                    if(Slicer.Due) yield return null;
                     if (!Spot("cave", 1.0f, 99, 0, out p)) continue;
                     var pts = new List<Vector3>(); var sd = new List<Vector2>();
                     for (int i = 0; i < 18; i++) { var q = p + new Vector2(Rr(-3, 3), Rr(-3, 3)); if (!Walk(q)) continue; pts.Add(L3(q, Rr(0.3f, 1.7f))); sd.Add(new Vector2(0, Rr(0, 1))); }
@@ -1333,7 +1367,9 @@ namespace AsciiHero
             var wp = new List<Vector3>(); var wsd = new List<Vector2>();
             for (float y = c.y - r; y <= c.y + r; y += 0.13f)
                 for (float x = c.x - r; x <= c.x + r; x += 0.1f) { float kk = PoolK(pl, x, y); if (kk > 1.0f) continue; wp.Add(L3(new Vector2(x, y), WATER_Y)); wsd.Add(new Vector2(kk, Rr(0, 1))); }
-            if (wp.Count > 0) GlyphLayer.MakeWater(go.transform, wp, wsd, new Vector4(1, 0, 0, 0));
+            var mode=pl.stream ? new Vector4(1,-Mathf.Cos(pl.ang),Mathf.Sin(pl.ang),.2f)
+                : new Vector4(1,0,0,pl.depth>.1f?1:0);
+            if (wp.Count > 0) GlyphLayer.MakeWater(go.transform, wp, wsd, mode);
         }
 
         void Inn(Mats mats)
@@ -1396,12 +1432,14 @@ namespace AsciiHero
             if (lastT >= 0 && addRipple != null)
                 foreach (var d in drips)
                 {
+                    if(map.ratMaze!=null && new Vector2(-d.x-focus.x,d.y-focus.z).sqrMagnitude>144) continue;
                     float m0 = Mathf.Floor(t / Cave.DRIP_PERIOD + d.z);
                     for (int q = -1; q <= 1; q++)
                     {
                         float m = m0 + q, h = Frac(m * 0.1031f + d.z * 0.6180f); h *= h + 33.33f; h *= h + h; h = Frac(h);
                         float land = (m - d.z) * Cave.DRIP_PERIOD + (h - 0.5f) * 1.5f * Cave.DRIP_PERIOD / 3.5f + Cave.DRIP_FALL;
-                        if (lastT < land && t >= land && (new Vector2(-d.x - focus.x, d.y - focus.z)).sqrMagnitude < 400) { addRipple(-d.x, d.y, 0.85f); if (onDrip != null) onDrip(-d.x, d.y); }
+                        if (lastT < land && t >= land && (new Vector2(-d.x - focus.x, d.y - focus.z)).sqrMagnitude < 400 &&
+                            (map.ratMaze==null || Sight(new Vector2(-focus.x,focus.z),new Vector2(d.x,d.y)))) { addRipple(-d.x, d.y, 0.85f); if (onDrip != null) onDrip(-d.x, d.y); }
                     }
                 }
             lastT = t;

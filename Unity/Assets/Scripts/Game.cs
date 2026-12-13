@@ -2360,6 +2360,8 @@ namespace AsciiHero
                 ascii.waterOn = world && wl != null && wl.HasWater;
                 if (wl is StoryLocation storyWater && storyWater.outdoor)
                     ascii.waterOn = ascii.waterOn && storyWater.WaterIn(new Rect(pos.x-26f,pos.z-26f,52f,52f));
+                if (ascii.waterOn && wl is StoryLocation cave && cave.map?.ratMaze!=null)
+                    ascii.waterOn=cave.VisibleBasin(pos);
                 if (wl != null) ascii.waterY = wl.origin.y + wl.WaterY;
             }
             // (the editor: the picture fills the whole screen, shifted so the hero stands in the middle of the part left of the panel)
