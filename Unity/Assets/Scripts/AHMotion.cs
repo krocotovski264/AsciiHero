@@ -49,6 +49,7 @@ namespace AsciiHero
         /// false (default): phase-matched idle/walk/run loops; true: motion matching over the whole database
         public bool useMM;
         bool loopMode;
+        internal float gearAttack=1,gearWalk=1,gearRun=1,stability;
         public float maxSpeed = 3.0f;
         public float slip, speedK = 1;          // on ice the body slides (its speed answers the stick slowly); deep snow holds it back
         /// in water: how deep the hero stands (m), and the most speed the water lets him have (m/s) - set by the game
@@ -194,6 +195,7 @@ namespace AsciiHero
                 if (mag > 1.6f) spd += SPRINT_EXTRA*sprint*(analog ? Mathf.InverseLerp(1.6f,2f,mag) : 1f);
                 if (lockPos.HasValue) spd = Mathf.Min(spd, 1.7f);
                 if (guardHeld) spd = Mathf.Min(spd, 1.1f);          // behind the shield you only walk
+                spd *= Mathf.Lerp(gearWalk,gearRun,mag-1);
                 spd = Mathf.Min(spd, speedCap);                      // the water holds the legs back
                 spd *= speedK;
                 int legsC = Legs, armsC = (limbs[1] ? 1 : 0) + (limbs[2] ? 1 : 0);
@@ -205,7 +207,7 @@ namespace AsciiHero
             float hGoal = S.h;
             if (lockPos.HasValue) hGoal = Mathf.Atan2(lockPos.Value.x - S.x, lockPos.Value.y - S.z);
             else if (dir.HasValue) hGoal = Mathf.Atan2(dir.Value.x, dir.Value.y);
-            float HV = Mathf.Lerp(0.15f, 1.3f, slip); const float HR = 0.1f;   // snappy: velocity and facing reach the stick in ~0.25 s (on ice: slow, it slides)
+            float HV = Mathf.Lerp(0.15f, 1.3f, slip*(1-stability)); const float HR = 0.1f;   // snappy: velocity and facing reach the stick in ~0.25 s (on ice: slow, it slides)
             SpringChar(ref S.x, ref S.vx, ref S.ax, vgx, HV, dt);
             SpringChar(ref S.z, ref S.vz, ref S.az, vgz, HV, dt);
             SpringAng(ref S.h, ref S.w, hGoal, HR, dt);
@@ -920,7 +922,7 @@ namespace AsciiHero
                 seen |= bit;
             }
             attackSpeed = 1f-.15f*(4-unique);
-            attackSeriesUntil = Time.time+Clip.dur/attackSpeed+1.25f;
+            attackSeriesUntil = Time.time+Clip.dur/(attackSpeed*gearAttack)+1.25f;
         }
 
         public bool CoversGuard(Vector2 towardSource)
@@ -1124,7 +1126,7 @@ namespace AsciiHero
                 if (atkType == 0) return;
             }
             float previousTime = atkT;
-            atkT += dt*attackSpeed; var C = Clip; float t = Mathf.Min(atkT, C.dur);
+            atkT += dt*attackSpeed*gearAttack; var C = Clip; float t = Mathf.Min(atkT, C.dur);
             float w = Mathf.Min(fromBase >= 0 ? 1 : Sm(t / ATK_IN), Sm((C.dur - t) / ATK_OUT));
             atkW = w; ovW = Mathf.Max(ovW, w);
             if (!Mounted && C.spin0 >= 0) { float u = Mathf.Clamp01((t - C.spin0) / (C.spin1 - C.spin0)); spinYaw = u >= 1 ? 0 : Mathf.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); }

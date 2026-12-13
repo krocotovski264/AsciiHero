@@ -13,7 +13,9 @@ namespace AsciiHero
     {
         public bool locked;
         public Vector3 pos; public GameObject root;
-        public readonly GameObject[] items = new GameObject[5];   // head, armL, armR, legL, legR (null = not in this pile)
+        public int culture;
+        internal readonly Relic[] gear=new Relic[6];
+        public GameObject[] items = new GameObject[5];   // head, armL, armR, legL, legR (null = not in this pile)
         /// take the piece for limb l; true if the pile had one
         public bool Take(int l) => !locked && RemoveTaken(l);
         // A shared removal can arrive before the death animation ends locally.
@@ -312,6 +314,7 @@ namespace AsciiHero
                     bool far = true; foreach (var p in L.piles) if ((new Vector2(x - p.pos.x, z - p.pos.z)).magnitude < 6f) far = false;
                     if (!far) continue;
                     var pile = Pile(mats, L.root.transform, new Vector3(x, 0, z), (float)R.NextDouble() * 360, have);
+                    pile.culture=ArmourBook.CultureAt(Mathf.RoundToInt(x*971+z*211));
                     GlyphLayer.Build(pile.root);
                     L.piles.Add(pile); break;
                 }

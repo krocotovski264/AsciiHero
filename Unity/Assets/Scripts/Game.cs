@@ -139,7 +139,7 @@ namespace AsciiHero
         float invT, heroSink;
         // the shadow pocket (the hero's menu): time since it opened, how far it has blown apart closing (-1 = open), the
         // window shown (0 the hero's state, 1 the backpack); the interface's opacity while it appears
-        float pocketT, pocketClose = -1; int pocketTab; Material pocketMat; float uiAlpha = 1;      // time the backpack has been open; how deep the hero stands in the lake
+        float pocketT, pocketClose = -1; Material pocketMat; float uiAlpha = 1;      // time the backpack has been open; how deep the hero stands in the lake
         // the backpack shows a projection of the hero: a still copy of him in a "studio" far outside the world, filmed by
         // its own camera through its own ASCII renderer
         static readonly Vector3 STUDIO = new Vector3(600, 0, 600);
@@ -317,6 +317,7 @@ namespace AsciiHero
         void Damage(int pct)
         {
             if (hp <= 0 || !ready) return;
+            pct=Absorb(pct); if(pct<=0) return;
             if (player != null) player.PokeIdle();
             if (sfx != null) { sfx.Play("hit_armor", 0.7f); sfx.Play("clash", 0.35f); }
             // the blow falls on one piece (of those still on), it takes four times the old share of the whole
@@ -570,7 +571,7 @@ namespace AsciiHero
                         Sound("block_clash",.8f,contact);
                         SpawnSparks(contact,new Vector3(dx*inv,0,dz*inv));
                     }
-                    else { DummyDamage(d,DUMMY_HIT); if (d.dead > 0) continue; }
+                    else { DummyDamage(d,StrongHit(DUMMY_HIT)); if (d.dead > 0) continue; }
                 }
                 // the worse its state, the more it leans; a hit makes it shudder and rock for a moment
                 d.wob *= Mathf.Exp(-dt * 6);
@@ -664,7 +665,7 @@ namespace AsciiHero
 
         void PickUpArmourPiles()
         {
-            if (loc == null || hp <= 0) return;
+            if (!OriginalTest || loc == null || hp <= 0) return;
             for (int pileIndex=0;pileIndex<loc.piles.Count;pileIndex++)
             {
                 var p=loc.piles[pileIndex];
@@ -1137,6 +1138,7 @@ namespace AsciiHero
                 player.maxSpeed = Mathf.Max(3.0f, player.driver.sprintSpeed);
             }
             if (world) { hero.go.transform.position = pos; hero.go.transform.rotation = Quaternion.Euler(0, player.heading * Mathf.Rad2Deg, 0); }
+            RefreshOutfit();
         }
 
         // ---------- modes ----------
@@ -1570,6 +1572,7 @@ namespace AsciiHero
             if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
             if (rebuildPending) { EndFishing(); rebuildPending = false; Rebuild(); }
             HandlePointers(dt);
+            DragGear();
             if (InputHub.Key("Back"))
             {
                 if (!world && devLocations) devLocations = false;
@@ -1580,7 +1583,8 @@ namespace AsciiHero
                     else if (menuFromWorld) menuFromWorld = false;
                     else if (invOpen)
                     {
-                        if (pocketItemOpen) pocketItemOpen = false;
+                        if (selectedGear!=null) ClearGearDetail();
+                        else if (pocketItemOpen) pocketItemOpen = false;
                         else if (pocketBig > 0) pocketBig = 0;
                         else ClosePocket();
                     }
@@ -1630,6 +1634,7 @@ namespace AsciiHero
         {
             foreach (var p in InputHub.ended)
             {
+                if (EndSkill(p) || EndGear(p)) continue;
                 if (FishingPointerEnd(p) || IsFishing) continue;
                 if (p.cancelled)
                 {
@@ -1644,7 +1649,7 @@ namespace AsciiHero
                 if (p.owner == "ui" && world && invOpen && !menuFromWorld)
                 {   // a sideways swipe in the pocket turns the page (left: on to the next)
                     var dd = p.pos - p.start;
-                    if (Mathf.Abs(dd.x) > 60 * k && Mathf.Abs(dd.x) > 1.6f * Mathf.Abs(dd.y) && InPocket(p.start)) { pocketSwipe = dd.x < 0 ? 1 : -1; continue; }
+                    if (Mathf.Abs(dd.x) > 60 * k && Mathf.Abs(dd.x) > 1.6f * Mathf.Abs(dd.y) && pagePanel.Contains(p.start)) { pocketSwipe = dd.x < 0 ? 1 : -1; continue; }
                 }
                 if (p.owner == "ui" && (p.pos - p.start).magnitude < 40 * k)
                 {
@@ -1671,6 +1676,7 @@ namespace AsciiHero
             foreach (var p in InputHub.active.Values)
             {
                 if (!p.began || FishingPointerStart(p)) continue;
+                if (BeginSkill(p) || BeginGear(p)) continue;
                 if (world && (invOpen || menuFromWorld || perfRun || InUi(p.pos))) p.owner = "ui";
                 else if (world && p.pos.x < Screen.width*.5f)
                 {
@@ -1948,7 +1954,7 @@ namespace AsciiHero
         {
             if (showingFlight == flying) return;
             showingFlight = flying;
-            foreach (var r in wornKnight) if (r != null) r.forceRenderingOff = flying;
+            foreach (var r in wornKnight) if (r != null) r.forceRenderingOff = flying || kit.custom;
             foreach (var r in flyingKnight) if (r != null) r.forceRenderingOff = !flying;
         }
 
@@ -2018,6 +2024,7 @@ namespace AsciiHero
         void WorldUpdate(float dt)
         {
             if (campaignMount != null && (hp <= 0 || HeroGrabbed || mountedLocation != loc)) ReleaseCampaignMount();
+            KitTick(dt);
             FishingTick();
             if (!IsFishing && InputHub.Key("Mount")) ToggleCampaignMount();
             var keys = new Vector2((InputHub.Key("D") ? 1 : 0)-(InputHub.Key("A") ? 1 : 0),
@@ -2265,6 +2272,7 @@ namespace AsciiHero
             float hm = cfg.height / 100f; projDist = hm / (0.8f * 2 * Mathf.Tan(15f * Mathf.Deg2Rad));
             projCam.transform.localPosition = new Vector3(0, hm * 0.56f, projDist);
             projCam.transform.LookAt(STUDIO + Vector3.up * hm * 0.5f);
+            FitOutfit(projHero);
         }
         // while the pocket is open the hero in the world is not drawn (nothing of him shows round the smoke)
         readonly List<Renderer> heroRs = new List<Renderer>(); bool heroHidden; Character heroRsFor;
@@ -2311,6 +2319,7 @@ namespace AsciiHero
             if (invOpen && pocketClose >= 0) { pocketClose = -1; return; }      // (tapped again while it was closing: it stays)
             pocketItem = null; pocketItemOpen = false; pocketItemTime = 0;
             invOpen = true; menuFromWorld = false; invT = 0; pocketT = 0; pocketClose = -1; pocketBig = 0; pocketBigShown = 0; pocketExp = 0;
+            WardrobeOpen();
             try { MakeProjection(); } catch (System.Exception e) { Debug.LogException(e); }
             ResetStick();
             lastLeftTapT = -9;
@@ -2417,7 +2426,8 @@ namespace AsciiHero
                 accA += Ms(start);
             }
             ShowFlightArmour(world && dashShifted && dashT < dashSettle);
-            if (world && invOpen) MirrorPose();
+            OutfitVisibility();
+            if (world && invOpen && !ViewingGear) MirrorPose();
             SmokeLayerPrepare();
             HideHeroBehindPocket(world && invOpen && pocketT > 0.3f && pocketClose < 0.3f);
             CineCamera();
@@ -2853,10 +2863,12 @@ namespace AsciiHero
                 devLocations = true;
         }
 
-        // the world: no interface on the screen at all (the controls are invisible); a tap on the hero opens the backpack
+        // A tap on the hero still opens the backpack alongside the visible controls.
         void WorldUI(float W, float H, float L, float T)
         {
             if (invOpen) { PocketUI(W, H); return; }
+            if(!IsFishing && !QuestLocksControls && !perfRun) GearHud();
+            if(gallery) { GalleryHud();return; }
             if (ratMaze != null) { RatMazeGUI(); return; }
             if (armorTest != null) { ArmorTestGUI(); return; }
             if (QuestLocksControls) { QuestGUI(W, H); return; }
@@ -3055,6 +3067,7 @@ namespace AsciiHero
         static bool InCloud(Vector2 p, Vector4 c, float k2) { var d = p - new Vector2(c.x, c.y); d.x /= Mathf.Max(0.01f, c.w); return d.magnitude < c.z * k2; }
         bool InPocket(Vector2 p)
         {
+            if(nearPanel.Contains(p)||pagePanel.Contains(p)) return true;
             Vector4 a, b; PocketClouds(Screen.width, Screen.height, out a, out b);
             if (InCloud(p, a, 1.05f) || InCloud(p, b, 1.05f)) return true;
             for (int i = 0; i < 4; i++) { var r = PocketBtn(Screen.width, Screen.height, i); if ((p - r.center).magnitude < r.width * 0.6f) return true; }
@@ -3081,7 +3094,7 @@ namespace AsciiHero
             float rm = H * 0.46f, st = Mathf.Min(2.0f, (W - col) * 0.46f / rm), cx = col + (W - col) / 2;
             float w = 2 * rm * st * 0.72f, h = 2 * rm * 0.74f; return new Rect(cx - w / 2, H / 2 - h / 2, w, h);
         }
-        float pocketScroll; Material keyMat; int pocketSlideFrom = 1;
+        Material keyMat; int pocketSlideFrom = 1;
         float PocketBtnR(float H) { return Mathf.Min(H * 0.085f, 64 * k); }
         /// the game's buttons: spheres of smoke in a column on the left of the pocket
         Rect PocketBtn(float W, float H, int i)
@@ -3091,7 +3104,7 @@ namespace AsciiHero
             float cx = safe.x + 12 * k + r, cy = y0 + r + i * (2 * r + gap);
             return new Rect(cx - rr, cy - rr, 2 * rr, 2 * rr);
         }
-        // The right cloud's pages are the backpack, map and notes. The map can expand.
+        // The right page cycles through equipment, inventory, map and journal.
         int pocketPage, pocketBig, pocketBigShown; float pocketExp, pocketPageT = 1; int pocketSwipe;
         readonly Vector4[] pRim = new Vector4[44], pFly = new Vector4[16];
         static float Hh(float n) { float x = Mathf.Sin(n * 127.1f) * 43758.5453f; return x - Mathf.Floor(x); }
@@ -3303,13 +3316,26 @@ namespace AsciiHero
         GUIStyle MapStyle(int fs) { if (sMapS == null || sMapS.fontSize != fs) { sMapS = new GUIStyle(sMono) { richText = true, alignment = TextAnchor.MiddleCenter, fontSize = fs, wordWrap = false }; sMapS.normal.textColor = Color.white; } return sMapS; }
         void DrawNoteList(Rect r, bool live)
         {
-            float rh = 30 * k;
-            for (int i = 0; i < NOTES.Length; i++)
+            readings.Clear();
+            foreach(var item in inventory)
             {
-                var rr = new Rect(r.x, r.y + i * (rh + 6 * k), r.width, rh); uiRects.Add(rr);
-                Fill(rr, new Color(0.06f, 0.05f, 0.08f, 0.8f)); Frame(rr, new Color(0.4f, 0.36f, 0.52f, 0.9f), Mathf.Max(1, k));
-                GUI.Label(new Rect(rr.x + 8 * k, rr.y, rr.width - 16 * k, rr.height), "<color=#c8b48a>[=]</color>  " + NOTES[i].title, NoteTitleStyle());
-                if (live && Tapped(rr)) SelectPocketItem(NOTES[i].title, NOTES[i].text);
+                if(string.IsNullOrEmpty(item) || readings.Contains(item)) continue;
+                if(PocketIcon(item)<=2 || item.StartsWith("Книг") || item.StartsWith("Дневник") ||
+                    item.StartsWith("Свиток") || item.StartsWith("Том ")) readings.Add(item);
+            }
+            float step=36*k;
+            int rows=Mathf.Max(1,Mathf.FloorToInt(r.height/step));
+            int total=NOTES.Length+readings.Count;
+            int first=Offset(ref journalScroll,total,rows,step,r);
+            for(int j=0;j<rows && first+j<total;j++)
+            {
+                int i=first+j;
+                string title=i<NOTES.Length?NOTES[i].title:readings[i-NOTES.Length];
+                var rr=new Rect(r.x,r.y+j*step,r.width-5*k,step-4*k);
+                Fill(rr,Ink);Frame(rr,Rule,k);
+                DrawPocketIcon(new Rect(rr.x,rr.y,rr.height,rr.height),PocketIcon(title),uiAlpha,.77f);
+                GUI.Label(new Rect(rr.x+rr.height,rr.y,rr.width-rr.height,rr.height),title,NoteTitleStyle());
+                if(live && Tapped(rr)) SelectPocketItem(title,i<NOTES.Length?NOTES[i].text:null);
             }
         }
         GUIStyle NoteTitleStyle() { int fs = Mathf.Max(8, Mathf.RoundToInt(12 * k)); if (sNoteT == null || sNoteT.fontSize != fs) { sNoteT = new GUIStyle(sSmall) { richText = true, fontSize = fs, alignment = TextAnchor.MiddleLeft, wordWrap = false }; sNoteT.normal.textColor = new Color(0.84f, 0.8f, 0.92f); } return sNoteT; }
@@ -3322,7 +3348,7 @@ namespace AsciiHero
             // a swipe turns the right cloud's page: the backpack - the map - the notes
             if (pocketSwipe != 0 && pocketBig == 0 && pocketExp <= 0)
             {   // (swiped to the left - the new page comes in from the left; to the right - from the right)
-                int np = Mathf.Clamp(pocketPage + pocketSwipe, 0, 2); if (np != pocketPage) { pocketPage = np; pocketPageT = 0; pocketSlideFrom = pocketSwipe > 0 ? -1 : 1; }
+                TurnPage(pocketPage+pocketSwipe);
             }
             pocketSwipe = 0; pocketPageT = Mathf.Min(1, pocketPageT + dt / 0.25f);
             Vector4 c1, c2; PocketClouds(W, H, out c1, out c2);
@@ -3339,7 +3365,7 @@ namespace AsciiHero
                 }
             }
             // what lies on it fades in after the smoke has gathered, and goes first when it closes
-            float ua = Mathf.SmoothStep(0, 1, (pocketT - 0.35f) / 0.65f);
+            float ua = Mathf.SmoothStep(0, 1, (pocketT - .10f) / .26f);
             if (pocketClose >= 0) ua *= 1 - Mathf.SmoothStep(0, 1, pocketClose / 0.45f);
             if (ua <= 0.01f) return;
             Fill(new Rect(0, 0, W, H), new Color(.014f,.012f,.026f,.85f*ua));
@@ -3352,85 +3378,7 @@ namespace AsciiHero
                 if (small > 0.01f)
                 {
                     uiAlpha = small; GUI.color = new Color(1, 1, 1, small);
-                    // left: the hero, live, standing on the darkness (no frame, no background)
-                    var lp = PocketProjRect(W, H); uiRects.Add(lp);
-                    if (keyMat == null) { var sh = Shader.Find("Hidden/AsciiHero/Key"); if (sh != null) keyMat = new Material(sh); }
-                    float detail = Mathf.SmoothStep(0, 1, pocketItemTime);
-                    bool listLive = live && pocketItem == null;
-                    float portraitAlpha = small * (1-detail);
-                    if (portraitAlpha > .01f)
-                    {
-                        uiAlpha = portraitAlpha;
-                        if (projAscii != null && projAscii.final != null && keyMat != null)
-                        {
-                            keyMat.SetFloat("_KeyAlpha", portraitAlpha);
-                            Graphics.DrawTexture(lp, projAscii.final, keyMat);
-                        }
-                        MissingLimbDots(lp);
-                    }
-                    if (detail > .01f && pocketItem != null)
-                        DrawPocketIcon(PocketAnimatedRect(lp, Mathf.Lerp(.68f, 1f, detail), 12*k*(1-detail)),
-                            pocketItem.icon, small*detail, .68f);
-                    uiAlpha = small; GUI.color = new Color(1,1,1,small);
-                    PocketSkull(lp, small);
-                    // right: the page (it slides in from the side it was swiped to)
-                    float cell; var gr = PocketGrid(W, H, out cell); uiRects.Add(gr);
-                    float slide = pocketSlideFrom * (1 - Mathf.SmoothStep(0, 1, pocketPageT)) * gr.width * 0.6f;
-                    var pg = new Rect(gr.x + slide, gr.y, gr.width, gr.height);
-                    uiAlpha = small * pocketPageT * (1-detail);
-                    GUI.color = new Color(1, 1, 1, uiAlpha);
-                    if (uiAlpha > .01f && pocketPage == 0)
-                    {   // 5 x 5 visible, with additional rows for a large backpack
-                        var bag = BagItems();
-                        int rows = Mathf.Max(10, (bag.Count + 4) / 5);
-                        if (listLive && lastPocketScrollFrame != Time.frameCount)
-                        {
-                            lastPocketScrollFrame = Time.frameCount;
-                            foreach (var pt in InputHub.active.Values)
-                                if (pt.owner == "ui" && gr.Contains(pt.start)) pocketScroll -= pt.Delta.y / cell;
-                            pocketScroll -= InputHub.scroll;
-                        }
-                        pocketScroll = Mathf.Clamp(pocketScroll, 0, rows - 5);
-                        var lineC = new Color(0.4f, 0.36f, 0.52f, 0.16f); var fillC = new Color(0.03f, 0.025f, 0.05f, 0.1f);      // (the grid barely there)
-                        GUI.BeginGroup(pg);
-                        int r0 = Mathf.FloorToInt(pocketScroll); float off = (pocketScroll - r0) * cell;
-                        for (int r = r0; r < Mathf.Min(rows, r0 + 6); r++)
-                            for (int cc = 0; cc < 5; cc++)
-                            {
-                                var cr = new Rect(cc * cell + 2, (r - r0) * cell - off + 2, cell - 4, cell - 4);
-                                Fill(cr, fillC); Frame(cr, lineC, Mathf.Max(1, k));
-                                int ii = r * 5 + cc;
-                                if (ii < bag.Count && bag[ii].Length > 0)
-                                {
-                                    string item = bag[ii];
-                                    DrawPocketIcon(cr, PocketIcon(item), uiAlpha, .85f);
-                                    float top = Mathf.Max(gr.y, pg.y + cr.y), bottom = Mathf.Min(gr.yMax, pg.y + cr.yMax);
-                                    if (listLive && bottom > top && Tapped(new Rect(pg.x + cr.x, top, cr.width, bottom - top)))
-                                        SelectPocketItem(item);
-                                }
-                            }
-                        GUI.EndGroup();
-                        var sb = new Rect(pg.xMax + 4 * k, pg.y, 2 * k, pg.height); Fill(sb, new Color(0.25f, 0.22f, 0.32f, 0.6f));
-                        Fill(new Rect(sb.x, pg.y + pg.height * pocketScroll / rows, sb.width, pg.height * 5f / rows), lineC);
-                    }
-                    else if (uiAlpha > .01f && pocketPage == 1)
-                    {   // the map, small: a tap opens it wide
-                        DrawMap(pg, false, listLive);
-                        if (listLive && Tapped(gr)) { pocketBig = 1; mapFitPending = story; mapMpp = 0.09f; }
-                    }
-                    else if (uiAlpha > .01f && pocketPage == 2) DrawNoteList(pg, listLive);
-                    if (detail > .01f && pocketItem != null)
-                    {
-                        uiAlpha = small*detail;
-                        GUI.color = new Color(1,1,1,uiAlpha);
-                        DrawPocketItem(PocketAnimatedRect(gr, Mathf.Lerp(.94f,1f,detail), 17*k*(1-detail)),
-                            live && pocketItemOpen && detail > .85f);
-                    }
-                    // which page: three dots over the right cloud
-                    uiAlpha = small; GUI.color = new Color(1, 1, 1, small);
-                    if (pocketItem == null)
-                    for (int d = 0; d < 3; d++) { float dx = gr.center.x + (d - 1) * 14 * k; Fill(new Rect(dx - 3 * k, gr.y - 12 * k, 6 * k, 6 * k), d == pocketPage ? new Color(0.78f, 0.5f, 1f, 0.95f) : new Color(0.4f, 0.36f, 0.52f, 0.7f)); }
-                    if (armorTest == null && setDev && Button(new Rect(lp.x, lp.yMax - 18 * k, lp.width, 18 * k), "урон −10%", false, sSmallBtn()) && listLive) { Damage(10); if (projActor != null) projActor.SetLimbs(limbs); }
+                    DrawWardrobe(small,live);
                 }
                 // the game's own buttons: spheres of smoke in a column on the left (a press bursts the smoke first)
                 {
@@ -3496,9 +3444,10 @@ namespace AsciiHero
         // ---------- saves ----------
         [System.Serializable] class SaveData
         {
+            public ArmourBook gear;
             public string version, date, loc, sex, armor, weapon; public float x, z, heading, height; public int hp, build;
             public bool[] limbs; public float[] body; public string[] items; public float clock; public int[] limbHp; public bool[] limbBroken;
-            public string[] storyDone, storyFlags, deadFoes, openChests; public bool skull; public int yorickIdle, storyLayout;
+            public string[] storyDone, storyFlags, deadFoes, openChests, takenArmour; public bool skull; public int yorickIdle, storyLayout;
         }
         const int AUTO = -1;
         static string SavePath(int i) { return System.IO.Path.Combine(Application.persistentDataPath, i == AUTO ? "autosave.json" : "save" + (i + 1) + ".json"); }
@@ -3541,7 +3490,7 @@ namespace AsciiHero
                 version = VERSION, date = System.DateTime.Now.ToString("dd.MM.yyyy HH:mm"), loc = loc is StoryLocation ? "story:" + ((StoryLocation)loc).region : tav ? "tavern" : cv ? "cave" : fo ? "forest" : loc is Mockup ? ((Mockup)loc).kind : "field",
                 x = loc != null ? pos.x : 0, z = loc != null ? pos.z : 1.5f, heading = player != null ? player.heading : Mathf.PI, hp = hp,
                 limbs = (bool[])limbs.Clone(), sex = cfg.sex.ToString(), build = cfg.build, height = cfg.height, armor = cfg.armor, weapon = cfg.weapon,
-                body = cfg.body != null ? (float[])cfg.body.Clone() : null, items = inventory.ToArray(), clock = gameClock, limbHp = (int[])limbHp.Clone(), limbBroken = (bool[])limbBroken.Clone()
+                body = cfg.body != null ? (float[])cfg.body.Clone() : null, items = inventory.ToArray(), gear=kit, clock = gameClock, limbHp = (int[])limbHp.Clone(), limbBroken = (bool[])limbBroken.Clone()
             };
             StorySaveInto(d);
             return d;
@@ -3624,6 +3573,7 @@ namespace AsciiHero
             SaveCfg();
             integrity.Load(d.hp, d.limbs, d.limbHp, d.limbBroken);
             keptDrop.Clear();
+            ResetKit(d.gear);
             inventory.Clear(); if (d.items != null) inventory.AddRange(d.items);
             invOpen = false; menuFromWorld = false; inMenu = false; respawnT = 0; dashT = 99; presetIx = -1;
             Rebuild();

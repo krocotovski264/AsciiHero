@@ -27,7 +27,7 @@ namespace AsciiHero
             internal CryptGuard guard;
             internal ArmourPile loot;
             internal Vector2 mouth,face,goal,step;
-            internal float speed,repath,memory,ready;
+            internal float heldUntil,speed,repath,memory,ready;
             internal bool connected;
         }
         internal readonly Warren[] warrens=new Warren[Pack];
@@ -134,7 +134,7 @@ namespace AsciiHero
     {
         // A single swing can strike the whole cluster. Both local and LAN hits
         // use the first contact as the centre and test both lines of sight.
-        bool SweepWarren(Vector3 from,float heading,float reach,bool around,bool guest)
+        bool SweepWarren(Vector3 from,float heading,float reach,bool around,bool guest,int remotePower=0)
         {
             var maze=ratMaze;
             if(maze==null || maze.area==null || maze.warrens[0]==null) return false;
@@ -154,7 +154,7 @@ namespace AsciiHero
             if(first<0) return false;
             if(guest)
             {
-                lan.Send(1,new Packet{kind="ratHit",region=RatMaze.Id,heading=heading,pace=reach,flag=around});
+                lan.Send(1,new Packet{kind="ratHit",region=RatMaze.Id,heading=heading,pace=reach,flag=around,number=StrongHit(10)});
                 return true;
             }
             var impact=maze.state.hunters[first].at;
@@ -169,6 +169,7 @@ namespace AsciiHero
                 int damage=RatMazePlan.SweepDamage(direct,around,dot,d.magnitude,reach,(h.at-impact).sqrMagnitude,
                     maze.area.Sight(me,h.at),direct || maze.area.Sight(impact,h.at));
                 if(damage==0) continue;
+                damage=remotePower>0?Mathf.RoundToInt(damage*remotePower*.1f):StrongHit(damage);
                 h.life=Mathf.Max(0,h.life-damage);
                 h.Interrupt(now);
                 maze.warrens[h.id].ready=now+.52f;
@@ -272,7 +273,7 @@ namespace AsciiHero
                 if(seen) { w.goal=target;w.memory=now+3; }
                 return;
             }
-            if(now-h.hurt<.38f) { w.speed=0; return; }
+            if(now<w.heldUntil || now-h.hurt<.38f) { w.speed=0; return; }
             if(seen) { w.memory=now+3.1f;w.goal=target; }
             float swing=now-h.attack;
             var heading=new Vector2(-Mathf.Sin(h.yaw*Mathf.Deg2Rad),Mathf.Cos(h.yaw*Mathf.Deg2Rad));

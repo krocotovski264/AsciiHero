@@ -11,10 +11,10 @@ namespace AsciiHero
         void DevLocations(float x,float y,float width)
         {
             bodyFields.Clear();
-            float h=Mathf.Min(42*k,(safe.yMax-y-44*k)/6);
+            float h=Mathf.Min(42*k,(safe.yMax-y-44*k)/7);
             GUI.Label(new Rect(x,y,width,28*k),"ЛОКАЦИИ",sTitle);
             y+=32*k;
-            string[] labels={"Мир 1 · Поле","Мир 2 · Тест брони","Крысиная гора","Сюжет","Назад к герою"};
+            string[] labels={"Мир 1 · Поле","Мир 2 · Тест брони","Крысиная гора","Чертог доспехов","Сюжет","Назад к герою"};
             for(int i=0;i<labels.Length;i++)
             {
                 if (!Button(new Rect(x,y+i*(h+6*k),width,h),labels[i],i==2,sSmallBtn())) continue;
@@ -22,7 +22,8 @@ namespace AsciiHero
                 if(i==0) EnterWorld(1);
                 if(i==1) StartArmorTest();
                 if(i==2) StartTest(new RatMaze(System.Guid.NewGuid().GetHashCode(),1));
-                if(i==3) StartStory();
+                if(i==3) StartTest(null,true);
+                if(i==4) StartStory();
                 return;
             }
         }

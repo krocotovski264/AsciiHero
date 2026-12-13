@@ -65,7 +65,7 @@ namespace AsciiHero
             public StoryLocation area;
             public StoryLocation.CampaignAnimal mount;
             public Transform rod;
-            public int armour = -1;
+            public int armour = -1,outfit;
         }
 
         LanTransport lan;
@@ -455,7 +455,7 @@ namespace AsciiHero
             guard=player.guardHeld,dash=dashT<DASH_T+.15f,text=cfg.sex.ToString(),
             mount=campaignMount!=null && mountedLocation!=null ? mountedLocation.LanMountIndex(campaignMount) : 0,
             pace=mountedSpeed,activity=IsFishing ? (int)fishingPhase : 0,
-            armour=armorTest != null ? ArmorTestMask() : 0 };
+            armour=ArmorTestMask(),outfit=kit.OutfitCode() };
 
         void LanWelcome(LanMember m)
         {
@@ -757,10 +757,10 @@ namespace AsciiHero
                 if (m.pose.number<=0 || Time.unscaledTime<m.ratHitAt) return;
                 m.ratHitAt=Time.unscaledTime+.21f;
                 if(!LanFinite(p.pace) || !LanFinite(p.heading)) return;
-                SweepWarren(new Vector3(m.pose.x,0,m.pose.z),p.heading,Mathf.Clamp(p.pace+.15f,.5f,2.65f),p.flag,false);
+                SweepWarren(new Vector3(m.pose.x,0,m.pose.z),p.heading,Mathf.Clamp(p.pace+.15f,.5f,2.65f),p.flag,false,Mathf.Clamp(p.number,10,20));
                 return;
             }
-            if (lanWorld.armorTest && p.kind != "area" && p.kind != "pile" && p.kind != "reward") return;
+            if (lanWorld.armorTest && !(lanWorld.ratMountain && p.kind=="pulse") && p.kind != "area" && p.kind != "pile" && p.kind != "reward") return;
             switch (p.kind)
             {
                 case "profile":
@@ -790,7 +790,7 @@ namespace AsciiHero
                     }
                     break;
                 case "area": LanReceiveArea(m.id,ReadLanJson<LanArea>(p.text)); break;
-                case "strike": case "loot": case "pile": LanRouteAction(p); break;
+                case "strike": case "loot": case "pile": case "pulse": LanRouteAction(p); break;
                 case "pvp": LanPvpEvent(p,m); break;
                 case "reward":
                     var prize=ReadLanJson<Packet>(p.text);
@@ -870,7 +870,7 @@ namespace AsciiHero
                     var area=ReadLanJson<LanArea>(p.text);
                     if (area!=null) LanApplyArea(area);
                     break;
-                case "strike": case "loot": case "pile": LanHandleAction(p); break;
+                case "strike": case "loot": case "pile": case "pulse": LanHandleAction(p); break;
                 case "reward": LanReward(p,true); break;
                 case "ack_reward": if (p.receipts!=null) lanReceipts.ExceptWith(p.receipts); break;
                 case "damage": if ((!p.flag || lanPvp) && p.region==LanRegion && p.number>0 && hp>0 && respawnT<=0) Damage(Mathf.Min(12,p.number)); break;

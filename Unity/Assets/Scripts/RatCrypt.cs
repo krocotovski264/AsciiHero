@@ -33,32 +33,25 @@ namespace AsciiHero
             t.SetParent(parent,false);t.localPosition=local;
             return t;
         }
-        static Transform Gear(Mats m,Transform joint,int slot,Vector3 axis)
-        {
-            var t=Joint(joint,"Salvage "+slot,Vector3.zero);
-            if(slot==0) Character.Salvage(m,"Helmet",t,new Vector3(0,.122f,-.015f),new Vector3(.26f,.278f,.278f),Quaternion.identity);
-            else
-            {
-                var q=axis.sqrMagnitude<1e-6f?Quaternion.identity:Quaternion.FromToRotation(Vector3.down,axis.normalized);
-                bool arm=slot<3;
-                Character.Salvage(m,arm?"Shoulder":"Greave",t,axis*(arm?.24f:.5f),
-                    arm?new Vector3(.24f,.235f,.24f):new Vector3(.15f,.34f,.18f),q);
-            }
-            return t;
-        }
-        internal static ArmourPile Drop(Transform parent,Mats mats,Vector3 position,int mask)
+        internal static ArmourPile Drop(Transform parent,Mats mats,Vector3 position,int mask,int culture)
         {
             var t=Joint(parent,"Fallen gear",position);
-            var pile=new ArmourPile {root=t.gameObject,pos=position,locked=true};
+            var pile=new ArmourPile {root=t.gameObject,pos=position,locked=true,culture=culture,items=new GameObject[6]};
             for(int slot=0;slot<5;slot++)
             {
                 if((mask&(1<<slot))==0) continue;
-                var group=Gear(mats,t,slot,Vector3.zero);
+                var group=ArmourArt.Display(t,new Relic(culture,slot),mats,true).transform;
+                group.localScale=Vector3.one*.64f;
                 float angle=slot*2.4f;
                 group.localPosition=new Vector3(.26f*Mathf.Cos(angle),slot==0?.02f:.105f,.26f*Mathf.Sin(angle));
                 group.localRotation=Quaternion.Euler(slot==0?8:90,slot*137,7);
                 pile.items[slot]=group.gameObject;
             }
+            var chest=ArmourArt.Display(t,new Relic(culture,5),mats,true);
+            chest.transform.localScale=Vector3.one*.56f;
+            chest.transform.localPosition=Vector3.up*.18f;
+            chest.transform.localRotation=Quaternion.Euler(90,0,0);
+            pile.items[5]=chest;
             GlyphLayer.Build(t.gameObject,trackPairs:false);
             t.gameObject.SetActive(false);
             return pile;
@@ -112,7 +105,8 @@ namespace AsciiHero
         ArmourPile FallenKnight(StoryLocation area,GameObject template,Vector3 position,float yaw,int mask)
         {
             var copy=Instantiate(template,area.root.transform,false);
-            var pile=new ArmourPile {root=copy,pos=position};
+            var pile=new ArmourPile {root=copy,pos=position,items=new GameObject[6]};
+            pile.items[5]=copy.transform.Find("Torso").gameObject;
             copy.transform.localPosition=position;
             copy.transform.localRotation=Quaternion.Euler(0,yaw,0);
             for(int slot=0;slot<5;slot++)
@@ -151,7 +145,7 @@ namespace AsciiHero
                 {
                     int index=RatMaze.Rats+z*2+n;
                     maze.state.hunters[index]=new RatMaze.Hunter { id=index,at=p,life=n==0?20:30,born=0,yaw=i*37 };
-                    pile=CryptGuard.Drop(area.root.transform,mats,StoryLocation.L3(p),mask);
+                    pile=CryptGuard.Drop(area.root.transform,mats,StoryLocation.L3(p),mask,ArmourBook.CultureAt(i+mask*37));
                     maze.warrens[index]=new RatMaze.Warren{loot=pile,goal=p};
                 }
                 else pile=FallenKnight(area,template,StoryLocation.L3(p),i*137.5f,mask);

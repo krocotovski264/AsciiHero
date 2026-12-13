@@ -31,7 +31,7 @@ namespace AsciiHero
                 residents=folk.Where(f=>f.L==area).Select(f=>new LanEnemy
                 { id=f.id,x=f.p.x,z=f.p.z,heading=f.act.heading,moving=f.act.Velocity.sqrMagnitude>.08f }).ToArray(),
                 opened=chests.Where(c=>c.L==area && c.open).Select(c=>c.id).ToArray(),
-                piles=area.piles.Select(p=>Enumerable.Range(0,5).Sum(i=>p.items[i]!=null ? 1<<i : 0)).ToArray() };
+                piles=area.piles.Select(p=>Enumerable.Range(0,p.items.Length).Sum(i=>p.items[i]!=null ? 1<<i : 0)).ToArray() };
         }
 
         void LanFlushArea()
@@ -59,7 +59,7 @@ namespace AsciiHero
             var area=(StoryLocation)loc;
             if (state.piles!=null && state.piles.Length==area.piles.Count)
                 for (int i=0;i<state.piles.Length;i++)
-                    for (int limb=0;limb<5;limb++)
+                    for (int limb=0;limb<area.piles[i].items.Length;limb++)
                         if ((state.piles[i] & (1<<limb))==0) area.piles[i].RemoveTaken(limb);
             var open=new HashSet<string>(state.opened);
             savedOpenChests.UnionWith(open);
@@ -151,10 +151,18 @@ namespace AsciiHero
                     actor=new LanAvatar { hero=model,motion=new MotionActor(model) };
                     lanAvatars.Add(p.id,actor);
                 }
-                if (armorTest != null && actor.armour != p.armour)
+                if(actor.outfit!=p.outfit)
+                {
+                    actor.outfit=p.outfit;
+                    FitOutfit(actor.hero,ArmourBook.Decode(p.outfit));
+                    actor.armour=-1;
+                }
+                if (actor.armour != p.armour)
                 {
                     actor.armour = p.armour;
                     actor.motion.SetLimbs(ArmorTestLimbs(p.armour));
+                    for(int i=0;i<5;i++)
+                        if(actor.hero.dressed[i]!=null) actor.hero.dressed[i].SetActive(actor.motion.limbs[i]);
                 }
                 var transform=actor.hero.go.transform;
                 bool visible=p.number>0 && (target-pos).sqrMagnitude<45*45;
@@ -273,21 +281,25 @@ namespace AsciiHero
             if (p.region!=LanRegion || !LanSimulatesArea || string.IsNullOrEmpty(p.text) ||
                 !lanPoses.TryGetValue(p.id,out var attacker) || attacker.region!=p.region || attacker.number<=0) return;
             var at=new Vector3(attacker.x,attacker.y,attacker.z);
+            if(p.kind=="pulse") { RemotePulse(p.id,p.text,p.number,at);return; }
             if (p.kind=="strike")
             {
                 var f=foes.FirstOrDefault(candidate=>candidate.L==loc && candidate.id==p.text && !candidate.Dead && !candidate.grabber);
                 if (f==null || (f.p-at).sqrMagnitude>12.25f || !f.L.SightW(at,f.p)) return;
-                HitStoryFoe(f,at,p.number==7 || p.number==4?p.number:10);
+                HitStoryFoe(f,at,Mathf.Clamp(p.number,4,20));
                 LanFlushArea();
                 return;
             }
             string reward;
             if (p.kind=="pile")
             {
-                if (!int.TryParse(p.text,out var index) || index<0 || index>=loc.piles.Count || p.number<0 || p.number>=5) return;
+                var claim=p.text.Split(':');
+                if((claim.Length==1 && !OriginalTest) || claim.Length>2 || (claim.Length==2 && (OriginalTest || claim[1]!="wear" && claim[1]!="bag"))) return;
+                if (!int.TryParse(claim[0],out var index) || index<0 || index>=loc.piles.Count || p.number<0 || p.number>=loc.piles[index].items.Length) return;
                 var pile=loc.piles[index];
-                if (pile.locked || (ratMaze!=null && !ratMaze.area.SightW(at,pile.pos+loc.origin)) || (pile.pos+loc.origin-at).sqrMagnitude>2.65f || !pile.Take(p.number)) return;
-                reward="@limb:"+p.number;
+                if (pile.locked || loc is StoryLocation room && !room.SightW(at,pile.pos+loc.origin) ||
+                    (pile.pos+loc.origin-at).sqrMagnitude>2.65f || !pile.Take(p.number)) return;
+                reward=claim.Length==1?"@limb:"+p.number:"@gear:"+pile.culture+":"+p.number+":"+claim[1];
             }
             else
             {
@@ -307,7 +319,7 @@ namespace AsciiHero
             if (!lanPoses.TryGetValue(p.id,out var recipient) || recipient.region!=p.region) return;
             var target=lanMembers.Values.FirstOrDefault(m=>m.id==p.id);
             p.token=System.Guid.NewGuid().ToString("N");
-            if (!lanWorld.armorTest)
+            if (!lanWorld.armorTest && p.text!="@drain")
             {
                 var record=LanGuestRecord(p.id);
                 record.rewards=record.rewards ?? new List<Packet>();
@@ -322,6 +334,15 @@ namespace AsciiHero
             if ((!replay && p.region!=LanRegion) || LanRegion==null || string.IsNullOrEmpty(p.text)) return;
             if (p.token!=null && !lanReceipts.Add(p.token)) return;
             if (p.text=="@restore") RestoreBody();
+            else if(p.text=="@drain") { if(p.region==LanRegion) Repair(Mathf.Clamp(p.number,0,100)); }
+            else if(p.text.StartsWith("@gear:",System.StringComparison.Ordinal))
+            {
+                var fields=p.text.Split(':');
+                if(fields.Length!=4 || !int.TryParse(fields[1],out int type) || !int.TryParse(fields[2],out int slot)) return;
+                var item=new Relic(type,slot);
+                if(!item.Valid) return;
+                ReceiveGear(item,fields[3]=="wear");
+            }
             else if (p.text.StartsWith("@limb:",System.StringComparison.Ordinal))
             {
                 if (!int.TryParse(p.text.Substring(6),out int limb) || limb<0 || limb>=5 || limbs[limb]) return;

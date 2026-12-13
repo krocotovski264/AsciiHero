@@ -68,6 +68,7 @@ namespace AsciiHero
                 GlyphLayer.Build(l.root);
                 l.map?.ratMaze?.PrepareHunters(mats);
                 if(l.map?.ratMaze!=null) yield return StageCrypt(l.map.ratMaze);
+                if(region==GalleryId) yield return StageGallery(l);
                 CollectGlows(l.root);
                 l.addRipple = (x, z, strength) => AddRipple(x + l.origin.x, z + l.origin.z, strength);
                 l.onDrip = (x, z) => Sound("drip", 0.5f, new Vector3(x + l.origin.x, 0, z + l.origin.z));
@@ -75,6 +76,10 @@ namespace AsciiHero
                 foreach (var entity in area.map.ents)
                     if (entity.type == "hero") l.spawn = l.ToWorld(entity.p) - l.origin;
                 yield return SpawnStoryThings(l, area, 5 + index);
+                if(armorTest==null && lan==null)
+                    for(int i=0;i<l.piles.Count;i++)
+                        for(int j=0;j<l.piles[i].items.Length;j++)
+                            if(takenArmour.Contains(ArmourKey(l,i,j))) l.piles[i].RemoveTaken(j);
                 l.SetActive(false);
                 sLocs.Add(l);
                 complete = true;
@@ -187,7 +192,7 @@ namespace AsciiHero
                 editorRoot.SetActive(true);
             }
             foreach (var l in sLocs) DiscardStoryLocation(l);
-            sLocs.Clear(); sFlags.Clear(); sDone.Clear(); savedDeadFoes.Clear(); savedOpenChests.Clear();
+            sLocs.Clear(); sFlags.Clear(); sDone.Clear(); savedDeadFoes.Clear(); savedOpenChests.Clear();takenArmour.Clear();
             sHasSkull = false; sLast = null; sDir = null; queue.Clear(); barks.Clear();
             passCd = 0; grabT = 0; autoAfterScene = false; shownMeadowSign = null;
             knives.Clear();
@@ -1527,8 +1532,8 @@ namespace AsciiHero
                 if (dist > reach || L.gridCollide && !L.SightW(pos,f.p)) continue;
                 if(dist<closest) { closest=dist;impact=f.p; }
                 player.atkHits.Add(1000 + i);
-                if (LanSimulatesArea) HitStoryFoe(f,pos,cfg.weapon=="none" ? 6 : 10);
-                else LanSendAction("strike",f.id);
+                if (LanSimulatesArea) HitStoryFoe(f,pos,StrongHit(cfg.weapon=="none" ? 6 : 10));
+                else LanSendAction("strike",f.id,StrongHit(cfg.weapon=="none"?6:10));
             }
             if(closest==float.MaxValue || !player.atkHits.Add(-6000)) return;
             float radius=player.Reach+(campaignMount!=null?.34f:0);
@@ -1543,8 +1548,8 @@ namespace AsciiHero
                     gap.sqrMagnitude,!L.gridCollide || L.SightW(pos,f.p),!L.gridCollide || L.SightW(impact,f.p));
                 if(damage==0) continue;
                 player.atkHits.Add(1000+i);
-                if(LanSimulatesArea) HitStoryFoe(f,pos,cfg.weapon=="none"?4:damage);
-                else LanSendAction("strike",f.id,cfg.weapon=="none"?4:damage);
+                if(LanSimulatesArea) HitStoryFoe(f,pos,StrongHit(cfg.weapon=="none"?4:damage));
+                else LanSendAction("strike",f.id,StrongHit(cfg.weapon=="none"?4:damage));
             }
         }
 
@@ -2049,7 +2054,7 @@ namespace AsciiHero
             foreach (var foe in foes)
                 if (foe.L == location && !foe.Dead && !foe.gone) Marker(foe.p,"x",Mats.Hex(0xcc777a));
             foreach (var pile in location.piles)
-                if (pile.Count > 0) Marker(pile.pos+location.origin,"o",Mats.Hex(0xc9c6ce));
+                if (!pile.locked && pile.Count > 0) Marker(pile.pos+location.origin,"o",Mats.Hex(0xc9c6ce));
             if (skullL == location && !sHasSkull && skullGo != null)
                 Marker(skullGo.transform.position,"o",Mats.Hex(0xc9c6ce));
             location.VisitYardAnimals(p => Marker(p,"*",Mats.Hex(0xddcaab)));
@@ -2063,10 +2068,10 @@ namespace AsciiHero
         {
             var pile = new ArmourPile { pos = w - L.origin, root = new GameObject("DeadKnight") };
             var P = pile.root.transform; P.SetParent(L.root.transform, false); P.position = w; P.rotation = Quaternion.Euler(0, yaw, 0);
-            var ch = Character.Build(new CharConfig { sex = 'm', build = 0, height = 176, armor = "plate", weapon = "none" }, actorMats, "Fallen", L.map?.ratMaze != null);
+            var ch = Character.Build(new CharConfig { sex = 'm', build = 0, height = 176, armor = "plate", weapon = "none" }, actorMats, "Fallen", true);
             // The worn mesh is one skinned piece. Use the existing segmented
             // version to let picking up a limb actually remove its plates.
-            if (L.map?.ratMaze != null) ch.BuildFlightArmour();
+            ch.BuildFlightArmour();
             ch.go.transform.position = w; ch.go.transform.rotation = P.rotation;
             var act = new MotionActor(ch); act.PlayCut("die", false, false, 1, true);
             for (int i = 0; i < 100; i++) { act.Locomotion(1 / 30f, null, 0, null, new Vector2(w.x, w.z), null); act.Animate(i / 30f, 1 / 30f); }
@@ -2119,6 +2124,7 @@ namespace AsciiHero
                 for (int k = 0; k < 4; k++) { var f = MeshGen.Obj(MeshGen.Cylinder(0.006f, 0.004f, 0.08f, 5), bone, skel, Vector3.zero, Quaternion.identity, false, "Finger"); f.transform.position = wr.position + wr.right * ((k - 1.5f) * 0.014f); f.transform.rotation = wr.rotation; }
             }
             Destroy(ch.go);
+            System.Array.Resize(ref pile.items,6);pile.items[5]=torso.gameObject;
             for (int l = 0; l < 5; l++) { if (have.Contains(l)) pile.items[l] = groups[l].gameObject; else groups[l].gameObject.SetActive(false); }
             GlyphLayer.Build(pile.root, trackPairs: L.map?.ratMaze == null);
             return pile;
@@ -2265,6 +2271,7 @@ namespace AsciiHero
             foreach (var chest in chests) if (chest.open) savedOpenChests.Add(chest.id);
             d.deadFoes = new List<string>(savedDeadFoes).ToArray();
             d.openChests = new List<string>(savedOpenChests).ToArray();
+            d.takenArmour=new List<string>(takenArmour).ToArray();
             d.skull = sHasSkull; d.yorickIdle = yorickIdleN; d.storyLayout = 1;
         }
         void RestoreStoryState(SaveData d)
@@ -2273,6 +2280,7 @@ namespace AsciiHero
             if (d.storyFlags != null) sFlags.UnionWith(d.storyFlags);
             if (d.deadFoes != null) savedDeadFoes.UnionWith(d.deadFoes);
             if (d.openChests != null) savedOpenChests.UnionWith(d.openChests);
+            if(d.takenArmour!=null) takenArmour.UnionWith(d.takenArmour);
             sHasSkull = d.skull;
             yorickIdleN = d.yorickIdle;
             if (d.clock > 0) gameClock = d.clock;
@@ -2281,7 +2289,7 @@ namespace AsciiHero
         void NewGame()
         {
             ResetStory();
-            sLast = null; gameClock = Sky.DAY_S * 0.585f; inventory.Clear(); RestoreBody();
+            sLast = null; gameClock = Sky.DAY_S * 0.585f; inventory.Clear(); ResetKit(null); RestoreBody();
             yorickIdleN = 0; yorickFirstLimb = false; yorickLost2.Clear(); autoT = 0;
             if (lan==null) { PlayerPrefs.SetInt("char_made",0); PlayerPrefs.Save(); }
             inMenu = false; menuPage = 0;

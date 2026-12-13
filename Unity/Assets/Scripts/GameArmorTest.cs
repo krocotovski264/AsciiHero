@@ -52,7 +52,7 @@ namespace AsciiHero
         }
 
         void StartArmorTest() => StartTest(null);
-        void StartTest(RatMaze run)
+        void StartTest(RatMaze run,bool showroom=false)
         {
             if (loadBusy || world || armorTest != null) return;
             previousTestCampaign = storyCampaign;
@@ -70,15 +70,18 @@ namespace AsciiHero
 
             armorTest = new ArmorTestRound();
             ratMaze = run;
-            string start = run == null ? ArmorTestStart : RatMaze.Id;
-            storyCampaign = run == null ? CreateArmorTestCampaign() : run.Campaign();
+            gallery=showroom;
+            beforeTestKit=kit;
+            ResetKit(JsonUtility.FromJson<ArmourBook>(JsonUtility.ToJson(kit)));
+            string start = gallery ? GalleryId : run == null ? ArmorTestStart : RatMaze.Id;
+            storyCampaign = gallery ? GalleryCampaign() : run == null ? CreateArmorTestCampaign() : run.Campaign();
             if (worldLightsRoot == null) SetupWorldLights();
             passCd = 0;
             integrity.Reset();
             player.SetLimbs(limbs);
 
             var session = lan;
-            RunLoading(run == null ? "Загрузка теста брони" : "Крысиная гора", () => loadWork = BuildStoryLocationCo(start), () =>
+            RunLoading(gallery ? "Чертог доспехов" : run == null ? "Загрузка теста брони" : "Крысиная гора", () => loadWork = BuildStoryLocationCo(start), () =>
             {
                 if (lan != session) return;
                 var area = SLoc(start);
@@ -99,7 +102,7 @@ namespace AsciiHero
             for (int i = sLocs.Count - 1; i >= 0; i--)
             {
                 var area = sLocs[i];
-                if (area.region != ArmorTestStart && area.region != ArmorTestRoom && area.region != RatMaze.Id) continue;
+                if (area.region != ArmorTestStart && area.region != ArmorTestRoom && area.region != RatMaze.Id && area.region != GalleryId) continue;
                 if (loc == area) loc = null;
                 DiscardStoryLocation(area);
                 sLocs.RemoveAt(i);
@@ -117,6 +120,8 @@ namespace AsciiHero
 
             if (ratMaze != null) { ratMaze = null; respawnT = 0; }
             armorTest = null;
+            gallery=false;racks.Clear();rackSpots.Clear();
+            ResetKit(beforeTestKit);beforeTestKit=null;
             armorTestState = null;
             armorTestPileRound = -1;
             armorTestLoadedAt = -1;
