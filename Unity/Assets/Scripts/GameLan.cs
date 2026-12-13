@@ -10,7 +10,7 @@ namespace AsciiHero
 {
     public partial class Game
     {
-        const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 2;
+        const int LanMenu = 5, LanSlots = 4, LanLimit = 10, ArmorTestLanVersion = 3;
         [Serializable] sealed class LanWorld
         {
             public string session, worldId;
@@ -56,7 +56,7 @@ namespace AsciiHero
             public int peer;
             public string id, address;
             public Packet pose;
-            public float last,hitAt;
+            public float last,hitAt,ratHitAt;
         }
         sealed class LanAvatar
         {
@@ -751,6 +751,13 @@ namespace AsciiHero
             }
             if (m.pose==null || p.region!=m.pose.region) return;
             p.id=m.id;
+            if (lanWorld.ratMountain && p.kind=="ratHit" && p.region==RatMaze.Id)
+            {
+                if (m.pose.number<=0 || Time.unscaledTime<m.ratHitAt) return;
+                m.ratHitAt=Time.unscaledTime+.21f;
+                HurtHunter(p.number,new Vector3(m.pose.x,0,m.pose.z),2.5f,10);
+                return;
+            }
             if (lanWorld.armorTest && p.kind != "area" && p.kind != "pile" && p.kind != "reward") return;
             switch (p.kind)
             {

@@ -62,7 +62,7 @@ Shader "AsciiHero/Lit"
 
             // the story's sight: what is behind a wall from the hero is not drawn (Game: StoryVis, a top-down mask)
             TEXTURE2D(_VisTex); SAMPLER(sampler_VisTex); float4 _VisRect; float _VisOn;
-            float VisK(float3 p) { if (_VisOn < 0.5) return 1.0; float2 uv = (p.xz - _VisRect.xy) * _VisRect.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0; return SAMPLE_TEXTURE2D_LOD(_VisTex, sampler_VisTex, uv, 0).r; }
+            float VisK(float3 p) { if (_VisOn < 0.5) return 1.0; float2 uv = (p.xz - _VisRect.xy) * _VisRect.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return _VisOn > 1.5 ? 0.0 : 1.0; return SAMPLE_TEXTURE2D_LOD(_VisTex, sampler_VisTex, uv, 0).r; }
         TEXTURE2D(_GearMR); SAMPLER(sampler_GearMR);
         TEXTURE2D(_GearNormal); SAMPLER(sampler_GearNormal);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);

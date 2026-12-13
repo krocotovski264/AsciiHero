@@ -40,6 +40,9 @@ namespace AsciiHero
             var sources=new HashSet<Mesh>();
             var samples=new HashSet<Mesh>();
             var materials=new HashSet<Material>();
+            foreach(var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if(skin.gameObject.layer==LAYER && skin.sharedMesh!=null && skin.rootBone!=null && skin.rootBone.name=="Warren skin")
+                    samples.Add(skin.sharedMesh);
             foreach(var filter in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 var mesh=filter.sharedMesh;

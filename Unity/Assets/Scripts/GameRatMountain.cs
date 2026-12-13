@@ -53,6 +53,7 @@ namespace AsciiHero
         {
             var f=ratMaze;
             bool authority=lan==null || lanHost;
+            f.sprint=player.maxSpeed;
             f.people.Clear();
             f.people.Add(f.area.ToMap(pos));
             if(lanHost)
@@ -60,8 +61,10 @@ namespace AsciiHero
                     if(p.id!=lanId && p.region==RatMaze.Id) f.people.Add(f.area.ToMap(new Vector3(p.x,0,p.z)));
             int previous=f.progress;
             int hit=f.Tick(dt,authority,hp>0,RatSound);
+            HunterTick(dt,authority);
             if(f.mapDirty)
             {
+                visT=0;
                 // A delayed LAN pose can put a guest just inside a newly closed corridor.
                 if(!authority && !f.area.Walk(f.area.ToMap(pos)))
                 {
@@ -101,7 +104,7 @@ namespace AsciiHero
             }
             if(lanHost && f.sendIn<=0)
             {
-                f.sendIn=.2f;
+                f.sendIn=.12f;
                 LanSendToRoom(RatMaze.Id,new Packet { kind="ratMaze", region=RatMaze.Id, text=JsonUtility.ToJson(f.state) });
             }
         }
@@ -155,7 +158,7 @@ namespace AsciiHero
         internal readonly RatMazePlan plan;
         internal StoryLocation area;
         internal int progress;
-        internal float sendIn,drop;
+        internal float sendIn,drop,sprint;
         internal Vector3 dropOrigin;
         internal bool fall,mapDirty;
         internal readonly List<Vector2> people=new List<Vector2>();
@@ -165,6 +168,7 @@ namespace AsciiHero
             public bool[] links;
             public int pending=-1,opening=-1,shutting=-1;
             public bool closing;
+            public Hunter[] hunters=new Hunter[Pack];
             public float[] fired=new float[35];
         }
         internal State state=new State();
@@ -200,6 +204,7 @@ namespace AsciiHero
         {
             var snapshot=JsonUtility.FromJson<State>(json);
             if(snapshot==null || snapshot.fired==null || snapshot.fired.Length!=35 || snapshot.links==null || snapshot.links.Length!=RatMazePlan.Links) return;
+            if(snapshot.hunters==null || snapshot.hunters.Length!=Pack || System.Array.Exists(snapshot.hunters,h=>h==null)) return;
             state=snapshot; synced=true;
         }
 
@@ -283,8 +288,7 @@ namespace AsciiHero
             var roots=m.Mid(m.Tint("ROCK",0x86593e));
             var hollow=MeshGen.Sphere(.25f,12,8);
             if(tooth==null) tooth=MeshGen.Cylinder(.095f,.008f,.72f,6);
-            var walls=m.Big(m.Tint("WETROCK",0x766656));
-            walls.SetFloat("_SeeThrough",1);
+            var walls=area.faultRock;
             var shale=CaveProp("boulder_b");
             var dust=MeshGen.Sphere(.085f,6,4);
             uint[] shades={0x80664e,0x75665d,0x66594b,0x686353,0x65544b,0x544b49,0x695749};
@@ -328,13 +332,14 @@ namespace AsciiHero
                     float w=plan.width[e]*.5f;
                     var root=Group(area.root.transform,StoryLocation.L3(Mid(e)),"Tunnel");
                     if(j<20) root.localRotation=Quaternion.Euler(0,-90,0);
-                    gates[e]=new Gate(root,w,stone,shale,dust,walls,earth);
+                    gates[e]=new Gate(root,w,area.faults[plan.width[e]-7+4*((e+plan.type[z])%3)],dust,walls,earth);
                     int slot=System.Array.IndexOf(plan.traps,e,z*5,plan.level[z]);
                     if(slot<0) Box(root,earth,0,-.1f,0,w,.2f,4);
                     else traps.Add(new Trap(root,w,e,slot,plan,m,earth,bone,glow,cap));
                 }
                 yield return null;
             }
+            PlaceWarrens(m,roots,hollow);
             for(int i=0;i<8;i++)
             {
                 var node=Group(area.root.transform,StoryLocation.L3(Node(i)),"Landing");

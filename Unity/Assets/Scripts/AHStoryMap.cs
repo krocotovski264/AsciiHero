@@ -208,7 +208,13 @@ namespace AsciiHero
         /// is the straight line between two points free of walls (map metres)?
         public bool Sight(Vector2 a, Vector2 b)
         {
-            float len = (b - a).magnitude; int n = Mathf.CeilToInt(len / 0.2f);
+            float len = (b - a).magnitude;
+            if(map.ratMaze!=null && len>1e-5f)
+            {
+                var d=(b-a)/len;
+                return RatMazePlan.Ray(walk,gw,gh,a.x,a.y,d.x,d.y,len)>=len;
+            }
+            int n = Mathf.CeilToInt(len / 0.2f);
             for (int k = 1; k < n; k++) if (!Walk(Vector2.Lerp(a, b, k / (float)n))) return false;
             return true;
         }
@@ -312,6 +318,7 @@ namespace AsciiHero
             if (outdoor && map.authoredLayout) L.PrepareCampaignTerrain();
             if (map.ratMaze != null)
             {
+                L.useVis=true;
                 L.BurrowGrid(map.ratMaze.plan);
                 L.Fields();
                 yield return L.Rock(mats);
@@ -600,18 +607,19 @@ namespace AsciiHero
         /// how far a point of the ground is from the rock (m; 0 off the ground)
         public float WallDist(Vector2 m) { int i = Mathf.FloorToInt((m.x - gx0) / CELL), j = Mathf.FloorToInt((m.y - gy0) / CELL); return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : dInM[j * gw + i]; }
         /// the rock field at a point (map x, height y, map y as z): > 0 in the air
-        float Air(float x, float y, float z)
+        float Air(float x, float y, float z, float plug=0,int profile=-1)
         {
-            float sd = SdfAt(x, z);
+            float sd = plug>0 ? Mathf.Max(Mathf.Abs(x)-plug,Mathf.Abs(z)-2f) : SdfAt(x, z);
             if (sd > 1.4f) return sd;
-            int c = LabAt(x, z);
+            int c = plug>0 ? 0 : LabAt(x, z);
+            if(plug>0) x+=17*(profile/4);
             if (c == 1) return Mathf.Max(sd, 1f);                // the meadow's edge: no rock
             float foot = Mathf.Clamp01(1 - y / 1.1f); foot *= foot;
             float room = sd + LEAN[c] * y - 0.15f * ROUGH[c] * foot;
             float hOut = H_TOP[c] + CREST[c] * (Mathf.PerlinNoise(x * 0.23f + nOx, z * 0.23f + nOz) - 0.5f) * 2f;
             if (c == 3) hOut *= Mathf.SmoothStep(0, 1, -sd / 2.5f + 0.25f) * (1 - Mathf.SmoothStep(0, 1, (-sd - 6f) / 3f));       // a hill: up from the meadow, down again behind
             float f = Mathf.Max(room, y - hOut);
-            f = Mathf.Max(f, -(sd + BANDS[c]));
+            if(plug==0) f = Mathf.Max(f, -(sd + BANDS[c]));
             // the ways through: a hole carved in the rock (a doorway in the inn's planks)
             foreach (var g in passages)
             {
@@ -630,6 +638,10 @@ namespace AsciiHero
             float grain = (Cave.N3(x * 5.1f + nOx, y * 5.1f, z * 5.1f + nOz) - 0.5f) * 0.05f;
             return f + (big - crease + 0.08f + grain) * rough;
         }
+        // Closed passages use the cave surface extractor, including its world scale,
+        // crenellation, normals and glyph material. Share three profiles per width.
+        internal readonly Mesh[] faults=new Mesh[12];
+        internal Material faultRock;
         System.Collections.IEnumerator Rock(Mats mats)
         {
             var T = root.transform;
@@ -644,18 +656,24 @@ namespace AsciiHero
             var F = new float[NP * NY * NP];
             int I(int i, int y, int j) { return ((j + 1) * NY + y) * NP + (i + 1); }
             int verts = 0, tris = 0;
-            for (float cz = Z0; cz < Z1; cz += CH)
-                for (float cx = X0; cx < X1; cx += CH)
+            int columns=Mathf.CeilToInt((X1-X0)/CH);
+            int chunks=columns*Mathf.CeilToInt((Z1-Z0)/CH);
+            if(map.ratMaze!=null) faultRock=mRock;
+            for(int chunk=0;chunk<chunks+(map.ratMaze!=null?faults.Length:0);chunk++)
                 {
+                    int profile=chunk-chunks;
+                    float plug=profile<0?0:1.75f+(profile%4)*.25f+.54f;
+                    float cx=profile<0?X0+chunk%columns*CH:-4;
+                    float cz=profile<0?Z0+chunk/columns*CH:-4;
                     if (map.ratMaze == null) yield return null;
                     // anything of the rock here? (between the edge of the ground and the end of the band)
                     bool any = false;
                     float maxBand = mountain != null && mountain.Count > 0 ? 9.6f : 2.2f;
                     for (float sz = cz - S; sz <= cz + CH + S && !any; sz += 0.5f) for (float sx = cx - S; sx <= cx + CH + S; sx += 0.5f) { float d = SdfAt(sx, sz); if (d < 0.6f && d > -maxBand) { any = true; break; } }
-                    if (!any) continue;
+                    if (!any && profile<0) continue;
                     if (map.ratMaze != null) yield return null;
                     for (int j = -1; j <= NC + 1; j++) for (int i = -1; i <= NC + 1; i++) for (int y = 0; y < NY; y++)
-                                F[I(i, y, j)] = Air(cx + i * S, Y0 + y * S, cz + j * S);
+                                F[I(i, y, j)] = Air(cx + i * S, Y0 + y * S, cz + j * S, plug,profile);
                     var cellV = new Dictionary<int, int>(); var vs = new List<Vector3>(); var ns = new List<Vector3>(); var vc = new List<int>();
                     int[,] E = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
                     var cv = new float[8]; var cp = new Vector3[8];
@@ -669,7 +687,7 @@ namespace AsciiHero
                                 var pc = sum / cnt; float mx = cx + (i + pc.x) * S, my = Y0 + (y + pc.y) * S, mz = cz + (j + pc.z) * S;
                                 // the normal from the field's slope in this cell (into the air), turned into the place's axes
                                 float gxv = (cv[1] - cv[0] + cv[3] - cv[2] + cv[5] - cv[4] + cv[7] - cv[6]), gyv = (cv[2] - cv[0] + cv[3] - cv[1] + cv[6] - cv[4] + cv[7] - cv[5]), gzv = (cv[4] - cv[0] + cv[5] - cv[1] + cv[6] - cv[2] + cv[7] - cv[3]);
-                                cellV[I(i, y, j)] = vs.Count; vs.Add(new Vector3(-mx, my, mz)); ns.Add(new Vector3(-gxv, gyv, gzv).normalized); vc.Add(LabAt(mx, mz));
+                                cellV[I(i, y, j)] = vs.Count; vs.Add(new Vector3(-mx, my, mz)); ns.Add(new Vector3(-gxv, gyv, gzv).normalized); vc.Add(plug>0?0:LabAt(mx, mz));
                             }
                     if (vs.Count == 0) continue;
                     var ts = new List<int>[4]; for (int q = 0; q < 4; q++) ts[q] = new List<int>();
@@ -700,7 +718,8 @@ namespace AsciiHero
                         foreach (int v in ts[q]) { int k2; if (!map2.TryGetValue(v, out k2)) { k2 = rv.Count; map2[v] = k2; rv.Add(vs[v]); rn.Add(ns[v]); } rt.Add(k2); }
                         var m = new Mesh { name = "storyrock", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         m.SetVertices(rv); m.SetNormals(rn); m.uv = new Vector2[rv.Count]; m.SetTriangles(rt, 0); m.RecalculateBounds(); MeshGen.AddGlyphUV(m, false);
-                        MeshGen.Obj(m, MAT[q], T, Vector3.zero, Quaternion.identity, true, "Rock");
+                        if(profile>=0) faults[profile]=m;
+                        else MeshGen.Obj(m, MAT[q], T, Vector3.zero, Quaternion.identity, true, "Rock");
                         verts += rv.Count; tris += rt.Count / 3;
                     }
                 }
@@ -1409,12 +1428,12 @@ namespace AsciiHero
             for (int r = 0; r < RAYS; r++)
             {
                 float a = r * Mathf.PI * 2 / RAYS; var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-                float hit = -1;
+                float hit = map.ratMaze==null?-1:RatMazePlan.Ray(walk,gw,gh,h.x,h.y,d.x,d.y,VR);
                 for (float t = 0; t < VR; t += 0.2f)
                 {
                     var m = h + d * t;
                     if (hit < 0 && !Walk(m)) hit = t;
-                    if (hit >= 0 && t - hit > 0.9f) break;
+                    if (hit >= 0 && t>=hit && (t-hit>.9f || (map.ratMaze!=null && Walk(m)))) break;
                     // map -> world: x = origin.x - m.x, z = origin.z + m.y
                     int i = (int)((origin.x - m.x - x0) / VC), j = (int)((origin.z + m.y - z0) / VC);
                     if (i < 0 || j < 0 || i >= VN || j >= VN) break;

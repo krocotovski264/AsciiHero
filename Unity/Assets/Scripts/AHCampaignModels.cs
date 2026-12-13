@@ -10,7 +10,7 @@ namespace AsciiHero
     // by all instances of a model in both the lit and ASCII renderers.
     internal static class CampaignModels
     {
-        internal enum Form { Person, Bird, Animal, Statue }
+        internal enum Form { Person, Bird, Animal, Statue, Stalker }
         internal sealed class Asset
         {
             public Mesh mesh;
@@ -26,7 +26,7 @@ namespace AsciiHero
         {
             if (string.IsNullOrEmpty(name)) return null;
             if (assets.TryGetValue(name, out var existing)) return existing;
-            var file = Resources.Load<TextAsset>("CampaignModels/" + name);
+            var file = Resources.Load<TextAsset>((form==Form.Stalker?"RatMountain/":"CampaignModels/") + name);
             if (file == null) return null;
             using (var stream = new GZipStream(new MemoryStream(file.bytes), CompressionMode.Decompress))
             using (var reader = new BinaryReader(stream))
@@ -71,6 +71,7 @@ namespace AsciiHero
                 float size = form == Form.Person ? .021f : form == Form.Bird ? .015f : .024f;
                 material.SetVector("_GlyphCell", new Vector4(size, size * 1.38f, cell.z, cell.w));
                 var asset = new Asset { mesh = mesh, material = material, height = mesh.bounds.size.y };
+                if (form == Form.Stalker) RatGait.Bind(asset,reader);
                 if (form == Form.Person) PersonRig(asset, vertices);
                 if (form == Form.Bird || form == Form.Animal) AnimalRig(asset, vertices, form == Form.Bird, name);
                 assets.Add(name, asset);

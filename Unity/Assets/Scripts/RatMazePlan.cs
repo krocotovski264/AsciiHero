@@ -137,6 +137,43 @@ namespace AsciiHero
             for(int e=0;e<Edges;e++) open[offset+e]=safe[z][e]=='1';
         }
 
+        // DDA in the live quarter-metre maze grid. Stop at the first face,
+        // including a corner shared by two opaque cells. Direction is unit length.
+        internal static float Ray(bool[] floor,int width,int height,float x,float y,float dx,float dy,float limit)
+        {
+            int i=(int)Math.Floor(x*4),j=(int)Math.Floor(y*4);
+            int sx=dx<0?-1:1,sy=dy<0?-1:1;
+            float ax=Math.Abs(dx),ay=Math.Abs(dy);
+            float strideX=ax<1e-7f?float.PositiveInfinity:.25f/ax;
+            float strideY=ay<1e-7f?float.PositiveInfinity:.25f/ay;
+            float tx=ax<1e-7f?float.PositiveInfinity:((i+(sx>0?1:0))*.25f-x)/dx;
+            float ty=ay<1e-7f?float.PositiveInfinity:((j+(sy>0?1:0))*.25f-y)/dy;
+            bool Open(int u,int v)=>u>=0 && v>=0 && u<width && v<height && floor[v*width+u];
+            float t=0;
+            while(t<limit && Open(i,j))
+            {
+                t=Math.Min(tx,ty);
+                if(Math.Abs(tx-ty)<1e-6f)
+                {
+                    if(!Open(i+sx,j) || !Open(i,j+sy)) break;
+                    i+=sx;j+=sy;tx+=strideX;ty+=strideY;
+                }
+                else if(tx<ty) { i+=sx;tx+=strideX; }
+                else { j+=sy;ty+=strideY; }
+            }
+            return Math.Min(t,limit);
+        }
+
+        // Lead the centre of a running character by one anticipation + travel interval.
+        // Entering slowly or stopping on the gravel leaves time to evade.
+        internal static float Travel(int kind)=>kind==1?.36f:kind==2?.29f:.44f;
+        internal static float Delay(int level,int variant)=>.42f+.025f*(5-level)+.009f*variant;
+        internal static float Trigger(int kind,float delay,float speed)
+        {
+            float lead=kind>=1 && kind<=3?Travel(kind)*.5f:kind==6?.29f:.18f;
+            return Math.Min(3.2f,speed*(delay+lead));
+        }
+
         internal RatMazePlan(int seed, int players)
         {
             rng = new Random(seed);

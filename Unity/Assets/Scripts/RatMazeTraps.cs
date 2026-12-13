@@ -15,6 +15,7 @@ namespace AsciiHero
             readonly Transform root,warning,mechanism;
             readonly Transform[] parts;
             readonly float[] previous;
+            readonly Bounds[] shale;
             float lastTime=100;
             bool warned,launched,visible;
             static Mesh shaft,point,pebble;
@@ -24,10 +25,10 @@ namespace AsciiHero
                 width=w; edge=e; id=index; center=Mid(e);
                 along=e%40<20?Vector2.right:Vector2.up;
                 side=new Vector2(-along.y,along.x);
-                kind=(plan.type[e/40]+index%5)%5;
+                kind=(plan.type[e/40]+index%5)%7;
                 variant=(plan.type[e/40]-1)/5;
                 pit=kind==0;
-                delay=1.85f-plan.level[e/40]*.12f+variant*.05f;
+                delay=RatMazePlan.Delay(plan.level[e/40],variant);
                 root=Group(parent,Vector3.zero,"Buried hazard");
                 var dark=m["DARK"];
                 var timber=m.Mid(m["WOOD"]);
@@ -54,6 +55,8 @@ namespace AsciiHero
                         Box(parts[s],ground,0,-.08f,-sign*.55f,w,.16f,1.095f);
                         Box(parts[s],timber,0,-.2f,-sign*.44f,w,.09f,.13f);
                     }
+                    for(int i=-1;i<=1;i+=2)
+                        Prop("Jaws",mechanism,bone,new Vector3(0,-1.15f,i*.87f),1.2f,i>0?180:0);
                     for(int k=0;k<3;k++)
                         for(float x=.22f;x<w-.1f;x+=.38f)
                         {
@@ -64,9 +67,27 @@ namespace AsciiHero
                 else
                 {
                     Box(root,ground,0,-.1f,0,w,.2f,2.2f);
-                    if(kind==4)
+                    if(kind==5 || kind==6)
                     {
-                        parts=new Transform[12];
+                        // A buried row of bone mouths, or a staggered cave-in.
+                        parts=new Transform[kind==5?4:8];
+                        if(kind==6) shale=new Bounds[parts.Length];
+                        for(int i=0;i<parts.Length;i++)
+                        {
+                            if(kind==5) parts[i]=Prop("Jaws",mechanism,bone,Vector3.zero,1,180*(i%2));
+                            else
+                            {
+                                var rock=CaveProp(i%2==0?"boulder_a":"boulder_b");
+                                shale[i]=rock.bounds;
+                                parts[i]=MeshGen.Obj(rock,m["WETROCK"],mechanism,Vector3.zero,Quaternion.identity,false,"Falling shale").transform;
+                            }
+                        }
+                    }
+                    else if(kind==4)
+                    {
+                        for(int i=-1;i<=1;i+=2)
+                            Prop("Pod",root,m["MOSS"],new Vector3(i*(w*.5f-.25f),-.22f,0),.61f,i*73);
+                        parts=new Transform[18];
                         for(int n=0;n<parts.Length;n++)
                             parts[n]=MeshGen.Obj(spores,n%3==0?m["MOSS"]:glow,mechanism,Vector3.zero,Quaternion.identity,false,"Spore").transform;
                     }
@@ -77,8 +98,8 @@ namespace AsciiHero
                         for(int i=0;i<parts.Length;i++)
                         {
                             float h=Height(i), z=Lane(i);
-                            var socket=MeshGen.Obj(spores,dark,root,new Vector3(-Direction(i)*(w*.5f-.11f),h,z),Quaternion.identity,false,"Crevice").transform;
-                            socket.localScale=new Vector3(1.3f,.53f,.64f);
+                            float size=kind==2?.6f:.83f;
+                            Prop("Idol",root,m["WETROCK"],new Vector3(-Direction(i)*(w*.5f-.02f),h-size*.28f,z),size,90*Direction(i));
                             var t=parts[i]=Group(mechanism,Vector3.zero,kind==1?"Arrow":kind==2?"Dart":"Spear");
                             var body=MeshGen.Obj(shaft,timber,t,new Vector3(0,-.425f,0),Quaternion.identity,false,"Flight").transform;
                             body.localScale=new Vector3(kind==3?1.7f:1,1,kind==3?1.7f:1);
@@ -93,8 +114,13 @@ namespace AsciiHero
             }
             float Direction(int i)=>((i+id+variant)&1)==0?1:-1;
             float Height(int i)=>.72f+(i%3)*.22f;
-            float Lane(int i)=>kind==3?(variant-2)*.13f:(i-(parts.Length-1)*.5f)*(kind==1?.65f:.4f);
+            float Lane(int i)=>i==0?0:(i%2==0?-1:1)*(.46f+.12f*i);
 
+            internal void SetOpen(bool open)
+            {
+                if(root.gameObject.activeSelf!=open) root.gameObject.SetActive(open);
+                if(!open) Hide();
+            }
             internal void Hide()
             {
                 if(!visible && !mechanism.gameObject.activeSelf) return;
@@ -114,12 +140,13 @@ namespace AsciiHero
             internal bool Update(RatMaze run,bool host,Vector2 here,Vector2 last,System.Action<Vector2,string,float,float> sound)
             {
                 float now=run.state.clock, time=now-run.state.fired[id];
-                if(host && time>6.8f)
+                if(host && time>4.65f)
                 {
                     foreach(Vector2 p in run.people)
                     {
                         var delta=p-center;
-                        if(Mathf.Abs(Vector2.Dot(delta,side))>width*.5f+.12f || Mathf.Abs(Vector2.Dot(delta,along))>(pit?1.05f:1.52f)) continue;
+                        if(Mathf.Abs(Vector2.Dot(delta,side))>width*.5f+.12f || Mathf.Abs(Vector2.Dot(delta,along))>RatMazePlan.Trigger(kind,delay,run.sprint)) continue;
+                        if(!run.area.Sight(p,center)) continue;
                         run.state.fired[id]=now; run.sendIn=0; time=0;
                         break;
                     }
@@ -146,7 +173,7 @@ namespace AsciiHero
                 }
                 if(a>=0 && !launched)
                 {
-                    if(near) sound(center,pit?"hit_stone":kind==4?"cloth":"swing",.82f,pit?.61f:1.21f);
+                    if(near) sound(center,pit || kind>=5?"hit_stone":kind==4?"cloth":"swing",.82f,pit?.61f:1.21f);
                     launched=true;
                 }
                 mechanism.gameObject.SetActive(a>=0);
@@ -158,12 +185,44 @@ namespace AsciiHero
                     for(int i=0;i<2;i++)
                     {
                         float t=a-i*.07f;
-                        float drop=1-Mathf.Cos(Mathf.Clamp01(t/.41f)*Mathf.PI*.5f);
-                        float swing=drop*91+Mathf.Sin(Mathf.Max(0,t-.41f)*22)*8*Mathf.Exp(-6*Mathf.Max(0,t-.41f));
+                        float drop=1-Mathf.Cos(Mathf.Clamp01(t/.24f)*Mathf.PI*.5f);
+                        float swing=drop*91+Mathf.Sin(Mathf.Max(0,t-.24f)*22)*8*Mathf.Exp(-6*Mathf.Max(0,t-.24f));
                         float angle=(swing+2*pulse)*(1-Ease((a-2.1f)/.97f));
                         parts[i].localRotation=Quaternion.Euler((1-2*i)*angle,0,0);
                     }
-                    hit=a>.31f && a<2.55f && Mathf.Abs(x)<width*.5f && (Mathf.Abs(z)<.99f || (z*oldZ<0 && Mathf.Abs(oldZ-z)<4));
+                    hit=a>.17f && a<2.55f && Mathf.Abs(x)<width*.5f && (Mathf.Abs(z)<.99f || (z*oldZ<0 && Mathf.Abs(oldZ-z)<4));
+                }
+                else if(kind==5 || kind==6)
+                {
+                    for(int i=0;i<parts.Length;i++)
+                    {
+                        var part=parts[i];
+                        float anchor=((i%4)-1.5f)*width*.25f;
+                        float t=a-.036f*(i%3);
+                        if(kind==5)
+                        {
+                            float rise=Ease(t/.16f)*(1-Ease((t-1.08f)/.5f));
+                            float close=Ease((t-.12f)/.095f)*(1-Ease((t-.67f)/.29f));
+                            float h=.94f-.51f*close;
+                            part.localPosition=new Vector3(anchor,rise*.55f-.27f,0);
+                            part.localScale=new Vector3(width*.245f,h,1.42f)*rise;
+                            part.localRotation=Quaternion.Euler(19*(1-rise),180*(i%2),7*Mathf.Sin(25*t+i)*close);
+                            hit|=t>.12f && t<.69f && Mathf.Abs(x-anchor)<width*.13f && Mathf.Abs(z)<.55f;
+                        }
+                        else
+                        {
+                            float u=Mathf.Clamp01((t-(i>=4?.37f:0))/.32f);
+                            float rest=Mathf.Max(0,t-(i>=4?.69f:.32f));
+                            float y=3*(1-u*u)+.18f+.3f*Mathf.Abs(Mathf.Sin(rest*15))*Mathf.Exp(-rest*5);
+                            float lane=i>=4?.39f:-.21f;
+                            var b=shale[i];
+                            part.localRotation=Quaternion.Euler(89*u+i*34,97*i,140*u+35*rest);
+                            part.localScale=Vector3.one*((1-Ease((rest-.48f)/.53f))*1.12f/b.size.magnitude);
+                            part.localPosition=new Vector3(anchor,y,lane)-part.localRotation*Vector3.Scale(b.center,part.localScale);
+                            if(u>=1 && rest<time-lastTime && near && i%4==0) sound(center,"hit_stone",.92f,.65f);
+                            hit|=u>.78f && rest<.26f && Mathf.Abs(x-anchor)<.68f && Mathf.Abs(z-lane)<.8f;
+                        }
+                    }
                 }
                 else if(kind==4)
                 {
@@ -173,17 +232,17 @@ namespace AsciiHero
                         parts[i].localPosition=new Vector3((i%6-2.5f)*width*.15f+.15f*Mathf.Sin(i+t*6),t*(1.2f+i%4*.33f),.5f*Mathf.Cos(i+t*3));
                         parts[i].localScale=Vector3.one*(1.9f*Mathf.Sin(t*Mathf.PI));
                     }
-                    hit=a>.3f && a<1.84f && Mathf.Abs(z)<.93f && Mathf.Abs(x)<width*.5f;
+                    hit=a>.14f && a<1.84f && Mathf.Abs(z)<.93f && Mathf.Abs(x)<width*.5f;
                 }
                 else
                 {
                     for(int i=0;i<parts.Length;i++)
                     {
-                        float t=a-i*(kind==2?.17f:.36f);
-                        float duration=(kind==1?.57f:kind==2?.42f:.81f)*(1+.05f*variant);
+                        float t=a-i*(kind==2?.095f:.22f);
+                        float duration=RatMazePlan.Travel(kind);
                         float u=Mathf.Clamp01(t/duration);
                         float px=Direction(i)*width*(u-.5f);
-                        if(near && t>=duration && lastTime-delay-i*(kind==2?.17f:.36f)<duration)
+                        if(near && t>=duration && lastTime-delay-i*(kind==2?.095f:.22f)<duration)
                             sound(center+side*px,"hit_stone",.47f,1.15f);
                         float arc=kind==2?.08f:.2f;
                         var tform=parts[i];

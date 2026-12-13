@@ -20,20 +20,12 @@ namespace AsciiHero
             readonly Transform[] chips=new Transform[6];
             readonly float width;
             float pose=-1;
-            internal Gate(Transform root,float w,Mesh stone,Mesh shale,Mesh grit,Material wall,Material ground)
+            internal Gate(Transform root,float w,Mesh rock,Mesh grit,Material wall,Material ground)
             {
                 width=w;
                 slab=Group(root,Vector3.zero,"Fault");
                 crown=Group(slab,Vector3.zero,"Loose crust");
-                for(int i=0;i<3;i++)
-                {
-                    Mesh mesh=i==1?shale:stone;
-                    var t=MeshGen.Obj(mesh,wall,i==2?crown:slab,Vector3.zero,Quaternion.identity,false,"Limestone").transform;
-                    var size=mesh.bounds.size;
-                    t.localScale=new Vector3((w+.85f)/size.x,2.05f/size.y,(3.9f-i*.22f)/size.z);
-                    t.localRotation=Quaternion.Euler(0,180*(i%2),i==1?3:-3);
-                    t.localPosition=new Vector3(0,.38f+i*.95f,0)-t.localRotation*Vector3.Scale(mesh.bounds.center,t.localScale);
-                }
+                MeshGen.Obj(rock,wall,crown,Vector3.zero,Quaternion.identity,true,"Rock");
                 for(int i=0;i<chips.Length;i++)
                     chips[i]=MeshGen.Obj(grit,i%2==0?wall:ground,slab,new Vector3(0,-1,0),Quaternion.identity,false,"Gravel").transform;
             }
@@ -84,7 +76,12 @@ namespace AsciiHero
                 }
                 else gates[e].Draw(open?0:1,0,false);
             }
-            if(dirty) { area.RefreshBurrow(); mapDirty=true; }
+            if(dirty)
+            {
+                foreach(var trap in traps) trap.SetOpen(state.links[trap.edge]);
+                area.RefreshBurrow();
+                mapDirty=true;
+            }
             built=true;
         }
 
@@ -92,6 +89,13 @@ namespace AsciiHero
         {
             var c=Mid(edge);
             float half=plan.width[edge]*.25f;
+            foreach(var hunter in state.hunters)
+            {
+                if(hunter==null || !hunter.Live(state.clock)) continue;
+                var delta=hunter.at-c;
+                if(Mathf.Abs(delta.x)<(edge%40<20?2:half)+.34f &&
+                   Mathf.Abs(delta.y)<(edge%40<20?half:2)+.34f) return true;
+            }
             foreach(var p in people)
             {
                 var d=p-c;

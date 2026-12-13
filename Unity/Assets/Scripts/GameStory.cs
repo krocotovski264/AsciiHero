@@ -66,6 +66,7 @@ namespace AsciiHero
                 yield return null;
                 l.CaptureMapLayout();
                 GlyphLayer.Build(l.root);
+                l.map?.ratMaze?.PrepareHunters(mats);
                 CollectGlows(l.root);
                 l.addRipple = (x, z, strength) => AddRipple(x + l.origin.x, z + l.origin.z, strength);
                 l.onDrip = (x, z) => Sound("drip", 0.5f, new Vector3(x + l.origin.x, 0, z + l.origin.z));
@@ -1881,8 +1882,8 @@ namespace AsciiHero
             visT -= dt;
             if (visT <= 0)
             {
-                visT = 0.1f; var SL = (StoryLocation)loc;
-                if (SL.useVis) { Vector4 vr; var tex = SL.VisUpdate(pos, out vr); Shader.SetGlobalTexture("_VisTex", tex); Shader.SetGlobalVector("_VisRect", vr); Shader.SetGlobalFloat("_VisOn", 1); }
+                visT = ratMaze!=null ? .033f : .1f; var SL = (StoryLocation)loc;
+                if (SL.useVis) { Vector4 vr; var tex = SL.VisUpdate(pos, out vr); Shader.SetGlobalTexture("_VisTex", tex); Shader.SetGlobalVector("_VisRect", vr); Shader.SetGlobalFloat("_VisOn", ratMaze!=null?2:1); }
                 else Shader.SetGlobalFloat("_VisOn", 0);
             }
             if (armorTest != null) { StoryPassages(dt); return; }
@@ -2017,12 +2018,6 @@ namespace AsciiHero
             {
                 for(int i=1;i<=7;i++)
                     Marker(location.ToWorld(RatMaze.Node(i)),i.ToString(),Mats.Hex(i<=ratMaze.progress?0x79ae8au:0xe5c283u));
-                var change=ratMaze.state;
-                if(change.pending>=0)
-                {
-                    Marker(location.ToWorld(RatMaze.Mid(change.opening)),"+",Mats.Hex(0x96df8b));
-                    Marker(location.ToWorld(RatMaze.Mid(change.shutting)),"×",Mats.Hex(0xfb8261));
-                }
                 return;
             }
             foreach (var passage in location.passages)
