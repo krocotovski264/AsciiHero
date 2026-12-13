@@ -51,7 +51,8 @@ namespace AsciiHero
             return campaign;
         }
 
-        void StartArmorTest()
+        void StartArmorTest() => StartTest(null);
+        void StartTest(RatMaze run)
         {
             if (loadBusy || world || armorTest != null) return;
             previousTestCampaign = storyCampaign;
@@ -68,21 +69,23 @@ namespace AsciiHero
             previousTestBroken = (bool[])integrity.Broken.Clone();
 
             armorTest = new ArmorTestRound();
-            storyCampaign = CreateArmorTestCampaign();
+            ratMaze = run;
+            string start = run == null ? ArmorTestStart : RatMaze.Id;
+            storyCampaign = run == null ? CreateArmorTestCampaign() : run.Campaign();
             if (worldLightsRoot == null) SetupWorldLights();
             passCd = 0;
             integrity.Reset();
             player.SetLimbs(limbs);
 
             var session = lan;
-            RunLoading("Загрузка теста брони", () => loadWork = BuildStoryLocationCo(ArmorTestStart), () =>
+            RunLoading(run == null ? "Загрузка теста брони" : "Крысиная гора", () => loadWork = BuildStoryLocationCo(start), () =>
             {
                 if (lan != session) return;
-                var area = SLoc(ArmorTestStart);
+                var area = SLoc(start);
                 if (area == null)
                 {
                     EndArmorTest();
-                    ShowToast("Не удалось загрузить тест брони");
+                    ShowToast("Не удалось загрузить локацию");
                     return;
                 }
                 inMenu = false;
@@ -96,7 +99,7 @@ namespace AsciiHero
             for (int i = sLocs.Count - 1; i >= 0; i--)
             {
                 var area = sLocs[i];
-                if (area.region != ArmorTestStart && area.region != ArmorTestRoom) continue;
+                if (area.region != ArmorTestStart && area.region != ArmorTestRoom && area.region != RatMaze.Id) continue;
                 if (loc == area) loc = null;
                 DiscardStoryLocation(area);
                 sLocs.RemoveAt(i);
@@ -112,6 +115,7 @@ namespace AsciiHero
             integrity.Load(previousTestHealth, previousTestLimbs, previousTestStrength, previousTestBroken);
             player.SetLimbs(limbs);
 
+            if (ratMaze != null) { ratMaze = null; respawnT = 0; }
             armorTest = null;
             armorTestState = null;
             armorTestPileRound = -1;

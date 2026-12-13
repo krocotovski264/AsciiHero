@@ -327,15 +327,15 @@ namespace AsciiHero
             if (integrity.ApplyDamage(hit, pct))
             {
                 lost = Character.LIMB_NAME[hit];
-                SpawnDebris(hit, !second);
+                if (ratMaze == null) SpawnDebris(hit, !second);
                 integrity.MarkBroken(hit);
-                StoryLimbLost(hit, second);
+                if (ratMaze == null) StoryLimbLost(hit, second);
             }
             player.SetLimbs(limbs);
             HpFromLimbs();
             if (hp <= 0) { ShowToast("Доспех разрушен — тень рассеялась"); respawnT = 1.8f; }
             else ShowToast(Character.LIMB_NAME[hit] + ": −" + (pct * 4) + "% · осталось " + limbHp[hit] + "%" + (lost.Length > 0 ? "\n" + (limbBroken[hit] && limbHp[hit] <= 0 && !keptDrop.ContainsKey(hit) ? "Разбито: " : "Отвалилось: ") + lost : ""));
-            StoryHurt();
+            if (ratMaze == null) StoryHurt();
         }
         // a torn-off limb flies off, tumbles, lies for a moment and burns away
         readonly List<Debris> debris = new List<Debris>();
@@ -1571,7 +1571,8 @@ namespace AsciiHero
             HandlePointers(dt);
             if (InputHub.Key("Back"))
             {
-                if (world)
+                if (!world && devLocations) devLocations = false;
+                else if (world)
                 {
                     if (IsFishing) EndFishing();
                     else if (QuestModal) QuestClose();
@@ -1844,7 +1845,13 @@ namespace AsciiHero
                 Shader.SetGlobalFloat("_DashObstN", nc); Shader.SetGlobalFloat("_DashBoxN", nbx);
             }
             System.Func<float, bool> free = l => { var q = new Vector2(pos.x + dashDir.x * l, pos.z + dashDir.z * l); return (WCollide(q, 0.27f) - q).sqrMagnitude < 1e-6f; };
-            if (!free(dashLen)) { float l = dashLen; while (l < DASH_DIST + 1.5f && !free(l)) l += 0.1f; if (free(l)) dashLen = l; else { l = DASH_DIST; while (l > 0 && !free(l)) l -= 0.1f; dashLen = Mathf.Max(0, l); } }
+            if (ratMaze != null)
+            {
+                for (float distance = .08f; distance < dashLen; distance += .08f)
+                    if (!free(distance)) { dashLen = Mathf.Max(0, distance - .08f); break; }
+                while (dashLen > 0 && !free(dashLen)) dashLen = Mathf.Max(0, dashLen - .05f);
+            }
+            else if (!free(dashLen)) { float l = dashLen; while (l < DASH_DIST + 1.5f && !free(l)) l += 0.1f; if (free(l)) dashLen = l; else { l = DASH_DIST; while (l > 0 && !free(l)) l -= 0.1f; dashLen = Mathf.Max(0, l); } }
             // the armour follows piece by piece, one after another, like a suit assembling itself. Every piece is pulled in
             // by its own spring: it accelerates gently, overshoots its place, swings back and only then settles; it tumbles
             // on the way. Order, timing, stiffness, path and spin are drawn anew for every dash.
@@ -2099,6 +2106,7 @@ namespace AsciiHero
             hero.go.transform.rotation = Quaternion.Euler(0, facing * Mathf.Rad2Deg, 0);      // the full-turn sweep spins the whole figure
             loc.Update(tNow);
             if (armorTest == null) { Pickups(); UpdateDummies(dt, tNow); UpdateDebris(dt); UpdateDanger(tNow); }
+            else if (ratMaze != null) RatMazeTick(dt);
             else if (ArmorTestCanPickUp) PickUpArmourPiles();
             StoryUpdate(dt);
             if (loadBusy) return;
@@ -2115,7 +2123,12 @@ namespace AsciiHero
                 UpdateSplash(dt, sp);
                 UpdateWaterMirror();
             }
-            if (respawnT > 0) { respawnT -= dt; if (respawnT <= 0) { RestoreBody(); pos = loc.SpawnW; player.ResetSim(); } }
+            if (respawnT > 0 && (respawnT -= dt) <= 0)
+            {
+                if (ratMaze != null) { integrity.Reset(); player.SetLimbs(limbs); pos = ratMaze.Checkpoint(); }
+                else { RestoreBody(); pos = loc.SpawnW; }
+                player.ResetSim();
+            }
             // grass: the hero and a point trailing behind him push the blades aside
             heroTrail = Vector3.Lerp(heroTrail, pos, Mathf.Min(1, dt * 2.2f));
             Shader.SetGlobalVector("_AsciiHeroVel", player != null ? (Vector4)player.Velocity : Vector4.zero);
@@ -2729,6 +2742,14 @@ namespace AsciiHero
             var panel = new Rect(px, 0, pw, H);           // (no panel of its own: each button and the list of sliders are their own smoke, running together where they meet)
             uiRects.Add(panel);
             float x0 = px + 10 * k, cw = right - x0 - 10 * k, y = safe.y + 8 * k;
+            if (devLocations && setDev && !lanCreatingHero)
+            {
+                bodyList = sliderRect = Rect.zero;
+                bodyTracks.Clear(); bodyTrackIx.Clear();
+                DevLocations(x0,y,cw);
+                return;
+            }
+            devLocations = false;
             string[] tabs = { "ТЕЛО", "БРОНЯ", "ОРУЖИЕ" };
             float tw = (cw - 8 * k) / 3;
             for (int i = 0; i < 3; i++) if (Button(new Rect(x0 + i * (tw + 4 * k), y, tw, 28 * k), tabs[i], tab == i)) tab = i;
@@ -2824,15 +2845,15 @@ namespace AsciiHero
                 }
                 return;
             }
-            if (Button(new Rect(xPlay, bottom, bw, 32 * k), "МИР 1", true)) EnterWorld(1);
-            if (Button(new Rect(xPlay + bw + 6 * k, bottom, bw, 32 * k), "МИР 2", true)) StartArmorTest();
-            if (Button(new Rect(xPlay + 2 * (bw + 6 * k), bottom, bw, 32 * k), "СЮЖЕТ", true)) StartStory();
+            if (Button(new Rect(xPlay, bottom, cw - bw - 6*k, 32*k), "ВЫБРАТЬ ЛОКАЦИЮ  ▾", true))
+                devLocations = true;
         }
 
         // the world: no interface on the screen at all (the controls are invisible); a tap on the hero opens the backpack
         void WorldUI(float W, float H, float L, float T)
         {
             if (invOpen) { PocketUI(W, H); return; }
+            if (ratMaze != null) { RatMazeGUI(); return; }
             if (armorTest != null) { ArmorTestGUI(); return; }
             if (QuestLocksControls) { QuestGUI(W, H); return; }
             if (!IsFishing)

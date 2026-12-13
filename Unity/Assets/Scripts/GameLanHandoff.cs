@@ -72,7 +72,7 @@ namespace AsciiHero
                 session = lanWorld.session, successor = successor.id, address = successor.address,
                 state = new LanWorld
                 {
-                    session = lanWorld.session, worldId = lanWorld.worldId, pvp = lanWorld.pvp, armorTest = lanWorld.armorTest,
+                    session = lanWorld.session, worldId = lanWorld.worldId, pvp = lanWorld.pvp, armorTest = lanWorld.armorTest, ratMountain = lanWorld.ratMountain,
                     campaign = lanWorld.campaign, guests = guests, areas = lanAreas.Values.ToList()
                 }
             };
@@ -189,7 +189,7 @@ namespace AsciiHero
             {
                 lan?.Dispose();
                 lan = new LanTransport();
-                lan.Host(checkpoint.state.armorTest ? "Тест брони" : "Сетевой мир" + (checkpoint.state.pvp ? " · PvP" : ""));
+                lan.Host(checkpoint.state.ratMountain ? RatMaze.Title : checkpoint.state.armorTest ? "Тест брони" : "Сетевой мир" + (checkpoint.state.pvp ? " · PvP" : ""));
                 LanWifiDiscovery(true);
             }
             catch (Exception e)

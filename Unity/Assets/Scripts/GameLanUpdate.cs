@@ -47,14 +47,14 @@ namespace AsciiHero
             PlayerPrefs.DeleteKey(LanUpdateResumeKey);
             string address = PlayerPrefs.GetString(LanUpdateResumeKey + "_address", "");
             int slot = PlayerPrefs.GetInt(LanUpdateResumeKey + "_slot", -1);
-            bool test = PlayerPrefs.GetInt(LanUpdateResumeKey + "_test", 0) != 0;
+            int test = PlayerPrefs.GetInt(LanUpdateResumeKey + "_test", 0);
             PlayerPrefs.DeleteKey(LanUpdateResumeKey + "_address");
             PlayerPrefs.DeleteKey(LanUpdateResumeKey + "_slot");
             PlayerPrefs.DeleteKey(LanUpdateResumeKey + "_test");
             PlayerPrefs.Save();
             if (world || !inMenu) return;
             menuPage = LanMenu;
-            if (slot >= 0 && slot < LanSlots) LanCreateLobby(slot, test);
+            if (slot >= 0 && slot < LanSlots) LanCreateLobby(slot, test != 0, test == 2);
             else if (!string.IsNullOrEmpty(address)) LanJoin(address);
         }
 
@@ -254,7 +254,7 @@ namespace AsciiHero
                 PlayerPrefs.SetString(LanUpdateResumeKey, lanUpdateBuild.ToString());
                 PlayerPrefs.SetString(LanUpdateResumeKey + "_address", lanHost ? "" : lanAddress);
                 PlayerPrefs.SetInt(LanUpdateResumeKey + "_slot", lanHost ? lanSlot : -1);
-                PlayerPrefs.SetInt(LanUpdateResumeKey + "_test", lanWorld?.armorTest == true ? 1 : 0);
+                PlayerPrefs.SetInt(LanUpdateResumeKey + "_test", lanWorld?.ratMountain == true ? 2 : lanWorld?.armorTest == true ? 1 : 0);
                 PlayerPrefs.Save();
                 lanUpdateInstallOpened = LanAndroid<bool>("install", lanUpdatePath, lanUpdateBuild);
                 lanUpdateMessage = lanUpdateInstallOpened

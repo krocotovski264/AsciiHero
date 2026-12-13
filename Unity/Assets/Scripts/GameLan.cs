@@ -16,7 +16,8 @@ namespace AsciiHero
             public string session, worldId;
             public SaveData host;
             public SaveData campaign;
-            public bool pvp, armorTest;
+            public bool pvp, armorTest, ratMountain;
+            public int mazeSeed, mazePlayers;
             public List<LanGuest> guests = new List<LanGuest>();
             public List<LanArea> areas = new List<LanArea>();
         }
@@ -43,7 +44,8 @@ namespace AsciiHero
         [Serializable] sealed class LanArrival
         {
             public bool started,pvp,armorTest,handoffLocked;
-            public int armorTestVersion;
+            public int armorTestVersion, mazeSeed, mazePlayers;
+            public bool ratMountain;
             public SaveData hero,campaign;
             public Packet[] rewards;
             public string region, session;
@@ -226,12 +228,12 @@ namespace AsciiHero
             }
         }
 
-        void LanCreateLobby(int slot, bool testLobby = false)
+        void LanCreateLobby(int slot, bool testLobby = false, bool ratMountain = false)
         {
             if (!LanCheckAndroidPermission()) return;
             LanClose(false); LanIdentity();
             lanSlot=slot;
-            if (testLobby) lanWorld = new LanWorld { armorTest = true };
+            if (testLobby) lanWorld = new LanWorld { armorTest = true, ratMountain = ratMountain };
             else if (!ReadLanWorld(slot,out lanWorld))
             {
                 if (File.Exists(LanPath(slot)) || File.Exists(LanPath(slot)+".bak"))
@@ -248,7 +250,7 @@ namespace AsciiHero
             try
             {
                 LanWifiDiscovery(true);
-                lan.Host(testLobby ? "Тест брони" : "Мир "+(slot+1)+(lanPvp ? " · PvP" : ""));
+                lan.Host(ratMountain ? RatMaze.Title : testLobby ? "Тест брони" : "Мир "+(slot+1)+(lanPvp ? " · PvP" : ""));
                 lanHostAddress=LanTransport.LocalAddress();
                 lanHost=true; lanStatus="";
             }
@@ -285,6 +287,13 @@ namespace AsciiHero
             if (!lanHost || loadBusy || world || lanCreatingHero) return;
             LanLockHandoff();
             foreach (var member in lanMembers.Values) lan.Send(member.peer, new Packet { kind = "handoff_lock" });
+            if (lanWorld.ratMountain)
+            {
+                lanWorld.mazeSeed = System.Guid.NewGuid().GetHashCode();
+                lanWorld.mazePlayers = lanMembers.Count + 1;
+                StartTest(new RatMaze(lanWorld.mazeSeed,lanWorld.mazePlayers));
+                return;
+            }
             if (lanWorld.armorTest) { StartArmorTest(); return; }
             lanSoloConfig=cfg.Clone();
             if (lanWorld.host == null)
@@ -311,6 +320,7 @@ namespace AsciiHero
         void LanStartGuest()
         {
             if (lanArrival == null || !lanArrival.started || lanCreatingHero || world) return;
+            if (lanArrival.ratMountain) { StartTest(new RatMaze(lanArrival.mazeSeed,lanArrival.mazePlayers)); return; }
             if (lanArrival.armorTest) { StartArmorTest(); return; }
             lanSoloConfig=cfg.Clone();
             if (lanArrival.hero != null)
@@ -356,14 +366,14 @@ namespace AsciiHero
             { GUI.Label(new Rect(x,y,w,row),"LAN доступен в установленной игре",sSmall); return; }
             if (lanHost)
             {
-                GUI.Label(new Rect(x,y,w,row),(lanWorld.armorTest ? "Тест брони" : lanSlot < 0 ? "Сетевое лобби" : "Лобби "+(lanSlot+1))+"   ·   "+(lanMembers.Count+1)+" / 10",sTitle);
+                GUI.Label(new Rect(x,y,w,row),(lanWorld.ratMountain ? RatMaze.Title : lanWorld.armorTest ? "Тест брони" : lanSlot < 0 ? "Сетевое лобби" : "Лобби "+(lanSlot+1))+"   ·   "+(lanMembers.Count+1)+" / 10",sTitle);
                 GUI.Label(new Rect(x,y+row,w,row),"IP "+(lanHostAddress.Length==0 ? "см. настройки Wi‑Fi" : lanHostAddress)+(lanPvp ? "   ·   PvP" : ""),sSmall);
                 if (Button(new Rect(x,y+row*2,w,row),lanWorld.armorTest ? "НАЧАТЬ ТЕСТ" : lanWorld.host != null ? "ЗАГРУЗИТЬ МИР" : "СОЗДАТЬ МИР")) LanStartHost();
                 GUI.Label(new Rect(x,y+row*3,w,row*1.6f),"Рекомендуем до 5 игроков. При 6–10 возможны ошибки и вылеты.",sSmall);
             }
             else if (lanArrival != null)
             {
-                GUI.Label(new Rect(x,y,w,row),lanArrival.armorTest ? "Тест брони" : lanArrival.pvp ? "PvP включён" : "PvP отключён",sTitle);
+                GUI.Label(new Rect(x,y,w,row),lanArrival.ratMountain ? RatMaze.Title : lanArrival.armorTest ? "Тест брони" : lanArrival.pvp ? "PvP включён" : "PvP отключён",sTitle);
                 if (lanArrival.started && Button(new Rect(x,y+row,w,row),lanArrival.armorTest ? "ВОЙТИ В ТЕСТ" : lanArrival.hero == null ? "СОЗДАТЬ ГЕРОЯ" : "ВЕРНУТЬСЯ В МИР")) LanStartGuest();
                 GUI.Label(new Rect(x,y+row*2,w,row),lanArrival.started ? "Рекомендуем до 5 игроков" : "Ждём, пока хост запустит мир",sSmall);
             }
@@ -394,7 +404,12 @@ namespace AsciiHero
                     if (Button(new Rect(x+i*(bw+4*k),y,bw,row),(exists ? "МИР " : "НОВЫЙ ")+(i+1),false,sSmallBtn())) LanCreateLobby(i);
                 }
                 y+=row+4*k;
-                if (Button(new Rect(x,y,w,row),"СОЗДАТЬ ЛОББИ ТЕСТА БРОНИ")) LanCreateLobby(0, true);
+                if (setDev)
+                {
+                    if (Button(new Rect(x,y,half,row),"ТЕСТ БРОНИ",false,sSmallBtn())) LanCreateLobby(0,true);
+                    if (Button(new Rect(x+half+8*k,y,half,row),"КРЫСИНАЯ ГОРА",false,sSmallBtn())) LanCreateLobby(0,true,true);
+                }
+                else if (Button(new Rect(x,y,w,row),"СОЗДАТЬ ЛОББИ ТЕСТА БРОНИ")) LanCreateLobby(0, true);
                 y+=row+4*k;
                 foreach (var lobby in lanLobbies.Take(3).ToArray())
                 {
@@ -445,7 +460,7 @@ namespace AsciiHero
         void LanWelcome(LanMember m)
         {
             var guest=lanWorld.guests.FirstOrDefault(x=>x.id==m.id);
-            var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,hero=guest?.save,campaign=lanWorld.campaign,
+            var arrival=new LanArrival { started=lanStarted,pvp=lanPvp,armorTest=lanWorld.armorTest,ratMountain=lanWorld.ratMountain,mazeSeed=lanWorld.mazeSeed,mazePlayers=lanWorld.mazePlayers,hero=guest?.save,campaign=lanWorld.campaign,
                 rewards=guest?.rewards?.ToArray(),armorTestVersion=ArmorTestLanVersion,
                 region=LanRegion,x=pos.x,z=pos.z,session=lanWorld.session,handoffLocked=lanLobbyLocked };
             var packet = LanVersionPacket("welcome");
@@ -838,6 +853,7 @@ namespace AsciiHero
                 case "pose": if (!string.IsNullOrEmpty(p.id)) lanPoses[p.id]=p; break;
                 case "depart": if (p.id!=null) lanPoses.Remove(p.id); break;
                 case "authority": LanAuthority(p); break;
+                case "ratMaze": if (ratMaze != null) ratMaze.Receive(p.text); break;
                 case "armor_test_state": ArmorTestReceive(p); break;
                 case "caption": lanCaption=p.text; lanCaptionRoom=p.region; break;
                 case "mount_denied": LanMountDenied(); break;

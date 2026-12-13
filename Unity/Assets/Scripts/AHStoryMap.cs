@@ -107,6 +107,7 @@ namespace AsciiHero
         public struct LayoutProp { public string kind; public Rect rect; public float yaw; }
         public bool authoredLayout, interior, rockOutline;
         internal bool floorOnly;
+        internal RatMaze ratMaze;
         public float authoredRelief;
         public Vector2 layoutSpawn;
         public readonly List<LayoutProp> layoutProps = new List<LayoutProp>();
@@ -309,8 +310,18 @@ namespace AsciiHero
             foreach (var p in allPassages) if (p.Has(region)) L.passages.Add(p);
             o[0] = L;
             if (outdoor && map.authoredLayout) L.PrepareCampaignTerrain();
-            L.Grid(); yield return null;
-            yield return L.GeometryCo(mats);
+            if (map.ratMaze != null)
+            {
+                L.BurrowGrid(map.ratMaze.plan);
+                L.Fields();
+                yield return L.Rock(mats);
+                yield return map.ratMaze.Build(L,mats);
+            }
+            else
+            {
+                L.Grid(); yield return null;
+                yield return L.GeometryCo(mats);
+            }
             L.PlaceAt(at); yield return null;
             L.CollectCull();
             Debug.Log(region + ": построено за " + ((Time.realtimeSinceStartup - tb) * 1000).ToString("0") + " мс (" + L.tLog + ")");
@@ -636,12 +647,13 @@ namespace AsciiHero
             for (float cz = Z0; cz < Z1; cz += CH)
                 for (float cx = X0; cx < X1; cx += CH)
                 {
-                    yield return null;            // (a frame may pass between the chunks)
+                    if (map.ratMaze == null) yield return null;
                     // anything of the rock here? (between the edge of the ground and the end of the band)
                     bool any = false;
                     float maxBand = mountain != null && mountain.Count > 0 ? 9.6f : 2.2f;
                     for (float sz = cz - S; sz <= cz + CH + S && !any; sz += 0.5f) for (float sx = cx - S; sx <= cx + CH + S; sx += 0.5f) { float d = SdfAt(sx, sz); if (d < 0.6f && d > -maxBand) { any = true; break; } }
                     if (!any) continue;
+                    if (map.ratMaze != null) yield return null;
                     for (int j = -1; j <= NC + 1; j++) for (int i = -1; i <= NC + 1; i++) for (int y = 0; y < NY; y++)
                                 F[I(i, y, j)] = Air(cx + i * S, Y0 + y * S, cz + j * S);
                     var cellV = new Dictionary<int, int>(); var vs = new List<Vector3>(); var ns = new List<Vector3>(); var vc = new List<int>();

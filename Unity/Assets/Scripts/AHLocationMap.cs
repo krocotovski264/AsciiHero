@@ -18,6 +18,7 @@ namespace AsciiHero
         // Capture layout before story actors and pickups are spawned. Cull and cutaway state do not affect it.
         internal void CaptureMapLayout()
         {
+            if (map.ratMaze != null) return; // Hidden traps and moving props must not leak onto the map.
             foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
             {
                 string name = renderer.name;
