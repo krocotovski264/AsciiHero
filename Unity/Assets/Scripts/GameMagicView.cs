@@ -136,7 +136,7 @@ namespace AsciiHero
                     Ribbon(end,end-(f*10-n*6)*k,color,2*k);
                 }
             }
-            Contour(shot.centre,a.radius,angle,a.arc,Opacity(color,.92f),.24f,2,false,true);
+            Contour(shot.centre,a.radius,angle,a.arc,Opacity(color,.75f),.21f,2,false,true);
             if(a.shape==SpellShape.Target)
             {
                 Contour(shot.centre,.28f,0,360,color,.19f,1.4f);
@@ -156,8 +156,8 @@ namespace AsciiHero
             if(loc==null || sceneCam==null || OriginalTest) return;
             bool aiming=aimPointer!=null && CanAim(aimSlot);
             var shot=aiming?AimedSpell():default;
-            bool cancel=aiming && InCircle(CancelKey,aimPointer.pos);
-            Color tint=aiming?(cancel || !shot.valid?CancelTint:CastTint(shot)):magicColor;
+            bool warning=aiming && (aimPointer.pos-aimPointer.start).magnitude>AimRadius*.80f;
+            Color tint=aiming?(warning || !shot.valid?CancelTint:CastTint(shot)):magicColor;
             if(aiming && magicInk==null)
             {
                 var sh=Resources.Load<Shader>("Shaders/ArmourMagic");
@@ -170,14 +170,24 @@ namespace AsciiHero
                 GL.Begin(GL.TRIANGLES);
                 try
                 {
-                    DrawGuide(shot,tint);
-                    if(shot.valid && !cancel) ResolvePulse(shot,true);
+                    DrawGuide(shot,Color.white);
+                    var centre=new Vector2(aimPointer.start.x,Screen.height-aimPointer.start.y);
+                    var edge=Opacity(warning?CancelTint:Color.white,warning?.95f:.66f);
+                    var prev=centre+Vector2.right*AimRadius;
+                    for(int i=1;i<=80;i++)
+                    {
+                        float a=i*Mathf.PI/40;
+                        var next=centre+new Vector2(Mathf.Cos(a),Mathf.Sin(a))*AimRadius;
+                        if(i%4!=0 || warning) Ribbon(prev,next,edge,(warning?2:1.35f)*k);
+                        prev=next;
+                    }
+                    if(shot.valid) ResolvePulse(shot,true);
                 }
                 finally { GL.End(); GL.PopMatrix(); }
             }
             if(!aiming && tNow>=magicUntil) { magicBanner=null;return; }
             float alpha=aiming?1:Mathf.Clamp01((magicUntil-tNow)*3);
-            string label=aiming?cancel?"Отпустите для отмены":!shot.valid?"Путь перекрыт":
+            string label=aiming?warning?"За кругом — отмена":!shot.valid?"Путь перекрыт":
                 ArmourBook.Skills[(int)shot.magic].title+"   ·   "+shot.area.Hint:magicText;
             magicBanner=label;
             bannerTint=Opacity(Color.Lerp(tint,Color.white,.32f),alpha);

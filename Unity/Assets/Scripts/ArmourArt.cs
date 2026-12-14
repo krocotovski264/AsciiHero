@@ -32,12 +32,11 @@ namespace AsciiHero
                 var map=new Texture2D(2,2,TextureFormat.RGB24,true);
                 if(!map.LoadImage(r.ReadBytes(r.ReadInt32()),true)) throw new InvalidDataException(suit.key);
                 material=new Material(mats["PLATE"]){name=suit.key,color=Color.white,mainTexture=map};
-                var p=new Vector3[count];var n=new Vector3[count];var uv=new Vector2[count];
+                var n=new Vector3[count];var uv=new Vector2[count];
                 var raw=new ArmourPanels.Point[count];
                 for(int i=0;i<count;i++)
                 {
-                    var q=raw[i]=new ArmourPanels.Point(r.ReadInt16(),r.ReadInt16(),r.ReadInt16());
-                    p[i]=new Vector3(q.x,q.y,q.z)/30000;
+                    raw[i]=new ArmourPanels.Point(r.ReadInt16(),r.ReadInt16(),r.ReadInt16());
                 }
                 for(int i=0;i<count;i++) n[i]=new Vector3(r.ReadSByte(),r.ReadSByte(),r.ReadSByte()).normalized;
                 for(int i=0;i<count;i++) uv[i]=new Vector2(r.ReadInt16(),r.ReadInt16())/10000;
@@ -51,6 +50,9 @@ namespace AsciiHero
                 for(int j=0;j<6;j++)
                 {
                     var indices=faces[j];
+                    // Slots may share original vertices. Keep the seams of adjacent parts intact.
+                    var shape=j>=1 && j<=4?(ArmourPanels.Point[])raw.Clone():raw;
+                    ArmourPanels.FitLimb(suit.key,j,shape,indices,hip,halfWidth,wrist);
                     var remap=new Dictionary<int,int>();
                     var v=new List<Vector3>();var normals=new List<Vector3>();var tex=new List<Vector2>();
                     for(int i=0;i<indices.Length;i++)
@@ -59,7 +61,8 @@ namespace AsciiHero
                         if(!remap.TryGetValue(id,out int local))
                         {
                             remap[id]=local=v.Count;
-                            v.Add(p[id]*1.8f);normals.Add(n[id]);tex.Add(uv[id]);
+                            var q=shape[id];
+                            v.Add(new Vector3(q.x,q.y,q.z)*(1.8f/30000));normals.Add(n[id]);tex.Add(uv[id]);
                         }
                         indices[i]=local;
                     }
@@ -130,7 +133,11 @@ namespace AsciiHero
                     var elbow=Joint("lowerarm01"+side);var hand=Joint("wrist"+side);
                     float t=(x-art.halfWidth)/(art.wrist-art.halfWidth);
                     var centre=t<.5f?Vector3.LerpUnclamped(upper,elbow,2*t):Vector3.LerpUnclamped(elbow,hand,2*t-1);
-                    var offset=new Vector3(0,(v.y-art.shoulder)*tall,v.z*tall);
+                    // Rotate the T-pose cross section into the bind pose. Leaving it
+                    // vertical squeezes the arm when the rest pose slopes down.
+                    var axis=Vector3.Lerp((elbow-upper).normalized,(hand-elbow).normalized,Mathf.SmoothStep(0,1,(t-.39f)/.22f));
+                    var align=Quaternion.FromToRotation(Vector3.right*Mathf.Sign(v.x),axis);
+                    var offset=align*new Vector3(0,(v.y-art.shoulder)*tall,v.z*tall);
                     point=Vector3.Lerp(point,centre+offset,Mathf.InverseLerp(-.04f,.18f,t));
                     weight=t<.75f?Blend("upperarm01"+side,"lowerarm01"+side,(t-.39f)/.22f):
                         Blend("lowerarm01"+side,"wrist"+side,(t-.89f)/.18f);

@@ -5,7 +5,7 @@ namespace AsciiHero
 {
     public partial class Game
     {
-        Texture2D gearAtlas;
+        Texture2D gearAtlas,skillAtlas;
         readonly Dictionary<int,GUIStyle> gearFonts=new Dictionary<int,GUIStyle>();
         static readonly Color Brass=new Color(.94f,.77f,.51f), Paper=new Color(.91f,.89f,.91f),
             Ash=new Color(.67f,.66f,.74f), Ink=new Color(.035f,.032f,.06f,.93f),
@@ -31,6 +31,17 @@ namespace AsciiHero
             GUI.DrawTextureWithTexCoords(rect,gearAtlas,new Rect(icon%8/8f,1-(1+icon/8)/5f,1/8f,1/5f));
             GUI.color=prev;
         }
+        void SkillIcon(Rect rect,Spell spell,bool ready=true)
+        {
+            if(!skillAtlas) skillAtlas=Resources.Load<Texture2D>("Armour/SkillIcons");
+            int i=(int)spell-1;
+            if(!skillAtlas || i<0) { Rune(rect,ArmourBook.Icon(spell),SpellTint(spell));return; }
+            var prev=GUI.color;
+            if(!ready) GUI.color=prev*new Color(.47f,.45f,.55f,.5f);
+            // Six columns in Spell order, top to bottom. Inset the UVs to avoid neighbour bleed.
+            GUI.DrawTextureWithTexCoords(rect,skillAtlas,new Rect((i%6+.01f)/6,1-(i/6+.99f)/5,.98f/6,.98f/5));
+            GUI.color=prev;
+        }
         Rect SkillKey(int i)
         {
             float x=safe.xMax-57*k,y=safe.yMax-53*k;
@@ -53,7 +64,7 @@ namespace AsciiHero
                 bool ready=limbs[i] && left<=0;
                 Rune(rect,38,Ink);
                 Rune(rect,37,ready?tint:Rule);
-                Rune(Centred(rect.center,rect.width*.64f),ArmourBook.Icon(item.Magic),ready?tint:new Color(.46f,.43f,.55f,.5f));
+                SkillIcon(Centred(rect.center,rect.width*.76f),item.Magic,ready);
                 if(!ready) GearLabel(rect,limbs[i]?Mathf.CeilToInt(left).ToString():"×",18,Paper);
                 else if(comboTime>0 && (CurrentLink(item.Magic)!=SpellLink.Single ||
                     item.Magic==Spell.Life && Element(previousSpell) || previousSpell==Spell.Life && Element(item.Magic)))
@@ -77,7 +88,13 @@ namespace AsciiHero
         int aimSlot;
         Relic aimingItem;
         Location aimRoom;
-        Rect CancelKey => Centred(new Vector2(safe.xMax-84*k,safe.yMax-208*k),71*k);
+        float AimRadius=>94*k;
+        bool OutsideAim(Pointer p)=>(p.pos-p.start).sqrMagnitude>AimRadius*AimRadius;
+        void CancelAim()
+        {
+            StopAim();
+            MagicCaption("Отменено",CancelTint);
+        }
 
         bool CanAim(int slot) => ready && world && loc!=null && hp>0 && !invOpen && !menuFromWorld &&
             !IsFishing && !perfRun && !OriginalTest && !StoryLock() && !QuestLocksControls && !HeroGrabbed &&
@@ -92,23 +109,22 @@ namespace AsciiHero
             aimingItem=null;
             aimRoom=null;
         }
-        void ChargeSound()
+        void UpdateAim()
         {
-            if(sfx==null || aimPointer==null) return;
+            if(aimPointer==null) return;
+            // Keep pointer ownership until release, even if the finger comes back inside.
+            if(OutsideAim(aimPointer)) { CancelAim();return; }
+            if(sfx==null) return;
             var spell=aimingItem.Magic;
             float pitch=spell==Spell.Gravity || spell==Spell.Stone || spell==Spell.Dread ? .78f :
                 spell==Spell.Life || spell==Spell.Wind || spell==Spell.Shock ? 1.18f : 1;
-            sfx.Charge(Time.unscaledTime-aimPointer.t0>.10f && !InCircle(CancelKey,aimPointer.pos),spell,pitch);
+            sfx.Charge(Time.unscaledTime-aimPointer.t0>.10f,spell,pitch);
         }
         void OnApplicationFocus(bool focused) { if(!focused) StopAim(); }
         bool BeginSkill(Pointer p)
         {
             if(!world || invOpen || menuFromWorld || IsFishing || perfRun || OriginalTest ||
                 StoryLock() || QuestLocksControls || consoleOpen || hp<=0) return false;
-            if(aimPointer!=null && InCircle(CancelKey,p.start))
-            {
-                p.owner="ignored"; StopAim(); return true;
-            }
             for(int i=0;i<3;i++)
             {
                 if(!InCircle(SkillKey(i),p.start)) continue;
@@ -125,7 +141,8 @@ namespace AsciiHero
         {
             if(p.owner!="magic") return false;
             if(p!=aimPointer) return true;
-            if(!p.cancelled && !InCircle(CancelKey,p.pos) && CanAim(aimSlot))
+            if(!p.cancelled && OutsideAim(p)) { CancelAim();return true; }
+            if(!p.cancelled && CanAim(aimSlot))
             {
                 var shot=AimedSpell();
                 if(shot.valid) Cast(aimSlot,shot);
@@ -182,18 +199,10 @@ namespace AsciiHero
         void AimControls()
         {
             if(aimPointer==null || !CanAim(aimSlot)) return;
-            var key=SkillKey(aimSlot);
-            var cancel=CancelKey;
-            bool over=InCircle(cancel,aimPointer.pos);
-            Color tint=over?CancelTint:SpellTint(aimingItem.Magic);
-            uiRects.Add(cancel);
-            Rune(cancel,38,over?CancelTint:Ink);
-            Rune(cancel,37,over?Paper:CancelTint);
-            GearLabel(new Rect(cancel.x,cancel.y+6*k,cancel.width,31*k),"×",25,Paper);
-            GearLabel(new Rect(cancel.x,cancel.y+35*k,cancel.width,19*k),"Отмена",11,Paper);
-            Rune(Centred(key.center,94*k),37,new Color(tint.r,tint.g,tint.b,.7f));
-            var delta=Vector2.ClampMagnitude(aimPointer.pos-aimPointer.start,43*k);
-            Rune(Centred(key.center+delta,21*k),38,tint);
+            var p=aimPointer;
+            bool warning=(p.pos-p.start).magnitude>AimRadius*.80f;
+            Rune(Centred(p.start,92*k),37,Opacity(Color.white,.52f));
+            Rune(Centred(p.pos,19*k),38,warning?CancelTint:Paper);
         }
     }
 }

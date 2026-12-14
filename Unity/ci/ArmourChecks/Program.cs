@@ -53,9 +53,34 @@ for(int type=0;type<10;type++)
     var panels=ArmourPanels.Split(suit.key,points,lists);
     Check(lists.Sum(f=>f.Length)==total && lists.All(f=>f.Length>240),"panel ownership");
     Check(lists[3].Concat(lists[4]).All(i=>panels[i]==0),"fabric on greaves");
-    Check(lists[5].Any(i=>panels[i]!=0),suit.key+" cloth missing");
+    Check(lists[5].Any(i=>panels[i]>=1 && panels[i]<=3),suit.key+" cloth missing");
+    for(int slot=1;slot<=4;slot++)
+    {
+        var shape=(ArmourPanels.Point[])points.Clone();
+        ArmourPanels.FitLimb(suit.key,slot,shape,lists[slot],dims[0],dims[3],dims[4]);
+        bool arm=slot<=2;
+        float Along(ArmourPanels.Point q)=>arm?(Math.Abs((int)q.x)/30000f-dims[3])/(dims[4]-dims[3]):1-q.y/(30000f*dims[0]);
+        var ids=lists[slot].Distinct().ToArray();
+        Check(ids.All(i=>Along(points[i])==Along(shape[i])),suit.key+" limb length");
+        Check(ids.Where(i=>Along(points[i])<=.12f || Along(points[i])>=(arm?1.1f:.95f))
+            .All(i=>points[i].Equals(shape[i])),suit.key+" seams");
+        if(suit.key=="bone")
+        {
+            var band=ids.Where(i=>Math.Abs(Along(points[i])-(arm?.86f:.81f))<.055f).ToArray();
+            int Width(ArmourPanels.Point[] mesh)=>band.Max(i=>arm?mesh[i].y:mesh[i].x)-band.Min(i=>arm?mesh[i].y:mesh[i].x);
+            Check(Width(shape)>1.15f*Width(points),"thin cuff or ankle "+slot);
+        }
+    }
+    bool winged=suit.key=="dragon" || suit.key=="other";
+    for(int id=4;id<=6;id++)
+    {
+        bool expected=id==6?suit.key=="dragon":winged;
+        int n=panels.Count(x=>x==id);
+        Check(expected?n>=500:n==0,suit.key+" appendage "+id);
+        Check(lists[5].Distinct().Count(i=>panels[i]==id)==n,suit.key+" torso ownership "+id);
+    }
     if(suit.key=="primar") Check(panels.Count(x=>x==3)>800 && panels.Any(x=>x==1),"mantle and tabard");
-    Console.WriteLine(suit.key+" fabric vertices "+string.Join("/",Enumerable.Range(1,3).Select(k=>panels.Count(x=>x==k))));
+    Console.WriteLine(suit.key+" drape/wing/tail vertices "+string.Join("/",Enumerable.Range(1,6).Select(k=>panels.Count(x=>x==k))));
     Check(faces==0 && r.BaseStream.Position==r.BaseStream.Length,"mesh size");
 }
 Check(slots.Count==30 && slots[Spell.Water]!=slots[Spell.Fire] && slots[Spell.Water]!=slots[Spell.Stone] && slots[Spell.Wind]!=slots[Spell.Fire],"element slots");

@@ -33,7 +33,7 @@ namespace AsciiHero
                 foreach(var r in ch.go.GetComponentsInChildren<Renderer>(true))
                 {
                     bool On(Transform t)=>t!=null && r.transform.IsChildOf(t);
-                    if(On(ch.weapon) || On(ch.weaponL) || On(ch.shield) || flyingKnight.Contains(r)) continue;
+                    if(On(ch.weapon) || On(ch.weaponL) || On(ch.shield) || flyingKnight.Contains(r) || flightShadow.Contains(r)) continue;
                     ch.undressed.Add(r);
                 }
             }
@@ -57,6 +57,19 @@ namespace AsciiHero
             HideHeroBehindPocket(false);
             FitOutfit(hero);
             if(invOpen) FitOutfit(projHero);
+            // The fitted mesh and its glyph renderer travel together. Reuse the
+            // spring for each slot when a piece is changed during recovery.
+            if(dashShifted)
+                foreach(var pc in kit.custom?defaultPieces:equippedPieces)
+                    SetShift(pc,Vector3.zero,new Vector4(0,1,0,0));
+            for(int i=0;i<6;i++)
+            {
+                if(equippedPieces.Count<=i) equippedPieces.Add(new Piece{slot=i});
+                var pc=equippedPieces[i];
+                pc.rs.Clear();
+                if(kit.custom && hero?.dressed[i]!=null)
+                    pc.rs.AddRange(hero.dressed[i].GetComponentsInChildren<Renderer>(true));
+            }
             showingFlight=null;
             ShowFlightArmour(world && dashShifted && dashT<dashSettle);
             OutfitVisibility();
@@ -68,7 +81,7 @@ namespace AsciiHero
             for(int i=0;i<6;i++)
             {
                 var part=hero.dressed[i];
-                bool on=(i==5 || limbs[i]) && (showingFlight!=true || flyingKnight.Count==0);
+                bool on=i==5 || limbs[i];
                 if(part!=null && part.activeSelf!=on) part.SetActive(on);
             }
         }

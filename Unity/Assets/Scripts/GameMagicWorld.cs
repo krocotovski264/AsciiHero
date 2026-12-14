@@ -139,7 +139,7 @@ namespace AsciiHero
             for(int s=0;s<6;s++)
             {
                 if(s<5 && !intact[s] || !local && s>=3) continue;
-                bool charge=local && aimPointer!=null && aimSlot==s && !InCircle(CancelKey,aimPointer.pos);
+                bool charge=local && aimPointer!=null && aimSlot==s && !OutsideAim(aimPointer);
                 var bone=body.human.Bone(auraBones[s]);
                 if(bone==null) continue;
                 var item=outfit.worn[s];

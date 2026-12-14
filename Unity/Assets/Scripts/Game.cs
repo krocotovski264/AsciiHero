@@ -1084,7 +1084,7 @@ namespace AsciiHero
             var flying = hc.armor == "plate" ? hero.BuildFlightArmour() : new List<Renderer>();
             var shadow = hc.armor == "plate" ? hero.BuildDashShadow() : null;
             hero.glyphs = GlyphLayer.Build(hero.go, Character.LimbOfBone());
-            wornKnight.Clear(); flyingKnight.Clear();
+            wornKnight.Clear(); flyingKnight.Clear(); flightShadow.Clear();
             void AddPair(Renderer r, List<Renderer> list)
             {
                 list.Add(r);
@@ -1093,11 +1093,11 @@ namespace AsciiHero
             foreach (var r in worn) AddPair(r, wornKnight);
             foreach (var r in flying) AddPair(r, flyingKnight);
             knightShadow = shadow;
-            if (shadow != null) AddPair(shadow, flyingKnight);
+            if (shadow != null) AddPair(shadow, flightShadow);
             showingFlight = null;
             ShowFlightArmour(world && dashShifted && dashT < dashSettle);
             // armour pieces (every shell, the weapon, the shield...) can be offset on their own: the dash sends the shadow ahead and the armour after it
-            pieces.Clear();
+            defaultPieces.Clear();
             knightCape.Clear(); knightWeapon.Clear(); knightWeaponL.Clear(); knightShield.Clear();
             {
                 var byKey = new Dictionary<Object, Piece>();
@@ -1116,12 +1116,12 @@ namespace AsciiHero
                     if (sm == actorMats["SHADOW"] || sm == actorMats["EYE"]) continue;
                     Object key = r is SkinnedMeshRenderer ? (Object)r : r.transform.parent;
                     string kind = sm == actorMats["CHAIN"] ? "chain" : (cfg.armor == "robe" && (sm == actorMats["ROBE"] || sm == actorMats["ROBED"])) || r.transform == hero.skirt || sm == actorMats["CAPE"] ? "robe" : "";
-                    Piece pc; if (!byKey.TryGetValue(key, out pc)) { pc = new Piece { kind = kind }; byKey[key] = pc; pieces.Add(pc); }
+                    Piece pc; if (!byKey.TryGetValue(key, out pc)) { pc = new Piece { kind = kind }; byKey[key] = pc; defaultPieces.Add(pc); }
                     pc.rs.Add(r); if (kv.Value != null) pc.rs.Add(kv.Value);
                 }
             }
             foreach (var r in flying)
-                if (!GlyphLayer.pairs.ContainsKey(r)) { var piece = new Piece(); piece.rs.Add(r); pieces.Add(piece); }
+                if (!GlyphLayer.pairs.ContainsKey(r)) { var piece = new Piece(); piece.rs.Add(r); defaultPieces.Add(piece); }
             // the robe's skirt is simulated cloth
             cloak = null; cloakRs.Clear();
             previewClothActive = false;
@@ -1601,7 +1601,7 @@ namespace AsciiHero
             bool cancelAim = aimPointer != null && InputHub.Key("Back");
             if (cancelAim || aimPointer != null && !CanAim(aimSlot)) StopAim();
             HandlePointers(dt);
-            ChargeSound();
+            UpdateAim();
             if (aimPointer != null && (!InputHub.active.TryGetValue(aimPointer.id, out var finger) || finger != aimPointer)) StopAim();
             DragGear();
             if (!cancelAim && InputHub.Key("Back"))
@@ -1843,8 +1843,10 @@ namespace AsciiHero
         ICloth cloak; readonly List<Renderer> cloakRs = new List<Renderer>(); MaterialPropertyBlock clothMpb;
         readonly Sky skyS = new Sky(); bool skyOpen; GameObject precipGo;
         Vector3 windV; Vector2 windOff; float windA = 0.7f, windStr = 0.3f, windTarget = 0.4f, windPhaseT; int windPhase = 1;
-        class Piece { public string kind = ""; public List<Renderer> rs = new List<Renderer>(); public float delay, om = 11, zeta = 0.45f, lift = 0.3f, wob, turns = 1, side; public Vector3 axis = Vector3.up; }
-        readonly List<Piece> pieces = new List<Piece>(); MaterialPropertyBlock shiftMpb;
+        class Piece { public int slot = -1; public string kind = ""; public List<Renderer> rs = new List<Renderer>(); public float delay, om = 11, zeta = 0.45f, lift = 0.3f, wob, turns = 1, side; public Vector3 axis = Vector3.up; }
+        readonly List<Piece> defaultPieces = new List<Piece>(), equippedPieces = new List<Piece>();
+        List<Piece> pieces => kit.custom ? equippedPieces : defaultPieces;
+        MaterialPropertyBlock shiftMpb;
         const float DASH_DIST = 2.0f, DASH_T = 0.1f; float dashAnim = 0.4f, dashSettle = 0;
         float dashT = 9, dashCd, dashMist, dashLen = 2; readonly Vector4[] dashObst = new Vector4[8], dashBox = new Vector4[4]; Vector3 dashFrom, dashDir; Vector2? moveDir; bool dashShifted;
         Rect atkRect, defRect, dashRect;
@@ -1911,7 +1913,7 @@ namespace AsciiHero
             foreach (var pc in pieces)
             {
                 if (pc.kind == "robe") { pc.delay = DASH_T * 0.9f; pc.om = 6.5f; pc.zeta = 0.62f; pc.turns = 0; pc.wob = 0; pc.side = 0.25f; pc.lift = 0.55f; }
-                if (pc.rs.Count > 0 && pc.rs[0] != null && pc.rs[0].name == Character.FlightChest)
+                if (pc.slot == 5 || pc.rs.Count > 0 && pc.rs[0] != null && pc.rs[0].name == Character.FlightChest)
                 {
                     pc.delay = DASH_T;
                     pc.turns = 0;
@@ -1947,7 +1949,7 @@ namespace AsciiHero
             Vector3 pivot = part != null ? part.bounds.center : pos;
             ShiftRenderers(pc.rs, v, spin, pivot, cloth);
             if (part == null) return;
-            switch (part.name)
+            switch (pc.slot == 1 ? Character.FlightLeftHand : pc.slot == 2 ? Character.FlightRightHand : part.name)
             {
                 case Character.FlightChest:
                     ShiftRenderers(knightCape, v, spin, pivot, cloth);
@@ -1982,14 +1984,15 @@ namespace AsciiHero
         readonly List<Renderer> knightCape = new List<Renderer>(), knightWeapon = new List<Renderer>(),
             knightWeaponL = new List<Renderer>(), knightShield = new List<Renderer>();
         Renderer knightShadow;
-        readonly List<Renderer> wornKnight = new List<Renderer>(), flyingKnight = new List<Renderer>();
+        readonly List<Renderer> wornKnight = new List<Renderer>(), flyingKnight = new List<Renderer>(), flightShadow = new List<Renderer>();
         bool? showingFlight;
         void ShowFlightArmour(bool flying)
         {
             if (showingFlight == flying) return;
             showingFlight = flying;
             foreach (var r in wornKnight) if (r != null) r.forceRenderingOff = flying || kit.custom;
-            foreach (var r in flyingKnight) if (r != null) r.forceRenderingOff = !flying;
+            foreach (var r in flyingKnight) if (r != null) r.forceRenderingOff = !flying || kit.custom;
+            foreach (var r in flightShadow) if (r != null) r.forceRenderingOff = !flying;
         }
 
         Vector3 Grounded(Vector2 point) => loc is StoryLocation L

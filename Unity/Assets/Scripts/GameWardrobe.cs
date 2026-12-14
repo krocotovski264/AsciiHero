@@ -100,7 +100,7 @@ namespace AsciiHero
             string label=active?item.Title:ArmourBook.Parts[item.slot]+" · утрачено";
             GearLabel(new Rect(r.x+34*k,r.y,r.width-60*k,r.height),label,11.5f,active?Paper:Ash,TextAnchor.MiddleLeft);
             if(active && item.Magic!=Spell.None)
-                Rune(Centred(new Vector2(r.xMax-14*k,r.center.y),17*k),ArmourBook.Icon(item.Magic),accent);
+                SkillIcon(Centred(new Vector2(r.xMax-14*k,r.center.y),21*k),item.Magic);
             if(active) gearHits.Add(new GearHit{part=item,from=source,rect=r});
         }
         void PieceDetails(Rect r,Relic part,bool full)

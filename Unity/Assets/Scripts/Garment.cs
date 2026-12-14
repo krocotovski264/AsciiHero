@@ -12,7 +12,8 @@ namespace AsciiHero
         readonly Transform[] legs=new Transform[6];
         readonly Vector3[] joints=new Vector3[6];
         readonly Transform model;
-        Vector3 last;
+        readonly List<Appendage> appendages=new List<Appendage>();
+        Vector3 last,lastForward;
         float remainder;
         bool started;
         const float Step=1f/90;
@@ -29,6 +30,9 @@ namespace AsciiHero
                 if(System.Array.IndexOf(mask,id)<0) continue;
                 sheets.Add(new Sheet(id,holder,mask,points,weights,bones,poses));
             }
+            for(byte id=4;id<=6;id++)
+                if(System.Array.IndexOf(mask,id)>=0)
+                    appendages.Add(new Appendage(id,holder,mask,points,weights,bones,poses));
             var mesh=skin.sharedMesh;
             mesh.bindposes=poses.ToArray();
             mesh.boneWeights=weights;
@@ -54,7 +58,112 @@ namespace AsciiHero
             var upper=h.bones[chest].localToWorldMatrix*h.bindposes[chest];
             foreach(var sheet in sheets)
                 sheet.Advance(model,lower,upper,reset?Vector3.zero:at-last,air,turn,joints,present,steps,reset);
+            if(appendages.Count>0)
+            {
+                float yaw=reset?0:Vector3.Dot(model.forward-lastForward,model.right)/dt;
+                float drift=Mathf.Clamp(Vector3.Dot(air+turn,model.right)+yaw*.55f,-5,5);
+                float speed=Mathf.Min(8,velocity.magnitude);
+                foreach(var chain in appendages)
+                    chain.Advance(chain.IsTail?lower:upper,model.lossyScale.y,at.y+.025f,drift,speed,steps,reset);
+                lastForward=model.forward;
+            }
             last=at;started=true;
+        }
+
+        // A chain follows the authored curvature. Bend in the animated torso's
+        // frame, with lag along the span and fixed length between pivots.
+        sealed class Appendage
+        {
+            readonly int side;
+            internal bool IsTail=>side==0;
+            readonly Vector3[] bind,angle,rate;
+            readonly Transform[] nodes;
+            readonly float[] clearance;
+
+            internal Appendage(byte id,Transform parent,byte[] mask,Vector3[] points,BoneWeight[] weights,
+                List<Transform> bones,List<Matrix4x4> poses)
+            {
+                side=id==6?0:id==4?-1:1;
+                int count=side==0?9:6,first=bones.Count;
+                nodes=new Transform[count];bind=new Vector3[count];
+                angle=new Vector3[count];rate=new Vector3[count];clearance=new float[count];
+                float Axis(Vector3 p)=>side==0?-p.z:p.x*side;
+                float lo=100,hi=-100;
+                for(int i=0;i<points.Length;i++) if(mask[i]==id)
+                {
+                    float d=Axis(points[i]);
+                    lo=Mathf.Min(lo,d);hi=Mathf.Max(hi,d);
+                }
+                float spacing=(hi-lo)/(count-1);
+                var sum=new float[count];
+                for(int i=0;i<points.Length;i++) if(mask[i]==id)
+                {
+                    float u=Mathf.InverseLerp(lo,hi,Axis(points[i]))*(count-1);
+                    int a=Mathf.Min(count-2,(int)u),b=a+1;
+                    float t=u-a;
+                    if(t>.5f) { (a,b)=(b,a);t=1-t; }
+                    weights[i]=new BoneWeight{boneIndex0=first+a,boneIndex1=first+b,weight0=1-t,weight1=t};
+                    bind[a]+=points[i]*(1-t);bind[b]+=points[i]*t;
+                    sum[a]+=1-t;sum[b]+=t;
+                }
+                for(int j=0;j<count;j++)
+                {
+                    bind[j]=sum[j]>0?bind[j]/sum[j]:j>0?bind[j-1]:Vector3.zero;
+                    if(side==0) bind[j].z=-(lo+j*spacing);
+                    else bind[j].x=side*(lo+j*spacing);
+                    var node=nodes[j]=new GameObject((side==0?"Tail":"Wing"+side)+"_"+j).transform;
+                    node.SetParent(parent,false);node.localPosition=bind[j];
+                    bones.Add(node);poses.Add(Matrix4x4.Translate(-bind[j]));
+                }
+                if(side==0)
+                    for(int i=0;i<points.Length;i++) if(mask[i]==id)
+                    {
+                        int j=weights[i].boneIndex0-first;
+                        clearance[j]=Mathf.Max(clearance[j],bind[j].y-points[i].y);
+                    }
+            }
+
+            internal void Advance(Matrix4x4 frame,float scale,float floor,float lateral,float speed,int steps,bool reset)
+            {
+                var basis=frame.rotation;
+                var at=frame.MultiplyPoint3x4(bind[0]);
+                float time=Time.time;
+                for(int j=0;j<nodes.Length;j++)
+                {
+                    float u=j/(nodes.Length-1f);
+                    float t=time-u*(side==0?.48f:.19f);
+                    Vector3 target;
+                    if(side==0)
+                    {
+                        float sway=(12+speed)*Mathf.Sin(t*2.7f)+5*Mathf.Sin(t*4.1f);
+                        target=new Vector3(5+speed+4*Mathf.Sin(t*3.4f),sway-lateral*4,0);
+                    }
+                    else
+                    {
+                        // Fold back at rest, open, beat twice, then settle.
+                        float phase=Mathf.Repeat(t,6.4f);
+                        float spread=Mathf.SmoothStep(0,1,(phase-.45f)/.72f)*Mathf.SmoothStep(0,1,(3.55f-phase)/.94f);
+                        float beat=Mathf.Clamp01((phase-1.08f)/1.64f);
+                        float flap=Mathf.Sin(beat*4*Mathf.PI)*Mathf.Sin(beat*Mathf.PI);
+                        float fold=39-36*spread+2.5f*Mathf.Sin(t*2)+speed*1.25f;
+                        float lift=-8+16*spread+25*flap+3*Mathf.Sin(t*2.4f);
+                        target=new Vector3(0,side*fold-lateral*1.7f,side*lift);
+                    }
+                    // Anchor the seam. Distal joints respond more slowly.
+                    target*=Mathf.SmoothStep(0,1,u*3.5f);
+                    float omega=side==0?13-5*u:22-7*u;
+                    if(reset) angle[j]=rate[j]=Vector3.zero;
+                    else for(int sub=0;sub<steps;sub++)
+                    {
+                        rate[j]+=((target-angle[j])*(omega*omega)-rate[j]*(1.48f*omega))*Step;
+                        angle[j]+=rate[j]*Step;
+                    }
+                    Quaternion bend=Quaternion.Euler(angle[j]);
+                    if(side==0 && j>0) at.y=Mathf.Max(at.y,floor+clearance[j]*scale);
+                    nodes[j].position=at;nodes[j].rotation=basis*bend;
+                    if(j+1<nodes.Length) at+=frame.MultiplyVector(bend*(bind[j+1]-bind[j]));
+                }
+            }
         }
 
         sealed class Sheet

@@ -80,7 +80,7 @@ namespace AsciiHero
                 for(int j=0;j<3;j++)
                 {
                     var spell=suit.actions[j];
-                    Rune(new Rect(row.x+(143+j*37)*u,row.y+7*u,32*u,32*u),ArmourBook.Icon(spell),SpellTint(spell));
+                    SkillIcon(new Rect(row.x+(143+j*37)*u,row.y+7*u,32*u,32*u),spell);
                 }
                 if(Tapped(row)) { DevDress(i);return; }
             }
