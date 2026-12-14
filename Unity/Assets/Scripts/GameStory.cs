@@ -548,6 +548,7 @@ namespace AsciiHero
         // ================= the people and the creatures =================
         class Foe
         {
+            public SpellAffliction effects;
             public string id, name, kind; public Character ch; public MotionActor act; public StoryLocation L;
             public Vector3 p, home, goal; public int hp, maxHp; public float scale = 1;
             public int state; public float t, cd, seenT, lostT, dodgeCd, parryCd, leapT, stagger, deadT, barkCd, guardT, strafe = 1, dmgK = 1, think, biteT = -1, biteCd = 2; public bool fortitudeUsed;
@@ -869,6 +870,15 @@ namespace AsciiHero
 
         // ---- the AI ----
         const float SEE_R = 9f, SEE_COS = 0.5f;          // 120 degrees in front, 9 m
+        static void InterruptFoe(Foe f)
+        {
+            f.act.guardHeld=f.act.atkHeld=false;
+            f.act.ResetSim();
+            f.guardT=f.leapT=f.dDur=f.stepT=0;
+            f.biteT=f.windT=-1;
+            f.combo=f.seq=0;
+            f.jerk=1;
+        }
         void UpdateFoes(float dt)
         {
             var L = loc as StoryLocation; if (L == null) return;
@@ -877,6 +887,15 @@ namespace AsciiHero
             {
                 var f = foes[i]; if (f.L != L || f.gone) continue;
                 if (f.grabber) { UpdateGrabber(f, dt); continue; }
+                if(!f.Dead && f.effects.Active)
+                {
+                    int tick=f.effects.Tick(dt);
+                    if(tick>0)
+                    {
+                        f.hp-=tick;
+                        CheckFoeDeath(f);
+                    }
+                }
                 // far from the hero they sleep (switched off: no thinking, no skinning)
                 var remote=LanNearestEnemyTarget(f.p);
                 var target=remote==null ? pos : new Vector3(remote.x,remote.y,remote.z);
@@ -892,7 +911,12 @@ namespace AsciiHero
                 Vector2? dir2 = null; float mag = 0; Vector2? lockP = null;
                 Vector2 retreat = Vector2.zero;
                 bool repelled = f.kind == "zombie" && f.id != "heavy_knight" && L.InsideCampaignWard(f.p, out retreat);
-                if (repelled)
+                if (f.effects.Held)
+                {
+                    // Block AI decisions as well as root motion and attack contact.
+                    if(f.act.Attacking || f.act.guardHeld || f.dDur>0) InterruptFoe(f);
+                }
+                else if (repelled)
                 {
                     if (f.noticed) f.noticed = false;
                     dir2 = retreat.sqrMagnitude > .001f ? retreat.normalized : Vector2.right;
@@ -921,9 +945,10 @@ namespace AsciiHero
                 if (f.stagger > 0) { dir2 = null; mag = 0; }
                 if (f.dDur > 0) { dir2 = null; mag = 0; lockP = new Vector2(target.x,target.z); }
                 if (L.outdoor) FoeFooting(f.act, f.p);
+                f.act.gearWalk=f.act.gearRun=f.effects.Speed;
                 var dd = f.act.Locomotion(dt, dir2, mag, lockP, me, q => FoeCollide(f, q));
                 dd += f.act.TakeAttackDrift() + extra;
-                var np = FoeCollide(f, me + dd);
+                var np = f.effects.Held ? me : FoeCollide(f, me + dd);
                 if (f.dDur > 0)
                 {   // a long dash along a set line: quick off, easing into its end
                     f.dT += dt; float u = Mathf.Clamp01(f.dT / f.dDur), e = 1 - (1 - u) * (1 - u);
@@ -937,7 +962,7 @@ namespace AsciiHero
                 f.act.Animate(tNow, dt);
                 if (f.kind != "zombie") RatBody(f, dist, dt);
                 if (f.bones != null) f.bones.Follow();
-                if (!repelled && f.kind != "drunk") { StrikeHero(f,dist,toH,remote); Bite(f,dist,toH,dt,remote); }
+                if (!f.effects.Held && !repelled && f.kind != "drunk") { StrikeHero(f,dist,toH,remote); Bite(f,dist,toH,dt,remote); }
             }
             // the hero is pushed out of the living
             foreach (var f in foes)
@@ -1579,6 +1604,12 @@ namespace AsciiHero
             if (f.Boss) mind.Hit();
             f.lastSeen = attacker; f.seenT = 0;
             if (!f.Boss && !f.hurtBark && f.kind == "rat" && Random.value < 0.6f) { f.hurtBark = true; Bark(f.ch.go.transform, "rat_hurt"); }
+            CheckFoeDeath(f);
+        }
+        // Periodic damage bypasses guard and never replays a hit or starts a
+        // second stagger. Undead fortitude and story deaths still apply.
+        void CheckFoeDeath(Foe f)
+        {
             if (f.Dead && f.kind == "zombie" && !f.fortitudeUsed && Random.value < 0.5f)
             {   // undead fortitude: it should be down, and it is not (once)
                 f.fortitudeUsed = true; f.hp = 1; f.stagger = 1.2f; Bark(f.ch.go.transform, "zombie_moan"); return;
@@ -1587,6 +1618,7 @@ namespace AsciiHero
         }
         void Die(Foe f)
         {
+            f.effects=default;
             BestMark(f.kind, true);
             f.ch.go.transform.position = f.p;          // (out of the crouch: he falls from where he stands)
             f.deadT = 0;

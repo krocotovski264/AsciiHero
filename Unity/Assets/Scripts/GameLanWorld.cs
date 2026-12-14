@@ -26,7 +26,7 @@ namespace AsciiHero
                 enemies=foes.Where(f=>f.L==area && !f.grabber).Select(f=>new LanEnemy
                 {
                     id=f.id,x=f.p.x,z=f.p.z,heading=f.act.heading,hp=f.hp,moving=f.act.Velocity.sqrMagnitude>.08f,
-                    cut=f.act.Attacking,guard=f.act.guardHeld
+                    cut=f.act.Attacking,guard=f.act.guardHeld,effects=f.effects.Encode()
                 }).ToArray(),
                 residents=folk.Where(f=>f.L==area).Select(f=>new LanEnemy
                 { id=f.id,x=f.p.x,z=f.p.z,heading=f.act.heading,moving=f.act.Velocity.sqrMagnitude>.08f }).ToArray(),
@@ -78,6 +78,10 @@ namespace AsciiHero
                     !LanFinite(remote.z) || !LanFinite(remote.heading)) continue;
                 bool wasDead=f.Dead;
                 f.hp=Mathf.Clamp(remote.hp,0,f.maxHp);
+                bool wasHeld=f.effects.Held;
+                f.effects=f.Dead?default:SpellAffliction.Decode(remote.effects);
+                if(!wasHeld && f.effects.Held) InterruptFoe(f);
+                f.act.gearWalk=f.act.gearRun=f.effects.Speed;
                 if (f.Dead)
                 {
                     savedDeadFoes.Add(f.id);
@@ -85,10 +89,10 @@ namespace AsciiHero
                 }
                 f.p=area.OnGround(remote.x,remote.z);
                 f.act.heading=remote.heading;
-                f.act.guardHeld=remote.guard;
+                f.act.guardHeld=!f.effects.Held && remote.guard;
                 f.ch.go.SetActive((f.p-pos).sqrMagnitude<35*35);
-                if (!f.Dead && remote.cut && !f.act.Attacking) f.act.StartAttack();
-                if (remote.moving && !f.Dead && !LanSimulatesArea)
+                if (!f.Dead && !f.effects.Held && remote.cut && !f.act.Attacking) f.act.StartAttack();
+                if (remote.moving && !f.effects.Held && !f.Dead && !LanSimulatesArea)
                     f.act.Locomotion(.18f,new Vector2(Mathf.Sin(remote.heading),Mathf.Cos(remote.heading)),1,
                         null,new Vector2(f.p.x,f.p.z),null);
             }

@@ -117,6 +117,7 @@ namespace AsciiHero
             if(playing)
             {
                 Contacts(time);
+                VictimEffects(time);
                 if(hp>0) Enchantments(time);
                 for(int i=1;i<=spellWaves.Length && !magicFx.Full;i++)
                 {

@@ -121,8 +121,7 @@ namespace AsciiHero
                     ContactFlash(shot,ratMaze.area.ToWorld(h.at));
                     h.life=Mathf.Max(0,h.life-damage);
                     h.Interrupt(now);
-                    var pack=ratMaze.warrens[h.id];
-                    if(pack!=null) pack.heldUntil=Mathf.Max(pack.heldUntil,now+stun);
+                    if(h.life>0) h.effects.Apply(shot.magic,shot.link);
                     count++;
                 }
                 if(count>0) ratMaze.sendIn=0;
@@ -132,12 +131,17 @@ namespace AsciiHero
                 for(int i=foes.Count-1;i>=0;i--)
                 {
                     var f=foes[i];
-                    if(f.L!=loc || f.Dead || f.grabber || f.leapT>.1f || !Inside(f.p)) continue;
+                    if(f.L!=loc || f.Dead || f.gone || f.grabber || f.leapT>.1f || !Inside(f.p)) continue;
                     if(preview) { MarkSpellTarget(f.p,CastTint(shot));continue; }
                     int before=f.hp;
                     if(damage>0) HitStoryFoe(f,shot.origin,damage);
-                    if(stun>0) f.stagger=Mathf.Max(f.stagger,stun*(f.Boss?.3f:1));
-                    if(stun>0 || f.hp<before) {ContactFlash(shot,f.p);count++;}
+                    if(damage>0 ? f.hp>=before : stun<=0) continue;
+                    if(!f.Dead)
+                    {
+                        f.effects.Apply(shot.magic,shot.link,f.Boss);
+                        if(f.effects.Held) InterruptFoe(f);
+                    }
+                    ContactFlash(shot,f.p);count++;
                 }
             }
             else if(field!=null && loc==field)
@@ -148,7 +152,12 @@ namespace AsciiHero
                     if(preview) { MarkSpellTarget(dummy.p+field.origin,CastTint(shot));continue; }
                     ContactFlash(shot,dummy.p+field.origin);
                     if(damage>0) DummyDamage(dummy,damage);
-                    dummy.cd=Mathf.Max(dummy.cd,stun);count++;
+                    if(dummy.dead<=0)
+                    {
+                        dummy.effects.Apply(shot.magic,shot.link);
+                        if(dummy.effects.Held) dummy.swing=-1;
+                    }
+                    count++;
                 }
             }
             return count;

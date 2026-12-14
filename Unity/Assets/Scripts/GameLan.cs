@@ -38,7 +38,7 @@ namespace AsciiHero
         {
             public string id;
             public float x,z,heading;
-            public int hp;
+            public int hp,effects;
             public bool moving,cut,guard;
         }
         [Serializable] sealed class LanArrival

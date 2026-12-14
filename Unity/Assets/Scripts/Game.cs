@@ -499,14 +499,14 @@ namespace AsciiHero
         // and is rebuilt three seconds later. The second dummy turns to the hero and swings a wooden sword for 5 points.
         const int DUMMY_HIT = 20, DUMMY_DMG = 5;
         class DummyPart { public GameObject go; public int stage; }
-        class Dummy { public Vector3 p; public bool attacker, blocker; public GameObject root; public Transform top; public List<DummyPart> parts = new List<DummyPart>();
+        class Dummy { public SpellAffliction effects; public Vector3 p; public bool attacker, blocker; public GameObject root; public Transform top; public List<DummyPart> parts = new List<DummyPart>();
             public int hp = 100; public float wob, dead, swing = -1, cd = 1, yaw; public bool struck; }
         readonly List<Dummy> dummies = new List<Dummy>();
         void BuildDummy(Dummy d)
         {
             d.root = new GameObject(d.blocker ? "Blocking dummy" : "Dummy"); d.root.transform.SetParent(field.root.transform, false); d.root.transform.localPosition = d.p;
             d.top = new GameObject("Top").transform; d.top.SetParent(d.root.transform, false);
-            d.parts.Clear(); d.hp = 100; d.wob = 0; d.dead = 0; d.swing = -1; d.cd = 1; d.struck = false;
+            d.effects=default;d.parts.Clear(); d.hp = 100; d.wob = 0; d.dead = 0; d.swing = -1; d.cd = 1; d.struck = false;
             void P(Transform parent, Mesh m, string mat, float x, float y, float z, int stage, float rx = 0, float rz = 0)
             { d.parts.Add(new DummyPart { go = MeshGen.Obj(m, actorMats[mat], parent, new Vector3(x, y, z), Quaternion.Euler(rx, 0, rz), true, "DummyPart"), stage = stage }); }
             Transform g = d.root.transform, top = d.top;
@@ -540,11 +540,11 @@ namespace AsciiHero
             b.w = Random.onUnitSphere * (4f + Random.value * 9f);
             debris.Add(b);
         }
-        void DummyDamage(Dummy d, int dmg)
+        void DummyDamage(Dummy d, int dmg,bool periodic=false)
         {
             if (d.dead > 0) return;
             d.hp = Mathf.Max(0, d.hp - dmg); d.wob = 1;
-            Sound("hit_flesh", 0.6f, d.p); Sound("hit_armor", 0.25f, d.p);
+            if(!periodic) { Sound("hit_flesh", 0.6f, d.p); Sound("hit_armor", 0.25f, d.p); }
             SpawnPuff(d.p + Vector3.up * 1.2f, 0.05f, new Vector3(0, 0.4f, 0), 0.4f);
             foreach (var part in d.parts) if (part.go != null && (d.hp <= 0 || (part.stage > 0 && d.hp <= part.stage))) DummyBreak(d, part, d.hp <= 0 ? 2.2f : 1.6f);
             if (d.hp <= 0) { d.dead = 3; Destroy(d.root); d.root = null; }
@@ -558,6 +558,8 @@ namespace AsciiHero
                 var d = dummies[i];
                 if (d.dead > 0) { d.dead -= dt; if (d.dead <= 0) BuildDummy(d); continue; }
                 if (d.root == null) BuildDummy(d);
+                int tick=d.effects.Tick(dt);
+                if(tick>0) { DummyDamage(d,tick,true); if(d.dead>0) continue; }
                 float dx = pos.x - d.p.x, dz = pos.z - d.p.z, dist = Mathf.Sqrt(dx * dx + dz * dz), inv = 1f / Mathf.Max(dist, 1e-3f);
                 float fx = Mathf.Sin(player.heading), fz = Mathf.Cos(player.heading), facing = (-dx * fx - dz * fz) * inv;
                 // the hero's cut lands once, while the edge is travelling, on a dummy in reach and in front of him
@@ -582,7 +584,7 @@ namespace AsciiHero
                     float e = Mathf.DeltaAngle(d.yaw*Mathf.Rad2Deg,Mathf.Atan2(dx,dz)*Mathf.Rad2Deg)*Mathf.Deg2Rad;
                     d.yaw += Mathf.Clamp(e,-3*dt,3*dt);
                 }
-                if (d.attacker)
+                if (d.attacker && !d.effects.Held)
                 {
                     d.cd -= dt; if (d.swing < 0 && d.cd <= 0 && dist < 2.0f && hp > 0) { d.swing = 0; d.struck = false; }
                     if (d.swing >= 0)
@@ -1183,6 +1185,7 @@ namespace AsciiHero
         void AddRipple(float x, float z, float a) { ripples[rippleIx] = new Vector4(x, z, tNow, a); rippleIx = (rippleIx + 1) % ripples.Length; }
         void LeaveWorld()
         {
+            devArmourOpen=false;
             ResetMagicView();
             StoryHide();
             world = false;
@@ -1594,6 +1597,7 @@ namespace AsciiHero
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
             if (!pocketItemOpen && pocketItemTime <= 0) pocketItem = null;
             if (rebuildPending) { EndFishing(); rebuildPending = false; Rebuild(); }
+            if(devArmourOpen && !DevCanDress) devArmourOpen=false;
             bool cancelAim = aimPointer != null && InputHub.Key("Back");
             if (cancelAim || aimPointer != null && !CanAim(aimSlot)) StopAim();
             HandlePointers(dt);
@@ -1605,7 +1609,8 @@ namespace AsciiHero
                 if (!world && devLocations) devLocations = false;
                 else if (world)
                 {
-                    if (IsFishing) EndFishing();
+                    if (devArmourOpen) devArmourOpen=false;
+                    else if (IsFishing) EndFishing();
                     else if (QuestModal) QuestClose();
                     else if (menuFromWorld) menuFromWorld = false;
                     else if (invOpen)
@@ -1702,7 +1707,9 @@ namespace AsciiHero
             }
             foreach (var p in InputHub.active.Values)
             {
-                if (!p.began || FishingPointerStart(p)) continue;
+                if (!p.began) continue;
+                if(devArmourOpen) { p.owner="ui";continue; }
+                if(FishingPointerStart(p)) continue;
                 if (BeginSkill(p) || BeginGear(p)) continue;
                 if (world && (invOpen || menuFromWorld || perfRun || InUi(p.pos))) p.owner = "ui";
                 else if (world && p.pos.x < Screen.width*.5f)
@@ -2749,6 +2756,7 @@ namespace AsciiHero
         void ConsoleUI(float W, float H, bool loading)
         {
             float top = safe.y + (loading ? 140 : 40) * k;
+            if (devArmourOpen && !loading) return;
             if (!setDev && !loading) { consoleOpen = false; consoleRect = Rect.zero; return; }      // (the log is the developer's)
             if (!consoleOpen)
             {
@@ -2769,7 +2777,9 @@ namespace AsciiHero
             if (ready && ascii != null && Button(new Rect(bx - 330 * k, by, 124 * k, bh), ascii.plain ? "Вернуть ASCII" : "Без ASCII", ascii.plain)) ascii.plain = !ascii.plain;
             if (ready && world && Button(new Rect(bx - 440 * k, by, 104 * k, bh), "Урон −10%")) Damage(10);
             if (ready && Button(new Rect(bx - 540 * k, by, 94 * k, bh), "Починить")) RestoreBody();
-            GUI.Label(new Rect(panel.x + 8 * k, by + 2 * k, panel.width - 560 * k, bh), "Лог · ошибок: " + LogHub.errors + " · " + LogHub.FilePath, sSmall);
+            bool dress=ready && DevCanDress && !loading;
+            if(dress && Button(new Rect(bx-638*k,by,92*k,bh),"Броня")) OpenDevArmour();
+            GUI.Label(new Rect(panel.x + 8 * k, by + 2 * k, panel.width - (dress?658:560) * k, bh), "Лог · ошибок: " + LogHub.errors + " · " + LogHub.FilePath, sSmall);
             var st = new GUIStyle(sSmall) { wordWrap = true, richText = false, fontSize = Mathf.Max(8, Mathf.RoundToInt(9.5f * k)) };
             if (mono != null) st.font = mono;
             float lineH = st.lineHeight + 1, y = panel.yMax - 6 * k, x = panel.x + 8 * k, w = panel.width - 16 * k;
@@ -2921,6 +2931,8 @@ namespace AsciiHero
         void WorldUI(float W, float H, float L, float T)
         {
             if (invOpen) { PocketUI(W, H); return; }
+            if(devArmourOpen && DevCanDress) { DevArmourPanel();return; }
+            DevArmourKey();
             if(!IsFishing && !QuestLocksControls && !perfRun)
             {
                 GearHud();

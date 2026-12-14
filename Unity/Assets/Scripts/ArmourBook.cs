@@ -26,13 +26,13 @@ namespace AsciiHero
     }
     internal sealed class Suit
     {
-        internal readonly string name,key,school;
+        internal readonly string name,key,school,shortSchool;
         internal readonly uint tint;
         internal readonly int armour,force,balance,speed,impact,walk,run,footing;
         internal readonly Spell[] actions;
         internal Suit(string id,string label,string origin,uint color,int a,int f,int b,int s,int i,int w,int r,int t,params Spell[] spells)
         {
-            key=id; name=label; school=origin; tint=color;
+            key=id; name=label; school=origin; shortSchool=origin.Split('·')[0].Trim(); tint=color;
             armour=a;force=f;balance=b;speed=s;impact=i;walk=w;run=r;footing=t;
             actions=spells;
         }
@@ -60,14 +60,14 @@ namespace AsciiHero
             new Invocation("Ужас","Оцепенение врагов в радиусе 4 м на 2 с.",16),
             new Invocation("Концентрация","Скорость атак +40% на 5 с.",13),
             new Invocation("Разрыв мысли","12 урона в секторе и ошеломление на 1 с.",10),
-            new Invocation("Пламя","18 урона в секторе перед героем.",12),
+            new Invocation("Пламя","18 урона в секторе. Горение −2 HP/с на 3 с.",12),
             new Invocation("Порыв","8 урона в секторе и скорость движения +45% на 4 с.",10),
             new Invocation("Железная чешуя","Входящий урон −55% на 5 с.",19),
             new Invocation("Молитва","Восстанавливает по 22 ед. прочности.",21),
             new Invocation("Гравитация","Удерживает врагов в выбранной зоне на 2,5 с.",17),
             new Invocation("Суд","15 урона в зоне и усиление атак на 4 с.",15),
             new Invocation("Искра жизни","Лечит на 15. Со стихией призывает элементаля.",18),
-            new Invocation("Прилив","9 урона в секторе и восстановление 10 прочности.",12),
+            new Invocation("Прилив","9 урона, +10 прочности. Гасит огонь, замедляет на 35% на 3 с.",12),
             new Invocation("Ускорение","Скорость движения и атак +40% на 5 с.",16),
             new Invocation("Дымка","Уклонение от входящего урона на 2 с.",18),
             new Invocation("Силки","Удерживает врагов в выбранной зоне на 3 с.",15),
@@ -141,6 +141,29 @@ namespace AsciiHero
             worn[next.slot]=next;
             custom=true;
             return true;
+        }
+        // Developer-only outfit switch. Reuse an owned part before issuing a
+        // missing one. Never put a severed piece back into the inventory.
+        internal void DevSet(int index,bool[] present,int[] health,bool[] broken)
+        {
+            if(index< -1 || index>=Sets.Length) throw new ArgumentOutOfRangeException(nameof(index));
+            int culture=Math.Max(0,index);
+            for(int slot=0;slot<worn.Length;slot++)
+            {
+                bool attached=slot==5 || present[slot];
+                var old=worn[slot];
+                if(attached)
+                {
+                    old.condition=slot==5?100:Math.Max(1,Math.Min(100,health[slot]));
+                    old.broken=slot<5 && broken[slot];
+                    if(old.culture==culture) continue;
+                }
+                var item=bag.Find(r=>r.slot==slot && r.culture==culture);
+                if(item==null) { item=new Relic(culture,slot);bag.Add(item); }
+                Wear(item,attached,old.condition,old.broken);
+            }
+            custom=index>=0;
+            Array.Clear(cooldown,0,cooldown.Length);
         }
         internal static string Passive(Relic part)
         {

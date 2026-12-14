@@ -11,6 +11,7 @@ namespace AsciiHero
         [System.Serializable] internal sealed class Hunter
         {
             public Vector2 at;
+            public SpellAffliction effects;
             public float yaw,born=-10,attack=-10,hurt=-10;
             public int life,id;
             public bool veteran;
@@ -27,7 +28,7 @@ namespace AsciiHero
             internal CryptGuard guard;
             internal ArmourPile loot;
             internal Vector2 mouth,face,goal,step;
-            internal float heldUntil,speed,repath,memory,ready;
+            internal float speed,repath,memory,ready;
             internal bool connected;
         }
         internal readonly Warren[] warrens=new Warren[Pack];
@@ -196,7 +197,17 @@ namespace AsciiHero
                 if(w==null) continue;
                 bool present=h!=null && h.born>=0 && now>=h.born;
                 bool guard=i>=RatMaze.Rats;
-                if(host && present && h.life>0) Hunt(maze,h,w,dt);
+                if(host && present && h.life>0)
+                {
+                    int tick=h.effects.Tick(dt);
+                    if(tick>0)
+                    {
+                        h.life=Mathf.Max(0,h.life-tick);
+                        if(h.life==0) h.Interrupt(now);
+                        maze.sendIn=0;
+                    }
+                    if(h.life>0) Hunt(maze,h,w,dt);
+                }
                 if(guard && present && h.life<=0 && now-h.hurt>.55f && w.loot.locked)
                 {
                     w.loot.pos=StoryLocation.L3(h.at);
@@ -273,7 +284,7 @@ namespace AsciiHero
                 if(seen) { w.goal=target;w.memory=now+3; }
                 return;
             }
-            if(now<w.heldUntil || now-h.hurt<.38f) { w.speed=0; return; }
+            if(h.effects.Held || now-h.hurt<.38f) { w.speed=0; return; }
             if(seen) { w.memory=now+3.1f;w.goal=target; }
             float swing=now-h.attack;
             var heading=new Vector2(-Mathf.Sin(h.yaw*Mathf.Deg2Rad),Mathf.Cos(h.yaw*Mathf.Deg2Rad));
@@ -319,7 +330,7 @@ namespace AsciiHero
             if(!seen) speed=guard?1.15f:3.4f;
             if(!guard && seen && range>1.3f && range<4.4f)
                 dir+=new Vector2(-dir.y,dir.x)*((h.id%4-1.5f)*.24f);
-            w.speed=Mathf.MoveTowards(w.speed,speed,dt*14);
+            w.speed=Mathf.MoveTowards(w.speed,speed*h.effects.Speed,dt*14);
             var next=h.at+dir.normalized*Mathf.Min(dir.magnitude,w.speed*dt);
             foreach(var other in maze.state.hunters)
             {

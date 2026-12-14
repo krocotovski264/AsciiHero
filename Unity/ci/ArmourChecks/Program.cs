@@ -103,3 +103,79 @@ Check(cones==6 && targets==7 && rings==5 && personal==12,"shape totals");
 Check(SpellArea.For(Spell.Fire,SpellLink.Torrent).radius==5 && SpellArea.For(Spell.Water,SpellLink.Mud).shape==SpellShape.Target,"combo zone");
 Check(SpellArea.For(Spell.Water,SpellLink.Steam).damage==4 && SpellArea.For(Spell.Fire,SpellLink.Ember).shape==SpellShape.Ring,"combo damage");
 Console.WriteLine($"OK — {cones} sectors, {targets} aimed zones, {rings} rings, {personal} self casts and elemental links");
+
+// Developer swaps use owned parts, preserve wear, and don't grow the bag
+// every time a tester cycles through the same loadouts.
+var tester=new ArmourBook();
+var present=Enumerable.Repeat(true,5).ToArray();
+var strength=Enumerable.Repeat(100,5).ToArray();
+var damaged=new bool[5];
+strength[1]=44;damaged[1]=true;
+tester.cooldown[2]=6;
+tester.DevSet(1,present,strength,damaged);
+Check(tester.worn.All(x=>x.culture==1) && tester.bag.Count==6 && tester.cooldown.Sum()==0,"dev full swap");
+Check(tester.bag.Any(x=>x.slot==1 && x.condition==44 && x.broken),"dev saves wear");
+Array.Fill(strength,100); Array.Clear(damaged,0,5);
+tester.DevSet(-1,present,strength,damaged);
+Check(tester.OutfitCode()==0 && tester.worn[1].condition==44 && tester.worn[1].broken,"return to original");
+for(int round=0;round<3;round++) for(int i=0;i<10;i++)
+{
+    tester.DevSet(i,present,strength,damaged);
+    Check(tester.worn.All(x=>x.culture==i) && tester.custom && ArmourBook.Decode(tester.OutfitCode()).worn.All(x=>x.culture==i),"dev LAN set "+i);
+}
+Check(tester.bag.Count==54 && tester.bag.Concat(tester.worn).Distinct().Count()==60,"no duplicated kit");
+present[2]=false;
+tester.DevSet(4,present,strength,damaged);
+Check(tester.bag.Count==53 && tester.worn[2].culture==4,"no phantom detached part");
+Console.WriteLine("OK — dev outfits, bag, condition and all 10 LAN codes");
+
+foreach(int fps in new[]{15,30,60,90,120,144})
+{
+    var status=new SpellAffliction();
+    status.Apply(Spell.Fire,SpellLink.Single);
+    int total=0;
+    for(int i=1;i<=fps*4;i++)
+    {
+        total+=status.Tick(1f/fps);
+        Check(total==Math.Min(i/fps,3)*2,"burn tick at "+i+" / "+fps);
+    }
+    Check(!status.Active,"burn ends");
+}
+var mark=new SpellAffliction();
+mark.Apply(Spell.Fire,SpellLink.Single);
+Check(mark.Tick(.8f)==0,"delay burn");
+mark.Apply(Spell.Wind,SpellLink.Torrent);
+Check(mark.Tick(.2f)==2 && mark.Held,"no tick starvation");
+var copy=SpellAffliction.Decode(mark.Encode());
+Check(copy.Held && Math.Abs(copy.burn-mark.burn)<.026f && copy.Tick(3)==4 && !copy.Active,"owner handoff");
+mark.Apply(Spell.Water,SpellLink.Single);
+Check(mark.Speed==0 && mark.burn==0 && mark.Tick(1)==0 && mark.Speed==.65f,"water extinguishes, stun expires");
+Check(mark.Tick(2)==0 && !mark.Active,"chill ends");
+mark.Apply(Spell.Fire,SpellLink.Ember);
+Check(mark.Tick(2)==2,"ember duration");
+mark.Apply(Spell.Snare,SpellLink.Single);
+mark.Apply(Spell.Stone,SpellLink.Single);
+Check(mark.kind==Restraint.Roots && mark.hold==3,"short stun cannot cut a hold");
+mark.Tick(3);
+mark.Apply(Spell.Gravity,SpellLink.Single,true);
+Check(mark.kind==Restraint.Gravity && mark.hold==.75f,"boss hold resistance");
+mark.Tick(2);
+mark.Apply(Spell.Water,SpellLink.Single,true);
+Check(mark.chill==1.5f,"boss slow resistance");
+mark.Apply(Spell.Fire,SpellLink.Single);
+Check(mark.chill==0 && mark.burn==3,"fire melts frost");
+mark.Apply(Spell.Fire,SpellLink.Steam);
+Check(mark.kind==Restraint.Steam && mark.burn==0,"steam clears fire");
+mark.Apply(Spell.Water,SpellLink.Mud);
+Check(mark.kind==Restraint.Mud && mark.hold==2,"mud holds");
+foreach(var spell in slots.Keys)
+{
+    var status=new SpellAffliction();
+    status.Apply(spell,SpellLink.Single);
+    var a=SpellArea.For(spell);
+    Check(status.hold==a.stun && (a.shape!=SpellShape.Self || !status.Active),"effect profile "+spell);
+    var net=SpellAffliction.Decode(status.Encode());
+    Check(net.kind==status.kind && net.Speed==status.Speed && net.burn==status.burn,"replicated mark "+spell);
+    Check(net.Tick(5)==(spell==Spell.Fire?6:0) && !net.Active,"expiration "+spell);
+}
+Console.WriteLine("OK — 30 status profiles, refresh, control priority, element reactions and 15–144 FPS ticks");
