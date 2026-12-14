@@ -13,6 +13,8 @@ namespace AsciiHero
     {
         readonly Dictionary<string, List<AudioClip>> groups = new Dictionary<string, List<AudioClip>>();
         readonly AudioSource[] voices = new AudioSource[14], stepVoices = new AudioSource[2]; int voiceIx, stepIx;
+        readonly AudioSource charge;
+        bool charging;
         class Loop { public AudioSource src; public float target, vol; }
         readonly Dictionary<string, Loop> beds = new Dictionary<string, Loop>();
         readonly GameObject root;
@@ -32,9 +34,30 @@ namespace AsciiHero
             }
             for (int i = 0; i < voices.Length; i++) { var s = root.AddComponent<AudioSource>(); s.playOnAwake = false; s.spatialBlend = 0; voices[i] = s; }
             for (int i = 0; i < 2; i++) { var s = root.AddComponent<AudioSource>(); s.playOnAwake = false; s.spatialBlend = 0; s.priority = 32; stepVoices[i] = s; }
+            if(groups.TryGetValue("spellCharge",out var windup))
+            {
+                charge=root.AddComponent<AudioSource>();
+                charge.playOnAwake=false;
+                charge.spatialBlend=0;
+                charge.clip=windup[0];
+            }
             Debug.Log("Звуки: " + groups.Count + " групп");
         }
         public bool Has(string g) { return groups.ContainsKey(g); }
+
+        // A held cast winds up once. Cancelling must never play a release.
+        internal void Charge(bool active,float pitch=1)
+        {
+            if(charge==null || charging==active) return;
+            charging=active;
+            if(active)
+            {
+                charge.pitch=pitch;
+                charge.volume=.35f;
+                charge.Play();
+            }
+            else charge.Stop();
+        }
 
         /// one sound of the group; at = where it is (null: at the hero / no place)
         public void Play(string g, float vol = 1, float pitch = 1, float vary = 0.07f, Vector3? at = null, float delay = 0, bool step = false)

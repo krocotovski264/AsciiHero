@@ -7,7 +7,7 @@ namespace AsciiHero
     // character glyphs. No particle GameObjects, lights or camera copies.
     internal sealed class SpellMesh
     {
-        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal }
+        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal,Glyph }
         const int Capacity=12288;
         readonly List<Vector3> positions=new List<Vector3>(Capacity);
         readonly List<Vector4> uv=new List<Vector4>(Capacity);
@@ -16,7 +16,7 @@ namespace AsciiHero
         readonly GameObject root;
         readonly Mesh mesh;
         readonly Material mat;
-        readonly Texture2D flow;
+        readonly Texture2D flow,alphabet;
         readonly MeshRenderer renderer;
         bool directScene,preview;
         internal Vector3 right,up,view;
@@ -28,6 +28,8 @@ namespace AsciiHero
             flow=FlowTexture();
             mat=new Material(shader);
             mat.SetTexture("_Flow",flow);
+            alphabet=SpellLetters();
+            mat.SetTexture("_Letters",alphabet);
             root=new GameObject("Spell effects");
             root.AddComponent<MeshFilter>().sharedMesh=mesh;
             renderer=root.AddComponent<MeshRenderer>();
@@ -35,6 +37,54 @@ namespace AsciiHero
             renderer.receiveShadows=false;
             renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+        // Four palettes of eight 5x7 symbols. Leave a pixel around each for
+        // filtering, including at atlas boundaries. Rows are written top down.
+        static Texture2D SpellLetters()
+        {
+            byte[] rows={
+                4,21,14,31,14,21,4,     // *
+                0,10,31,10,31,10,0,    // #
+                0,4,4,31,4,4,0,        // +
+                14,17,23,21,23,16,14,  // @
+                0,17,10,4,10,17,0,     // x
+                4,14,21,4,4,4,0,      // ^
+                4,4,14,14,4,0,4,       // !
+                14,17,17,17,17,17,14,  // O
+                0,4,10,17,0,0,0,       // ^
+                0,1,2,4,8,16,0,        // /
+                0,8,4,2,4,8,0,         // >
+                0,17,17,17,10,4,0,     // v
+                4,4,4,4,4,0,4,         // !
+                0,10,31,10,31,10,0,    // #
+                4,21,14,31,14,21,4,    // *
+                0,17,17,21,21,10,0,    // w
+                0,0,9,22,0,0,0,        // ~
+                0,0,31,0,31,0,0,       // =
+                0,0,14,17,17,14,0,     // o
+                0,4,4,31,4,4,0,        // +
+                0,1,2,4,8,16,0,        // /
+                4,4,4,4,4,4,4,         // |
+                4,21,14,31,14,21,4,    // *
+                0,17,10,4,10,17,0,     // x
+                14,8,8,8,8,8,14,       // [
+                14,2,2,2,2,2,14,       // ]
+                0,17,10,4,10,17,0,     // x
+                0,4,4,31,4,4,0,        // +
+                14,19,21,21,25,17,14,  // 0
+                4,12,4,4,4,4,14,       // 1
+                14,17,23,21,23,16,14,  // @
+                0,10,31,10,31,10,0     // #
+            };
+            var tex=new Texture2D(56,36,TextureFormat.RGBA32,false,true)
+                {name="Spell letters",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+            var pixels=new Color32[56*36];
+            for(int i=0;i<32;i++)
+                for(int y=0;y<7;y++) for(int x=0;x<5;x++)
+                    if((rows[i*7+y] & (16>>x))!=0)
+                        pixels[(i/8*9+7-y)*56+i%8*7+x+1]=new Color32(255,255,255,255);
+            tex.SetPixels32(pixels);tex.Apply(false,true);return tex;
+        }
+
         // Tileable value noise. Different frequencies in R and G break up
         // the silhouette independently from the opacity of a wisp.
         static Texture2D FlowTexture()
@@ -90,7 +140,7 @@ namespace AsciiHero
         }
         internal void Dispose()
         {
-            Object.Destroy(root);Object.Destroy(mesh);Object.Destroy(mat);Object.Destroy(flow);
+            Object.Destroy(root);Object.Destroy(mesh);Object.Destroy(mat);Object.Destroy(flow);Object.Destroy(alphabet);
         }
         void Vertex(Vector3 p,Color c,float u,float v,Brush brush,float phase)
         {
@@ -118,6 +168,14 @@ namespace AsciiHero
         internal void Sprite(Vector3 p,Color tint,float w,float h,Brush brush=Brush.Spark,float phase=0,float tilt=0)
         {
             if(tint.a<.004f || w<.001f || h<.001f) return;
+            // Small motes must carry a complete glyph even when crossing cells.
+            if(brush==Brush.Spark && w<=.23f)
+            {
+                phase=tint.g>tint.r ? 3 : tint.b>tint.g ? 4 : 0;
+                brush=Brush.Glyph;
+                w=Mathf.Max(.107f,w);
+                h=w*1.29f;
+            }
             var x=(right*Mathf.Cos(tilt)+up*Mathf.Sin(tilt))*(w*.5f);
             var y=(up*Mathf.Cos(tilt)-right*Mathf.Sin(tilt))*(h*.5f);
             Quad(p-x-y,p+x-y,p+x+y,p-x+y,tint,tint,brush,phase);

@@ -2,6 +2,7 @@ Shader "AsciiHero/SpellSurface"
 {
     Properties
     {
+        _Letters ("Spell letters", 2D) = "black" {}
         _Flow ("Flow", 2D) = "gray" {}
         [HideInInspector] _StudioPreview ("Preview", Float) = 0
     }
@@ -20,6 +21,7 @@ Shader "AsciiHero/SpellSurface"
             #pragma fragment frag
             #pragma multi_compile_local _ DIRECT_SCENE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            TEXTURE2D(_Letters); SAMPLER(sampler_Letters);
             TEXTURE2D(_Flow); SAMPLER(sampler_Flow);
             TEXTURE2D(_AsciiLitTex); TEXTURE2D(_AsciiNDTex);
             TEXTURE2D(_VisTex); SAMPLER(sampler_VisTex);
@@ -62,10 +64,27 @@ Shader "AsciiHero/SpellSurface"
                     bool inside=all(i.map>=0) && all(i.map<=1);
                     fade*=inside ? SAMPLE_TEXTURE2D_LOD(_VisTex,sampler_VisTex,i.map,0).r : (_VisOn>1.5 ? 0 : 1);
                 }
+                // Lock all overlapping layers to a common screen-space grid.
+                // Keep sub-cell filaments continuous enough to read their direction.
+                float2 pixel=i.pos.xy;
+                #if UNITY_UV_STARTS_AT_TOP
+                    pixel.y=-pixel.y;
+                #endif
                 half3 col=i.col.rgb;
                 float2 q=i.data.xy;
                 float kind=i.data.z;
                 float phase=i.data.w;
+                float scale=max(1.0,floor(_ScaledScreenParams.y/720.0+.5));
+                float2 pitch=float2(7,9)*scale;
+                float2 cell=floor(pixel/pitch);
+                float2 local=frac(pixel/pitch);
+                float2 delta=(.5-local)*pitch;
+                #if UNITY_UV_STARTS_AT_TOP
+                    delta.y=-delta.y;
+                #endif
+                float2 snap=ddx(q)*delta.x+ddy(q)*delta.y;
+                // Don't snap across the width of a narrow ribbon.
+                q+=clamp(snap,-.061,.061)*.82;
                 float2 d=q*2-1;
                 half r2=dot(d,d);
                 half mask=1,opacity=.17;
@@ -180,7 +199,7 @@ Shader "AsciiHero/SpellSurface"
                     col=col*1.3+half3(.81,.8,.67)*rim*.74;
                     opacity=.41;
                 }
-                else // vortex mouth. Swirl the UVs faster near the centre.
+                else if(kind<12.5) // vortex mouth. Swirl the UVs faster near the centre.
                 {
                     float radius=length(d);
                     float spin=phase*1.53-5.8*radius;
@@ -193,8 +212,27 @@ Shader "AsciiHero/SpellSurface"
                     mask=1-smoothstep(.82,1,radius);
                     opacity=.99;
                 }
+                // Stable hash keeps intersections legible as the energy moves.
+                float2 h=frac(cell*float2(.1031,.11369));
+                float key=frac((h.x+.27)*(h.y+.74)*73.31);
+                key=frac(key+floor(_Time.y*2.1+key*17.0)*.397);
+                float family=i.col.r>i.col.b*1.23 ? 1.0 :
+                    (i.col.b>i.col.g*1.38 && i.col.r>i.col.g ? 3.0 : (i.col.g>i.col.r ? 2.0 : 0.0));
+                float symbol=floor(key*8.0);
+                if(kind>12.5)
+                {
+                    family=floor(phase*.125);
+                    symbol=phase-8.0*family;
+                    local=i.data.xy;
+                    col*=1.68;
+                    opacity=.65;
+                }
+                float2 glyphUV=(float2(symbol,family)+local)*float2(.125,.25);
+                half ink=SAMPLE_TEXTURE2D_LOD(_Letters,sampler_Letters,glyphUV,0).r;
                 fade=saturate(fade*mask);
-                return half4(col*fade,opacity*fade);
+                half light=smoothstep(.03,.94,ink);
+                half glow=kind>12.5 ? 0.0 : (kind>2.5 && kind<3.5 ? .19 : .063);
+                return half4(col*fade*(glow+light*1.95),opacity*fade*(.22+.78*light));
             }
             ENDHLSL
         }

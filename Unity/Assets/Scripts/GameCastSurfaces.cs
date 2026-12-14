@@ -22,6 +22,8 @@ namespace AsciiHero
             if(s.link==SpellLink.Torrent || s.link==SpellLink.Ember) { Blaze(s,age,c);return; }
             if(s.link==SpellLink.Mud) { Fault(s,age,c);return; }
             if(s.link==SpellLink.Wisp) { Surge(s,age,c);return; }
+            if(s.magic==Spell.Life || s.magic==Spell.Star) Helix(s,age,c);
+            if(s.magic==Spell.Iron || s.magic==Spell.Ward || s.magic==Spell.Veil) Sanctuary(p,age,c);
             switch(s.magic)
             {
                 case Spell.Fire: Blaze(s,age,c);break;
@@ -76,6 +78,32 @@ namespace AsciiHero
         void Blaze(SpellCast s,float age,Color color)
         {
             bool ring=s.area.arc==360;
+            if(!ring && age<.59f)
+            {
+                // A bright jet runs through the fanning fire. The two outer
+                // ribbons wind in opposite directions, closing at the crest.
+                float t=age/.59f, power=Envelope(t,.11f,.41f);
+                var dir=Radial(RayAngle(s,.5f));
+                var side=Vector3.Cross(Vector3.up,dir);
+                var from=s.release??(s.origin+Vector3.up*1.12f);
+                var aim=SpellGround(s.centre+dir*(s.area.radius*.88f))+Vector3.up*.68f;
+                var end=Vector3.Lerp(from,aim,Rise(t*1.87f));
+                var gold=new Color(1,.75f,.28f);
+                magicFx.Thread(Vector3.Lerp(from,end,Rise((t-.36f)*1.48f)),end,
+                    Opacity(gold,power*.46f),Opacity(gold,power),.091f,.18f);
+                for(int j=0;j<2;j++)
+                {
+                    var path=new FlowStrip();
+                    for(int i=0;i<=15;i++)
+                    {
+                        float u=i/15f, angle=u*8-t*9+j*Mathf.PI;
+                        float bend=Mathf.Sin(u*Mathf.PI);
+                        var q=Vector3.Lerp(from,end,u)+(Vector3.up*Mathf.Sin(angle)+side*Mathf.Cos(angle))*(.47f*bend);
+                        path.Add(magicFx,q,.32f*bend,Opacity(j==0?gold:color,power*bend),u,j*.42f);
+                    }
+                }
+                magicFx.Sprite(end,Opacity(gold,power),2.02f,1.3f,Brush.Flare);
+            }
             int n=(setQuality==0?10:17)*(ring?2:1);
             for(int i=0;i<n;i++)
             {
@@ -189,6 +217,26 @@ namespace AsciiHero
         {
             bool roar=s.magic==Spell.Roar;
             bool gust=s.magic==Spell.Wind;
+            if(gust && age<.52f)
+            {
+                float t=age/.52f;
+                var forward=Radial(RayAngle(s,.5f));
+                var side=Vector3.Cross(Vector3.up,forward);
+                var centre=s.origin+forward*(s.area.radius*Rise(t)*.72f)+Vector3.up*.93f;
+                for(int j=0;j<2;j++)
+                {
+                    var path=new FlowStrip();
+                    var tint=j==0?c:new Color(.37f,.61f,1);
+                    for(int i=0;i<=22;i++)
+                    {
+                        float u=i/22f, x=(2*u-1)*Rise(t*2);
+                        float ease=Mathf.Sin(Mathf.PI*u);
+                        var q=centre+side*(1.58f*x)+Vector3.up*(x*(j==0?.93f:-.93f))+forward*(.75f*ease);
+                        path.Add(magicFx,q,.34f*ease,Opacity(tint,Envelope(t,.12f,.37f)*ease),u,j*.41f);
+                    }
+                }
+                magicFx.Sprite(centre+forward*.74f,Opacity(c,Envelope(t,.15f,.23f)),2.9f,2.1f,Brush.Flare);
+            }
             for(int i=0;i<(roar?3:gust?4:5);i++)
             {
                 float t=(age-i*.061f)/.68f;
@@ -231,6 +279,7 @@ namespace AsciiHero
             for(int j=0;j<12;j++)
             {
                 var dir=Radial(Cycle*j/12);
+                magicFx.Sprite(p+dir*(r*1.41f),Opacity(c,a),.129f,.16f,Brush.Glyph,j%3==0?2:21);
                 magicFx.Thread(p+dir*r,p+dir*r*1.22f,Opacity(c,a),Opacity(c,a),j%3==0?.071f:.023f,.015f);
             }
             for(int j=0;j<2;j++)
@@ -369,7 +418,13 @@ namespace AsciiHero
                     var tint=Opacity(c,a);
                     magicFx.Thread(prev,p,tint,tint,.075f,.072f);
                     magicFx.Thread(prev,p,Opacity(Color.white,a),Opacity(Color.white,a),.022f,.019f);
-                    if(shock && i%4==0) magicFx.Thread(p,p+Radial(seed*Cycle)*.58f,tint,Opacity(c,0),.042f,.001f);
+                    if(shock && i%4==0)
+                    {
+                        var fork=p+Radial(seed*Cycle)*.58f;
+                        magicFx.Thread(p,fork,tint,Opacity(c,0),.042f,.001f);
+                        magicFx.Sprite(p,tint,.136f,.174f,Brush.Glyph,2);
+                        magicFx.Thread(fork,fork+Vector3.up*.41f,Opacity(c,a*.61f),Opacity(c,0),.022f,.003f);
+                    }
                     prev=p;
                 }
                 magicFx.Sprite(dest+Vector3.up*.19f,Opacity(c,a*.64f),.63f,.63f);

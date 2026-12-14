@@ -230,17 +230,159 @@ namespace AsciiHero
             GroundMark(p,.81f,c,.39f*strength,time*.71f,Brush.Seal);
         }
 
+        // Edges and faces share a rotating local frame. The same geometry
+        // shrinks into fragments as the ground wave leaves the impact point.
+        void SpellCube(Vector3 p,float size,float spin,float tilt,Color c,float strength)
+        {
+            if(strength<.01f || size<.01f) return;
+            var x=Radial(spin)*size;
+            var z=Radial(spin+Cycle*.25f)*size;
+            var y=Vector3.up*size;
+            var vertical=y*Mathf.Cos(tilt)+z*Mathf.Sin(tilt);
+            var depth=z*Mathf.Cos(tilt)-y*Mathf.Sin(tilt);
+            for(int i=0;i<4;i++)
+            {
+                var a=i<2?x:-x;
+                var b=i==0 || i==3?depth:-depth;
+                var corner=p+a+b;
+                var next=i%2==0?p+a-b:p-a+b;
+                var cap=corner+vertical;
+                var foot=corner-vertical;
+                float w=size*.047f+.014f;
+                var edge=Opacity(Color.Lerp(c,Color.white,.31f),strength);
+                var tint=Opacity(c,strength*(i%2==0?.21f:.085f));
+                magicFx.Quad(foot,next-vertical,next+vertical,cap,tint,tint,Brush.Facet);
+                magicFx.Thread(foot,cap,edge,edge,w,w);
+                magicFx.Thread(foot,next-vertical,edge,edge,w,w);
+                magicFx.Thread(cap,next+vertical,edge,edge,w,w);
+                if(size>.38f)
+                {
+                    magicFx.Sprite(cap,edge,.19f,.24f,Brush.Glyph,2);
+                    magicFx.Sprite(foot,edge,.14f,.18f,Brush.Glyph,4);
+                }
+            }
+        }
+
+        void Collapse(SpellCast s,float age,Color c)
+        {
+            var blue=new Color(.14f,.73f,1);
+            var pink=new Color(1,.17f,.72f);
+            var p=s.centre+Vector3.up*1.14f;
+            float hit=age-.78f;
+            if(age<.32f)
+            {
+                var from=s.release??(s.origin+Vector3.up*1.12f);
+                float travel=Mathf.Clamp01(age/.23f);
+                var head=Vector3.Lerp(from,p,travel)+Vector3.up*(.57f*Mathf.Sin(travel*Mathf.PI));
+                EnergyOrb(head,.27f,c,travel*5,1-Rise((age-.23f)*10),false);
+                for(int j=0;j<2;j++)
+                {
+                    var path=new FlowStrip();
+                    for(int i=0;i<=12;i++)
+                    {
+                        float u=i/12f,v=Mathf.Clamp01(travel-(1-u)*.74f);
+                        var q=Vector3.Lerp(from,p,v)+Vector3.up*(.57f*Mathf.Sin(v*Mathf.PI));
+                        q+=Radial(v*13+j*Mathf.PI)*(.27f*Mathf.Sin(v*Mathf.PI));
+                        path.Add(magicFx,q,.16f*u,Opacity(j==0?blue:pink,u*(1-Rise((age-.21f)*10))),u,j*.37f);
+                    }
+                }
+            }
+            if(age<.19f) return;
+            float ramp=Mathf.Clamp01((age-.19f)/.59f);
+            float flash=1-Rise((age-.19f)*4);
+            magicFx.Sprite(p,Opacity(blue,flash),4.6f,2.4f,Brush.Flare);
+            if(hit<0)
+            {
+                float a=Envelope(ramp,.1f,.77f);
+                for(int j=0;j<4;j++)
+                {
+                    float spin=j*Cycle*.25f+ramp*(2+ramp*2);
+                    var q=p+Radial(spin)*(2.06f*(1-ramp*ramp))+Vector3.up*(.44f*Mathf.Sin(j*3.1f+ramp*7));
+                    SpellCube(q,.16f+.15f*ramp,spin,.5f,j%2==0?blue:pink,a);
+                }
+            }
+            float main=Envelope((age-.47f)/.75f,.39f,.49f);
+            float size=.88f*Rise((age-.47f)*3.25f)+.41f*Rise(hit*4);
+            var core=p+Vector3.up*(.52f*Mathf.Sin(ramp*Mathf.PI)-.21f*Rise(hit*4));
+            SpellCube(core,size,.46f+hit*.83f,.18f-hit*.75f,c,main);
+            if(hit<0) return;
+            float t=hit/.8f;
+            float wave=Rise(t*1.36f);
+            GroundMark(s.centre,s.area.radius*wave,pink,Envelope(t,.04f,.26f),t,Brush.Rupture);
+            magicFx.Sprite(core,Opacity(pink,1-Rise(t*2.7f)),6.9f,3.8f,Brush.Flare);
+            for(int i=0;i<(setQuality==0?14:32);i++)
+            {
+                float seed=Hh(i+6.84f);
+                var dir=Radial(i*2.4f);
+                var q=s.centre+dir*((.44f+.52f*seed)*wave*s.area.radius);
+                q+=Vector3.up*Mathf.Max(.08f,.52f+t*(4+seed*3)-t*t*8);
+                var tint=i%3==0?blue:pink;
+                float a=Envelope(t,.043f,.35f);
+                if(i%4==0) SpellCube(q,.064f+.114f*seed,i+t*4,t*6,tint,a);
+                else
+                {
+                    magicFx.Thread(q-dir*.19f-Vector3.up*(.52f*(1-t)),q,Opacity(c,0),Opacity(tint,a),.004f,.042f);
+                    magicFx.Sprite(q,Opacity(tint,a),.15f,.19f,Brush.Glyph,24+i%8);
+                }
+            }
+        }
+
+        void Sanctuary(Vector3 p,float age,Color c)
+        {
+            float t=age/1.26f,a=Envelope(t,.16f,.6f);
+            if(a<.01f) return;
+            float scale=Rise(t*3);
+            // Counter-rotating bands trace a dome. Leave the face open.
+            for(int j=0;j<4;j++)
+            {
+                var strip=new FlowStrip();
+                for(int i=0;i<=28;i++)
+                {
+                    float u=i/28f;
+                    float angle=j*1.57f+(t*6+u*5)*(j%2==0?1:-1);
+                    float v=u*1.52f;
+                    var q=p+(Radial(angle)*(1.09f*Mathf.Cos(v))+Vector3.up*(2.14f*Mathf.Sin(v)+.07f))*scale;
+                    var tint=Opacity(c,a*(.44f+.32f*Mathf.Cos(angle)));
+                    strip.Add(magicFx,q,.13f,tint,u,j*.25f);
+                    if(i%4==1) magicFx.Sprite(q,Opacity(c,a),.14f,.18f,Brush.Glyph,j%2==0?2:7);
+                }
+            }
+            GroundMark(p,1.22f*scale,c,a,-age,Brush.Rupture);
+        }
+
+        void Helix(SpellCast s,float age,Color c)
+        {
+            float t=age/1.38f;
+            if(t>.999f) return;
+            float lead=Rise(t*1.45f);
+            var strip=new FlowStrip();
+            for(int i=0;i<=50;i++)
+            {
+                float u=i/50f,v=u*lead;
+                var q=SpellGround(s.centre+Radial(v*10+age)*s.area.radius*v);
+                float a=Envelope(t-v*.27f,.16f,.39f)*(1-Rise((t-.8f)*5));
+                strip.Add(magicFx,q,.18f,Opacity(c,a),u,.27f);
+                if(i%2==0)
+                {
+                    var top=q+Vector3.up*(a*(.21f+.81f*Hh(i+.35f)));
+                    magicFx.Thread(q,top,Opacity(c,a),Opacity(c,0),.059f,.012f);
+                    magicFx.Sprite(top,Opacity(c,a),.12f,.16f,Brush.Glyph,2);
+                }
+            }
+        }
+
         void Maelstrom(SpellCast s,float age,Color c)
         {
             bool pull=s.magic==Spell.Gravity;
-            float t=age/1.45f;
+            if(pull) Collapse(s,age,c);
+            float t=pull?(age-.19f)/.76f:age/1.45f;
             float a=Envelope(t,.13f,.61f);
             if(a<.002f) return;
             var centre=s.centre+Vector3.up*(pull?1.06f:.12f);
-            float wide=s.area.radius*a;
+            float wide=s.area.radius*a*(pull?1-t*.68f:1);
             if(pull)
             {
-                Rift(centre,1.19f*a,-t*4.4f,c,a);
+                Rift(centre,.81f*a,-t*3.1f,c,a*.68f);
                 EnergyOrb(centre,.29f*a,c,-t*7,a,false);
             }
             int n=setQuality==0?3:5;

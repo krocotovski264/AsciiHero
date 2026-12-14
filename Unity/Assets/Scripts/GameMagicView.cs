@@ -43,6 +43,14 @@ namespace AsciiHero
         }
         void PlayMagic(SpellCast shot)
         {
+            // Emit once for the cast, even with multiple targets. LAN clients
+            // receive the same cue from RemotePulse, attenuated from the caster.
+            if(sfx!=null)
+            {
+                string key=shot.link==SpellLink.Single ? shot.magic.ToString() : shot.link.ToString();
+                bool pulse=shot.link==SpellLink.Ember || shot.link==SpellLink.Wisp;
+                sfx.Play("spell"+key,pulse?.39f:.86f,1,pulse?.056f:.014f,shot.origin);
+            }
             spellWaves[waveIndex]=new Wave {cast=shot,room=loc,born=Time.time};
             waveIndex=(waveIndex+1)%spellWaves.Length;
         }

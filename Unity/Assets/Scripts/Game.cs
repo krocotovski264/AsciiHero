@@ -1577,6 +1577,7 @@ namespace AsciiHero
             bool cancelAim = aimPointer != null && InputHub.Key("Back");
             if (cancelAim || aimPointer != null && !CanAim(aimSlot)) StopAim();
             HandlePointers(dt);
+            ChargeSound();
             if (aimPointer != null && (!InputHub.active.TryGetValue(aimPointer.id, out var finger) || finger != aimPointer)) StopAim();
             DragGear();
             if (!cancelAim && InputHub.Key("Back"))
