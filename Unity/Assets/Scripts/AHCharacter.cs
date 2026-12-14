@@ -545,6 +545,7 @@ namespace AsciiHero
             Vector3 fwd = W == "sword" || W == "shield" ? Vector3.Cross(fp, D) : fp;
             return Quaternion.LookRotation(fwd, D);
         }
+        internal float glowTip;
         void AddWeapon(string W)
         {
             Vector3 grip; var rot = GripIn("R", W, out grip);
@@ -567,7 +568,9 @@ namespace AsciiHero
             else if (W == "sword" || W == "shield")
             {
                 var sword = ReadKnight("KnightSword")[0];
-                MeshGen.Obj(FitPlate(sword, Matrix4x4.identity), sword.material, g, Vector3.zero, Quaternion.identity);
+                var bladeMesh = FitPlate(sword, Matrix4x4.identity);
+                glowTip = bladeMesh.bounds.max.y;
+                MeshGen.Obj(bladeMesh, sword.material, g, Vector3.zero, Quaternion.identity);
             }
             else if (W == "axe" && cfg.blade == "sabre") Sabre(g);
             else if (W == "axe") Tomahawk(g);

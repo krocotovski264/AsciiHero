@@ -7,6 +7,11 @@ void Check(bool ok,string context)
 }
 var slots=new Dictionary<Spell,int>();
 var gear=new ArmourBook();
+foreach(var (spell,icon,title,time) in new[]{(Spell.Iron,4,"Железная чешуя",19),(Spell.Fire,5,"Пламя",12),(Spell.Wind,6,"Порыв",10)})
+{
+    var skill=ArmourBook.Skills[(int)spell];
+    Check(ArmourBook.Icon(spell)==icon && skill.title==title && skill.cooldown==time,"dragon spell "+spell);
+}
 Check(ArmourBook.Sets.Length==10 && gear.OutfitCode()==0,"default");
 for(int type=0;type<10;type++)
 {

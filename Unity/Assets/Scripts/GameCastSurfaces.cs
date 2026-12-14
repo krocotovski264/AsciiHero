@@ -17,6 +17,7 @@ namespace AsciiHero
             var c=CastTint(s);
             var p=s.centre;
             float radius=s.area.radius;
+            Unleash(s,age,c);
             if(s.link==SpellLink.Steam) { Vapor(s,age,c);return; }
             if(s.link==SpellLink.Torrent || s.link==SpellLink.Ember) { Blaze(s,age,c);return; }
             if(s.link==SpellLink.Mud) { Fault(s,age,c);return; }
@@ -24,10 +25,10 @@ namespace AsciiHero
             switch(s.magic)
             {
                 case Spell.Fire: Blaze(s,age,c);break;
-                case Spell.Water: Surge(s,age,c);break;
+                case Spell.Water: Surge(s,age,c);IceCrest(s,age);break;
                 case Spell.Wind: case Spell.Roar: case Spell.Bash: Gust(s,age,c);break;
-                case Spell.Tempest: case Spell.Gravity: case Spell.Time:
-                    Vortex(s,age,c);break;
+                case Spell.Tempest: case Spell.Gravity: Maelstrom(s,age,c);break;
+                case Spell.Time: ClockFace(s,age,c);break;
                 case Spell.Vines: case Spell.Thorns: case Spell.Snare: Briars(s,age,c);break;
                 case Spell.Stone: case Spell.Bone: Fault(s,age,c);break;
                 case Spell.Dread: case Spell.Drain: case Spell.Harvest: Spirits(s,age,c);break;
@@ -82,11 +83,11 @@ namespace AsciiHero
                 var dir=Radial(RayAngle(s,f));
                 float t=(age-.105f*seed)/1.16f;
                 if(t<=0 || t>=1) continue;
-                float r=s.area.radius*(.82f+.18f*seed)*Rise(t*1.95f);
+                float r=s.area.radius*(.68f+.32f*seed)*Rise(t*1.95f);
                 var p=SpellGround(s.centre+dir*r);
                 float heat=Envelope(t,.12f,.37f);
                 float h=(.96f+seed*1.27f)*heat;
-                float w=(ring?1.32f:.76f)*(.64f+.65f*seed);
+                float w=(ring?1.17f:.69f)*(.64f+.65f*seed);
                 var lean=dir*.25f+windV*.19f;
                 if(t>.31f)
                 {
@@ -96,7 +97,7 @@ namespace AsciiHero
                 }
                 magicFx.Sprite(p+Vector3.up*(h*.4f)+lean*.28f,Opacity(color,heat),w,h,Brush.Flame,seed,
                     -.26f*Vector3.Dot(dir,magicFx.right));
-                magicFx.Sprite(p+Vector3.up*.17f,Opacity(color,.64f*heat),w*1.9f,w*.91f);
+                magicFx.Sprite(p+Vector3.up*.17f,Opacity(color,.24f*heat),w*1.66f,w*.65f);
                 for(int j=0;j<2;j++)
                 {
                     float v=Hh(i*7.7f+j+2.7f);
@@ -130,29 +131,40 @@ namespace AsciiHero
                 if(t<0 || t>=1) continue;
                 float alpha=Envelope(t,.08f,.52f)*(layer==0?1:.59f);
                 float radius=s.area.radius*Rise(t*1.26f)*(1-.18f*layer);
-                Vector3 prev=default,lip=default;
+                Vector3 prev=default,lip=default,edge=default;
                 int count=s.area.arc==360?48:30;
                 for(int j=0;j<=count;j++)
                 {
                     float f=j/(float)count;
                     var dir=Radial(RayAngle(s,f));
-                    float crest=.63f+.14f*Mathf.Sin(f*31+t*8)+.22f*Hh(j+2);
+                    float crest=.64f+.154f*Mathf.Sin(f*21+t*8)+.11f*Mathf.Sin(f*43-t*7)+.09f*Hh(j+2);
                     float strength=s.area.arc==360?alpha:alpha*Mathf.Min(1,Mathf.Sin(f*Mathf.PI)*4);
                     var p=SpellGround(s.centre+dir*radius);
                     var top=p+(Vector3.up*crest+dir*.32f)*strength;
+                    var fold=top+dir*(.23f*strength)-Vector3.up*(strength*(.12f+.21f*t));
                     if(j!=0)
                     {
                         var dye=Opacity(c,alpha);
                         magicFx.Quad(prev,p,top,lip,dye,dye,Brush.Foam,layer*.73f,f-1f/count,f);
-                        magicFx.Thread(lip,top,Opacity(c,.72f*strength),Opacity(c,.8f*strength),.045f,.058f);
+                        var foam=Opacity(new Color(.38f,.9f,1),strength*.64f);
+                        magicFx.Quad(lip,top,fold,edge,foam,foam,Brush.Stream,layer*.27f,f-1f/count,f);
+                        if(Hh(j+2.35f)<.62f) magicFx.Thread(lip,top,foam,foam,.024f,.013f);
                     }
-                    float k=Hh(j+7.13f),u=t-k*.33f;
+                    float k=Hh(j+7.13f),u=t-k*.53f;
                     if(u>0 && u<.63f)
                     {
-                        var drop=top+dir*(.66f*u)+Vector3.up*(u*(2.2f+k)-5.25f*u*u);
-                        if(drop.y>p.y) magicFx.Sprite(drop,Opacity(new Color(.65f,.96f,1),strength),.11f,.2f);
+                        var drop=fold+dir*((.44f+k*1.55f)*u)+Vector3.up*(u*(1.17f+Hh(j+.52f)*3.35f)-6.25f*u*u)
+                            +Vector3.Cross(Vector3.up,dir)*(u*(Hh(j+.34f)-.5f)*1.6f);
+                        if(drop.y>p.y)
+                        {
+                            var pearl=Opacity(new Color(.65f,.96f,1),strength);
+                            float size=.031f+.085f*Hh(j+3.3f);
+                            magicFx.Sprite(drop,pearl,size,size*1.6f,Brush.Orb,k,t);
+                            magicFx.Sprite(drop+dir*.06f-Vector3.up*.15f,pearl,size*.61f,size*.89f);
+                            magicFx.Thread(drop,drop-dir*.067f-Vector3.up*(.15f-.48f*u),pearl,Opacity(c,0),.035f,.002f);
+                        }
                     }
-                    prev=p;lip=top;
+                    prev=p;lip=top;edge=fold;
                 }
             }
         }
@@ -176,48 +188,58 @@ namespace AsciiHero
         void Gust(SpellCast s,float age,Color c)
         {
             bool roar=s.magic==Spell.Roar;
-            for(int i=0;i<(roar?3:5);i++)
+            bool gust=s.magic==Spell.Wind;
+            for(int i=0;i<(roar?3:gust?4:5);i++)
             {
                 float t=(age-i*.061f)/.68f;
                 if(t<0 || t>=1) continue;
                 float a=Envelope(t,.05f,.38f);
                 float r=s.area.radius*Rise(t);
-                Vector3 prev=default;
+                var strip=new FlowStrip();
+                var last=s.centre;
                 for(int j=0;j<=32;j++)
                 {
                     float f=j/32f;
                     var dir=Radial(RayAngle(s,f));
                     float u=roar?1:Mathf.Sin(f*Mathf.PI);
-                    var q=s.centre+dir*(r+Mathf.Sin(f*12+i)*u*.10f)
-                        +Vector3.up*(.24f+i*.21f+Mathf.Sin(f*Cycle+t*7+i)*.16f);
-                    if(j>0) magicFx.Thread(prev,q,Opacity(c,a*u),Opacity(c,a*u),.075f*u,.085f*u);
-                    prev=q;
+                    var q=s.centre+dir*(r+Mathf.Sin(f*7+i)*u*.32f)
+                        +Vector3.up*(.24f+i*.28f+Mathf.Sin(f*Cycle+t*7+i)*.25f+(gust?(f-.5f)*(i%2==0?1.3f:-1.3f):0));
+                    if(gust)
+                    {
+                        float wind=Mathf.Max(0,u);
+                        if(j>0) magicFx.Thread(last,q,Opacity(c,a*wind*.69f),Opacity(c,a*wind*.65f),.088f*wind,.088f*wind);
+                        strip.Add(magicFx,q,.56f*wind,Opacity(c,a*wind*.33f),f,i*.36f);
+                        last=q;
+                    }
+                    else strip.Add(magicFx,q,(roar?.29f:.49f)*u,Opacity(c,a*u*.69f),f,i*.36f);
+                    if(gust && j%4==2)
+                    {
+                        float seed=Hh(i*37+j);
+                        var leaf=q+Vector3.up*(seed*.81f-.13f)-dir*(seed*.82f);
+                        magicFx.Sprite(leaf,Opacity(new Color(.54f,1,.29f),a*u),.14f,.32f,Brush.Leaf,f,t*9+i+j);
+                    }
                 }
             }
         }
-        void Vortex(SpellCast s,float age,Color c)
+        void ClockFace(SpellCast s,float age,Color c)
         {
             float t=age/1.37f;
             if(t>=1) return;
-            bool pull=s.magic==Spell.Gravity;
-            float r=s.area.radius*(pull?1-Rise(t*.85f):Rise(t*2.7f));
             float a=Envelope(t,.1f,.56f);
             var p=s.centre+Vector3.up*.13f;
-            Spiral(p,r,s.magic==Spell.Tempest?1.86f:.65f,t*(pull?-12:14),c,a,3);
-            if(s.magic==Spell.Time)
+            float r=s.area.radius*1.35f*Rise(t*5);
+            for(int j=0;j<12;j++)
             {
-                for(int j=0;j<12;j++)
-                {
-                    var dir=Radial(Cycle*j/12-t*3);
-                    magicFx.Thread(p+dir*r,p+dir*r*1.22f,Opacity(c,a),Opacity(c,a),.023f,.015f);
-                }
+                var dir=Radial(Cycle*j/12);
+                magicFx.Thread(p+dir*r,p+dir*r*1.22f,Opacity(c,a),Opacity(c,a),j%3==0?.071f:.023f,.015f);
             }
-            else for(int j=0;j<21;j++)
+            for(int j=0;j<2;j++)
             {
-                float u=Mathf.Repeat(j/21f+t,1);
-                var q=p+Radial(j*2.4f+t*(pull?-7:8))*r*(.58f+u*.4f)+Vector3.up*u;
-                magicFx.Sprite(q,Opacity(c,a*(1-u)*.55f),.49f,.65f,Brush.Smoke,j*.316f,t*4);
+                var tip=p+Radial(-Rise(t)*Cycle*(j==0?1:3))*r*(j==0?.64f:.92f);
+                magicFx.Thread(p,tip,Opacity(c,a),Opacity(Color.white,a),.055f,.018f);
+                magicFx.Sprite(tip,Opacity(c,a),.38f,.38f);
             }
+            Spiral(p,r,1.35f,-t*8,c,a*.56f,2);
         }
         void Fault(SpellCast s,float age,Color color)
         {
@@ -235,6 +257,19 @@ namespace AsciiHero
                 float h=(bone?1.26f:.5f+seed*.78f)*alpha;
                 float w=(bone?.103f:.17f+.1f*seed)*alpha;
                 var tip=p+(Vector3.up+dir*.28f)*h;
+                float fly=t*(1.37f+seed);
+                var chip=p+dir*(fly*.57f)+right*(.32f*seed)+Vector3.up*fly*(3.25f-2.71f*fly);
+                if(chip.y>p.y)
+                {
+                    float scale=(.078f+seed*.126f)*alpha;
+                    var x=Radial(t*7+i)*scale;
+                    var y=(Vector3.up+right*Mathf.Sin(7*t+i))*scale;
+                    var z=Vector3.Cross(x,y).normalized*scale;
+                    var side=Opacity(stone,alpha);
+                    magicFx.Quad(chip-x,chip+y,chip+x,chip-y,side,side,Brush.Facet);
+                    magicFx.Quad(chip-x,chip+z,chip+x,chip-y,side,Opacity(color,alpha),Brush.Facet);
+                    magicFx.Thread(chip-x,chip+y,Opacity(color,alpha),side,.031f,.013f);
+                }
                 for(int face=0;face<5;face++)
                 {
                     var q=p+Radial(face*Cycle/5)*w;
@@ -282,7 +317,7 @@ namespace AsciiHero
                 float f=Hh(i+.65f),t=(age-.28f*f)/1.12f;
                 if(t<=0 || t>=1) continue;
                 float a=Envelope(t,.09f,.74f);
-                var prev=s.centre;
+                var strip=new FlowStrip();
                 for(int j=0;j<=12;j++)
                 {
                     float u=j/12f,v=Mathf.Max(0,t-u*.32f);
@@ -292,11 +327,10 @@ namespace AsciiHero
                     var tint=Opacity(c,a*(1-u));
                     if(j==0)
                     {
-                        magicFx.Sprite(p,tint,.31f,.42f);
+                        EnergyOrb(p,.137f,c,f+age*3,a,false);
                         magicFx.Sprite(p,Opacity(c,a*.52f),.75f,.91f,Brush.Smoke,f);
                     }
-                    else magicFx.Thread(prev,p,tint,tint,.085f*(1-u),.075f*(1-u));
-                    prev=p;
+                    strip.Add(magicFx,p,tint.a*.24f,tint,u,f);
                 }
             }
         }
@@ -310,10 +344,21 @@ namespace AsciiHero
                 float u=t-.083f*j;
                 if(u<=0 || u>.6f) continue;
                 float a=Envelope(u/.6f,.06f,.32f);
-                var dest=shock?s.origin+Radial(RayAngle(s,(j+.5f)/5))*s.area.radius:
+                var dest=shock?s.origin+Radial(RayAngle(s,(j+.5f)/5))*s.area.radius*(.69f+.31f*Hh(j+4.32f)):
                     s.centre+Radial(j*2.35f)*j*.44f;
                 dest=SpellGround(dest);
-                var start=(shock?s.origin:dest)+Vector3.up*(shock?1.19f:4.65f);
+                var start=shock?(s.release??(s.origin+Vector3.up*1.19f)):dest+Vector3.up*4.65f;
+                if(s.magic==Spell.Star)
+                {
+                    start+=new Vector3(-2.3f,.6f,.63f);
+                    var head=Vector3.Lerp(start,dest,Mathf.Clamp01(u*5.7f));
+                    EnergyOrb(head,.34f,c,u*5,a*(1-Rise((u-.16f)*5)),false);
+                    magicFx.Thread(Vector3.Lerp(start,head,Rise((u-.14f)*4.6f)),head,Opacity(c,0),Opacity(c,a*.69f),.09f,.27f);
+                    if(u<.176f) continue;
+                    GroundMark(dest,1.76f*Rise((u-.176f)*3),c,a*.62f,j*.31f,Brush.Rupture);
+                    magicFx.Sprite(dest+Vector3.up*.2f,Opacity(c,a*(1-Rise((u-.176f)*5))),3.7f,1.78f,Brush.Flare);
+                    continue;
+                }
                 var prev=start;
                 for(int i=1;i<=14;i++)
                 {
@@ -327,7 +372,15 @@ namespace AsciiHero
                     if(shock && i%4==0) magicFx.Thread(p,p+Radial(seed*Cycle)*.58f,tint,Opacity(c,0),.042f,.001f);
                     prev=p;
                 }
-                magicFx.Sprite(dest+Vector3.up*.29f,Opacity(c,a),1.54f,1.54f);
+                magicFx.Sprite(dest+Vector3.up*.19f,Opacity(c,a*.64f),.63f,.63f);
+                magicFx.Sprite(dest+Vector3.up*.19f,Opacity(c,a),1.59f,1.17f,Brush.Flare,0,j*.63f+u*2);
+                for(int b=0;b<4;b++)
+                {
+                    float seed=Hh(j*7+b+.29f);
+                    var v=Radial(seed*Cycle)*(.88f+seed)+Vector3.up*(1.6f+seed*2.24f);
+                    var q=dest+v*u-Vector3.up*(4.7f*u*u);
+                    magicFx.Thread(q-v*.086f,q,Opacity(c,0),Opacity(c,a),.007f,.028f);
+                }
             }
             if(!shock) Pillars(s.centre,t,c,false);
         }

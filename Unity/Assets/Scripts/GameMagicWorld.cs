@@ -25,6 +25,66 @@ namespace AsciiHero
             System.Array.Clear(spellMotes,0,spellMotes.Length);
             nextEmission=0;moteIndex=0;
         }
+        struct SpellContact
+        {
+            internal Location room;
+            internal Vector3 p;
+            internal Color tint;
+            internal float born;
+        }
+        readonly SpellContact[] contacts=new SpellContact[16];
+        int contactIndex;
+        void ContactFlash(SpellCast s,Vector3 p)
+        {
+            contacts[contactIndex]=new SpellContact {room=loc,p=p+Vector3.up*.83f,tint=CastTint(s),born=Time.time};
+            contactIndex=(contactIndex+1)%contacts.Length;
+        }
+        void Contacts(float time)
+        {
+            for(int i=0;i<contacts.Length;i++)
+            {
+                var hit=contacts[i];
+                float t=(time-hit.born)/.39f;
+                if(hit.room==null || hit.room!=loc || t<0 || t>=1 || (hit.p-pos).sqrMagnitude>225) continue;
+                float a=1-Rise(t*1.61f);
+                magicFx.Sprite(hit.p,Opacity(hit.tint,a),1.58f,.96f,Brush.Flare,0,i*1.6f);
+                for(int j=0;j<6;j++)
+                {
+                    float seed=Hh(i*3+j+.93f);
+                    var velocity=Radial(j*2.39f+seed)*(.39f+seed*.57f)+Vector3.up*(seed*1.4f-.35f);
+                    var q=hit.p+velocity*Rise(t)-Vector3.up*t*t*.78f;
+                    magicFx.Thread(q-velocity*.26f,q,Opacity(hit.tint,0),Opacity(hit.tint,1-t),.004f,.027f);
+                }
+            }
+        }
+        void Cinders(Character body,bool[] intact,ArmourBook outfit,bool emit,bool local)
+        {
+            if(!intact[1] && !intact[2]) return;
+            if(body.glowTip<=.16f || body.weapon==null || !body.weapon.gameObject.activeInHierarchy) return;
+            bool fire=intact[1] && outfit.worn[1].Magic==Spell.Fire;
+            bool fury=intact[2] && outfit.worn[2].Magic==Spell.Fury;
+            if(!fire && !fury) return;
+            float strength=local && (powerTime>0 || aimPointer!=null && (fire && aimSlot==1 || fury && aimSlot==2))?1:.64f;
+            var glow=SpellTint(fire?Spell.Fire:Spell.Fury);
+            var from=body.weapon.TransformPoint(0,.15f,0);
+            var tip=body.weapon.TransformPoint(0,body.glowTip,0);
+            magicFx.Thread(from,tip,Opacity(glow,strength*.54f),Opacity(glow,strength),.074f,.029f);
+            int n=local?7:4;
+            for(int i=0;i<n;i++)
+            {
+                float u=(i+.5f)/n;
+                var p=Vector3.Lerp(from,tip,u);
+                float h=.18f+.13f*u+.059f*Mathf.Sin(13*Time.time+i*3.71f);
+                magicFx.Sprite(p+Vector3.up*h*.26f,Opacity(glow,strength),.196f,h,Brush.Flame,u,Mathf.Sin(u*3+Time.time*4)*.24f);
+                if(emit && local && i==(moteSerial%n))
+                {
+                    spellMotes[moteIndex]=new ArmourMote {position=p,velocity=Vector3.up*(.6f+u),
+                        tint=glow,life=.35f+u*.36f,seed=u,size=.073f,shape=Brush.Spark};
+                    moteIndex=(moteIndex+1)%spellMotes.Length;
+                }
+            }
+        }
+
         void MagicWorld()
         {
             bool studio=world && invOpen;
@@ -56,6 +116,7 @@ namespace AsciiHero
             Drift(Mathf.Min(Time.deltaTime,.06f),playing?windV:Vector3.zero);
             if(playing)
             {
+                Contacts(time);
                 if(hp>0) Enchantments(time);
                 for(int i=1;i<=spellWaves.Length;i++)
                 {
@@ -73,10 +134,11 @@ namespace AsciiHero
         void Aura(Character body,ArmourBook outfit,bool[] intact,bool emit,bool local)
         {
             if(body.human==null || !body.go.activeInHierarchy) return;
+            Cinders(body,intact,outfit,emit,local);
             for(int s=0;s<6;s++)
             {
                 if(s<5 && !intact[s] || !local && s>=3) continue;
-                bool charge=local && aimPointer!=null && aimSlot==s;
+                bool charge=local && aimPointer!=null && aimSlot==s && !InCircle(CancelKey,aimPointer.pos);
                 var bone=body.human.Bone(auraBones[s]);
                 if(bone==null) continue;
                 var item=outfit.worn[s];
@@ -95,7 +157,20 @@ namespace AsciiHero
                     float size=charge?.59f:.29f;
                     magicFx.Sprite(p,Opacity(color,strength),size,size);
                     if(fire) magicFx.Sprite(p+Vector3.up*.105f,Opacity(color,.82f),.26f,.39f,Brush.Flame,.23f);
-                    if(charge) Spiral(p,.32f,.22f,Time.time*6,color,.93f,2);
+                    if(charge)
+                    {
+                        float gather=Rise((Time.unscaledTime-aimPointer.t0)*3.8f);
+                        var core=p+Vector3.up*(.22f*gather);
+                        EnergyOrb(core,.066f+.18f*gather,color,Time.time*3,1,true);
+                        for(int j=0;j<9;j++)
+                        {
+                            float u=Mathf.Repeat(Time.time*1.8f+j/9f,1);
+                            var fly=core+(Radial(j*2.4f+u*1.8f)+Vector3.up*Mathf.Sin(j*7.31f))*(.67f*(1-u));
+                            magicFx.Sprite(fly,Opacity(color,Mathf.Sin(Mathf.PI*u)),.12f,.12f);
+                        }
+                    }
+                    else if(local && s>0 && s<3 && !fire)
+                        EnergyOrb(p,.076f+.012f*Mathf.Sin(Time.time*4+s),color,Time.time+s,.78f,false);
                 }
                 if(!emit || (!local && (s+moteSerial)%3!=0) || !charge && s>=3 && seed<.70f) continue;
                 int count=charge?3:1;
@@ -133,6 +208,10 @@ namespace AsciiHero
 
         void Enchantments(float time)
         {
+            float active=Mathf.Max(Mathf.Max(protectionTime,hasteTime),Mathf.Max(boostTime,powerTime));
+            if(active>0 && !dashShifted)
+                BuffAura(pos,time,active,SpellTint(active==powerTime?Spell.Fury:active==hasteTime?Spell.Haste:
+                    active==boostTime?Spell.Focus:protection>=1?Spell.Veil:Spell.Ward));
             if(protectionTime>0)
             {
                 var c=SpellTint(protection>=1?Spell.Veil:Spell.Ward);
@@ -159,7 +238,7 @@ namespace AsciiHero
             {
                 var c=SpellTint(elementSpell);
                 var p=pos+Vector3.up*1.32f+Radial(time*2.8f)*.85f;
-                magicFx.Sprite(p,c,.52f,.52f);
+                EnergyOrb(p,.195f,c,time*4,Mathf.Clamp01(elementTime*3),true);
                 for(int j=1;j<=12;j++)
                 {
                     float f=j/12f;

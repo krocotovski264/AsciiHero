@@ -53,7 +53,7 @@ namespace AsciiHero
                 bool ready=limbs[i] && left<=0;
                 Rune(rect,38,Ink);
                 Rune(rect,37,ready?tint:Rule);
-                Rune(Centred(rect.center,rect.width*.64f),(int)item.Magic,ready?tint:new Color(.46f,.43f,.55f,.5f));
+                Rune(Centred(rect.center,rect.width*.64f),ArmourBook.Icon(item.Magic),ready?tint:new Color(.46f,.43f,.55f,.5f));
                 if(!ready) GearLabel(rect,limbs[i]?Mathf.CeilToInt(left).ToString():"×",18,Paper);
                 else if(comboTime>0 && (CurrentLink(item.Magic)!=SpellLink.Single ||
                     item.Magic==Spell.Life && Element(previousSpell) || previousSpell==Spell.Life && Element(item.Magic)))

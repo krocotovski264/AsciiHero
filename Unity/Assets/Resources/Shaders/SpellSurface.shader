@@ -82,10 +82,10 @@ Shader "AsciiHero/SpellSurface"
                     {
                         float x=d.x+(n.g-.5)*(.35+q.y*1.35);
                         half heat=saturate(1.02-abs(x)*1.22-q.y*.93+(m-.5)*1.32+(n.r-.5)*.8);
-                        mask=smoothstep(.04,.31,heat)*smoothstep(0,.14,q.y)*(1-smoothstep(.72,1,q.y))*(1-smoothstep(.64,1,abs(d.x)));
-                        col=lerp(half3(.57,.033,.005),half3(1.65,.32,.017),smoothstep(.06,.48,heat));
-                        col=lerp(col,half3(2.4,1.76,.52),smoothstep(.44,.91,heat));
-                        opacity=.72;
+                        mask=smoothstep(.04,.31,heat)*smoothstep(0,.29,q.y+(n.g-.5)*.24)*(1-smoothstep(.72,1,q.y))*(1-smoothstep(.64,1,abs(d.x)));
+                        col=lerp(half3(.57,.033,.005),half3(1.26,.158,.005),smoothstep(.06,.48,heat));
+                        col=lerp(col,half3(1.63,.88,.17),smoothstep(.53,1,heat));
+                        opacity=.89;
                     }
                     else
                     {
@@ -103,20 +103,95 @@ Shader "AsciiHero/SpellSurface"
                 {
                     half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,float2(q.x*3+phase,q.y*.43-_Time.y*.7)).rg;
                     half wave=q.y+(n.r-.5)*.38;
-                    mask=smoothstep(0,.31,q.y)*(1-smoothstep(.68,1,q.y));
-                    half foam=smoothstep(.57,.78,wave+n.g*.18);
-                    col=lerp(col*half3(.18,.48,.78),half3(1.33,1.76,1.89),foam);
+                    mask=smoothstep(0,.47,q.y)*(1-smoothstep(.78,1,q.y))*(.44+.56*n.r);
+                    half foam=smoothstep(.69,.94,wave+n.g*.18);
+                    half spray=exp2(-37*abs(wave+.24*n.g-.59));
+                    mask*=.61+.56*n.g;
+                    col=lerp(col*half3(.11,.38,.72),half3(.86,1.31,1.48),foam)+spray*.56;
                     opacity=.56;
                 }
                 else if(kind<5.5) // opaque facets
                 {
                     opacity=.96;
                 }
-                else // leaf silhouette and midrib
+                else if(kind<6.5) // leaf silhouette and midrib
                 {
                     mask=1-smoothstep(.73,1,abs(d.x)+d.y*d.y);
                     col*=.68+exp2(-abs(d.x)*14);
                     opacity=.8;
+                }
+                else if(kind<7.5) // curved, scrolling shell with a hot filament and a dark interior
+                {
+                    float z=sqrt(saturate(1-r2));
+                    float2 sphere=d/(1+z);
+                    float2 drift=float2(phase+_Time.y*.26,-_Time.y*.18);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,sphere*.73+drift).rg;
+                    half m=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,sphere*.54-drift+(n-.5)*.49).g;
+                    float arc=abs(m-.51+.32*(n.r-.5));
+                    half plasma=exp2(-86*arc)+.38*exp2(-16*arc);
+                    half rim=exp2(-29*abs(r2-.86+(n.g-.5)*.14));
+                    half spark=exp2(-15*r2);
+                    half body=1-smoothstep(.86,1,r2);
+                    mask=body;
+                    col=col*(.08+plasma*1.07+rim*1.83+spark*.8)+half3(1,.96,.89)*(plasma*plasma*.22+spark*1.38+rim*.24);
+                    opacity=.91;
+                }
+                else if(kind<8.5) // flow along an unwrapped curved strip
+                {
+                    float2 st=float2(q.x*1.37-_Time.y*1.41+phase,q.y*.36+phase);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st).rg;
+                    half k=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st*float2(.54,1.21)+n*.18+_Time.y*.35).g;
+                    float offset=d.y+.58*(n.r-.5)+.37*(k-.5);
+                    half filament=exp2(-41*abs(offset));
+                    half side=exp2(-33*abs(offset-.39+.32*(k-.5)));
+                    half veil=exp2(-4*abs(offset))*smoothstep(.56,1.28,n.g+k);
+                    mask=(filament+side*.52+veil*1.34)*(1-smoothstep(.61,1,abs(d.y)));
+                    col=col*(1.12+filament*1.41)+half3(.85,.89,1)*filament*.85;
+                    opacity=.44;
+                }
+                else if(kind<9.5) // rotating engraved circles on the floor
+                {
+                    float radius=length(d);
+                    float angle=atan2(d.y,d.x+.00001)+phase;
+                    float teeth=abs(frac(angle*3.81971863)-.5);
+                    float cut=abs(frac(angle*.95492966)-.5);
+                    half rim=exp2(-135*abs(radius-.91));
+                    half ticks=(1-smoothstep(.016,.043,teeth))*smoothstep(.72,.76,radius)*(1-smoothstep(.82,.85,radius));
+                    half mark=exp2(-111*abs(abs(radius-.79)+cut*.72-.091));
+                    half band=exp2(-117*abs(radius-.66))*(1-smoothstep(.35,.47,cut));
+                    mask=rim+ticks*.79+mark+band+.25*exp2(-8*abs(radius-.79));
+                    mask*=1-smoothstep(.93,.99,radius);
+                    col*=1.1+rim*.57;
+                }
+                else if(kind<10.5) // short diffraction spikes only at peak energy
+                {
+                    float2 a=abs(d);
+                    mask=(exp2(-72*a.y-4*a.x)+exp2(-84*a.x-6*a.y)+.41*exp2(-8*r2))*saturate(1-r2);
+                    col=lerp(col,half3(1,1,.95),exp2(-32*r2))*1.93;
+                }
+                else if(kind<11.5) // turbulent outward front, broken aftershock and fading embers
+                {
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,q*1.36+phase).rg;
+                    float radial=length(d);
+                    float edge=radial-.83+(n.r-.5)*.16+(n.g-.5)*.066;
+                    half rim=exp2(-63*abs(edge));
+                    half wake=exp2(-8*abs(edge+.096))*smoothstep(.35,.79,n.g);
+                    mask=(rim+wake*.86+exp2(-108*abs(edge+.15))*n.r)*(1-smoothstep(.87,1,radial));
+                    col=col*1.3+half3(.81,.8,.67)*rim*.74;
+                    opacity=.41;
+                }
+                else // vortex mouth. Swirl the UVs faster near the centre.
+                {
+                    float radius=length(d);
+                    float spin=phase*1.53-5.8*radius;
+                    float2 pos=float2(dot(d,float2(cos(spin),sin(spin))),dot(d,float2(-sin(spin),cos(spin))));
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,pos*.62+phase*.16).rg;
+                    half band=abs(radius-.79+(n.r-.5)*.24);
+                    half fire=exp2(-14*band)*(.49+n.g)+exp2(-65*abs(band-.091))*.64;
+                    half edge=exp2(-81*abs(radius-.73));
+                    col=col*(.033+n.r*.17+fire*1.72+edge)+half3(1,.69,.97)*edge*.77;
+                    mask=1-smoothstep(.82,1,radius);
+                    opacity=.99;
                 }
                 fade=saturate(fade*mask);
                 return half4(col*fade,opacity*fade);

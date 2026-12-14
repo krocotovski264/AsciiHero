@@ -7,7 +7,7 @@ namespace AsciiHero
     // character glyphs. No particle GameObjects, lights or camera copies.
     internal sealed class SpellMesh
     {
-        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf }
+        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal }
         const int Capacity=12288;
         readonly List<Vector3> positions=new List<Vector3>(Capacity);
         readonly List<Vector4> uv=new List<Vector4>(Capacity);
@@ -103,6 +103,15 @@ namespace AsciiHero
             if(n+4>Capacity) return;
             Vertex(a,start,u,0,brush,phase);Vertex(b,end,v,0,brush,phase);
             Vertex(c,end,v,1,brush,phase);Vertex(d,start,u,1,brush,phase);
+            indices.Add(n);indices.Add(n+1);indices.Add(n+2);
+            indices.Add(n);indices.Add(n+2);indices.Add(n+3);
+        }
+        internal void Tile(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint,Brush brush,float phase,float u,float v,float step)
+        {
+            int n=positions.Count;
+            if(n+4>Capacity) return;
+            Vertex(a,tint,u-step,v-step,brush,phase);Vertex(b,tint,u,v-step,brush,phase);
+            Vertex(c,tint,u,v,brush,phase);Vertex(d,tint,u-step,v,brush,phase);
             indices.Add(n);indices.Add(n+1);indices.Add(n+2);
             indices.Add(n);indices.Add(n+2);indices.Add(n+3);
         }

@@ -65,6 +65,7 @@ namespace AsciiHero
             internal SpellLink link;
             internal SpellArea area;
             internal Vector3 origin,centre;
+            internal Vector3? release;
             internal Vector2 dir;
             internal bool valid;
         }
@@ -117,6 +118,7 @@ namespace AsciiHero
                 {
                     if(h==null || !h.Live(now) || !Inside(ratMaze.area.ToWorld(h.at))) continue;
                     if(preview) { MarkSpellTarget(ratMaze.area.ToWorld(h.at),CastTint(shot));continue; }
+                    ContactFlash(shot,ratMaze.area.ToWorld(h.at));
                     h.life=Mathf.Max(0,h.life-damage);
                     h.Interrupt(now);
                     var pack=ratMaze.warrens[h.id];
@@ -135,7 +137,7 @@ namespace AsciiHero
                     int before=f.hp;
                     if(damage>0) HitStoryFoe(f,shot.origin,damage);
                     if(stun>0) f.stagger=Mathf.Max(f.stagger,stun*(f.Boss?.3f:1));
-                    if(stun>0 || f.hp<before) count++;
+                    if(stun>0 || f.hp<before) {ContactFlash(shot,f.p);count++;}
                 }
             }
             else if(field!=null && loc==field)
@@ -144,6 +146,7 @@ namespace AsciiHero
                 {
                     if(dummy.root==null || dummy.dead>0 || !Inside(dummy.p+field.origin)) continue;
                     if(preview) { MarkSpellTarget(dummy.p+field.origin,CastTint(shot));continue; }
+                    ContactFlash(shot,dummy.p+field.origin);
                     if(damage>0) DummyDamage(dummy,damage);
                     dummy.cd=Mathf.Max(dummy.cd,stun);count++;
                 }
@@ -229,6 +232,8 @@ namespace AsciiHero
             }
             previousSpell=magic;comboTime=4;
             kit.cooldown[slot]=skill.cooldown;
+            var joint=hero.human?.Bone(auraBones[slot]);
+            if(joint!=null) shot.release=joint.position+Vector3.up*(slot==0?.38f:.22f);
             int hits=EmitCast(shot);
             Repair(heal+hits*shot.area.drain);
             player.PokeIdle();

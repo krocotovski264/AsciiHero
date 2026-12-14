@@ -19,11 +19,11 @@ namespace AsciiHero
         Color magicColor;
         static readonly Color CancelTint=Mats.Hex(0xff6566);
         static readonly uint[] spellColors={
-            0xffffff,0xbc96ff,0xffdb94,0x83d6ff,0xffc279,0xff753e,0x8bf6de,
-            0xffe399,0xc0a1ff,0xffcc67,0x93f396,0x58c9ff,0x75f5de,
+            0xffffff,0xbc96ff,0xffdb94,0x61beff,0xff5124,0x52f7cd,0xffc279,
+            0xffe399,0x9b58ff,0xffcc67,0x93f396,0x26baff,0x75f5de,
             0xaba8ed,0xc8ee72,0xe3b664,0xffab5d,0xe5a46f,0xff5d42,
             0xc3eb72,0xff7764,0xff9a52,0x90f4c9,0x8be66f,0xc7ee76,
-            0xc993ff,0xfc73cc,0xe4ccff,0x70ffcf,0xffecb8,0x82c4ff
+            0xae66ff,0xf3469c,0xe4ccff,0x70ffcf,0xffecb8,0x5495ff
         };
         static Color SpellTint(Spell s)=>Mats.Hex(spellColors[(int)s]);
         static Color CastTint(SpellCast s)=>s.link==SpellLink.Steam?Mats.Hex(0xd5e9ff):
@@ -38,6 +38,7 @@ namespace AsciiHero
             StopAim();
             magicUntil=0;magicBanner=null;
             ResetMotes();
+            System.Array.Clear(contacts,0,contacts.Length);
             System.Array.Clear(spellWaves,0,spellWaves.Length);
         }
         void PlayMagic(SpellCast shot)

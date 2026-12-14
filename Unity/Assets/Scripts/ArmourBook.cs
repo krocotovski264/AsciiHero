@@ -52,14 +52,17 @@ namespace AsciiHero
             new Suit("bone","Некро","Некромантия · крайне редкая",0xcfabef,12,8,3,6,6,4,4,3,Spell.Harvest,Spell.Drain,Spell.Bone),
             new Suit("other","Иномирье","Стихии · время",0x6adfba,13,5,5,7,4,5,6,3,Spell.Time,Spell.Star,Spell.Tempest)
         };
+        // Preserve the spell IDs used by LAN. The icon atlas is in equipment
+        // order (head, left, right), unlike the dragon's spell IDs.
+        internal static int Icon(Spell s)=>s==Spell.Iron?4:s==Spell.Fire?5:s==Spell.Wind?6:(int)s;
         internal static readonly Invocation[] Skills={
             new Invocation("","",0),
             new Invocation("Ужас","Оцепенение врагов в радиусе 4 м на 2 с.",16),
             new Invocation("Концентрация","Скорость атак +40% на 5 с.",13),
             new Invocation("Разрыв мысли","12 урона в секторе и ошеломление на 1 с.",10),
-            new Invocation("Железная чешуя","Входящий урон −55% на 5 с.",19),
             new Invocation("Пламя","18 урона в секторе перед героем.",12),
             new Invocation("Порыв","8 урона в секторе и скорость движения +45% на 4 с.",10),
+            new Invocation("Железная чешуя","Входящий урон −55% на 5 с.",19),
             new Invocation("Молитва","Восстанавливает по 22 ед. прочности.",21),
             new Invocation("Гравитация","Удерживает врагов в выбранной зоне на 2,5 с.",17),
             new Invocation("Суд","15 урона в зоне и усиление атак на 4 с.",15),
