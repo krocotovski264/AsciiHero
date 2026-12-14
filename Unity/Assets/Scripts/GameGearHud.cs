@@ -98,7 +98,7 @@ namespace AsciiHero
             var spell=aimingItem.Magic;
             float pitch=spell==Spell.Gravity || spell==Spell.Stone || spell==Spell.Dread ? .78f :
                 spell==Spell.Life || spell==Spell.Wind || spell==Spell.Shock ? 1.18f : 1;
-            sfx.Charge(Time.unscaledTime-aimPointer.t0>.10f && !InCircle(CancelKey,aimPointer.pos),pitch);
+            sfx.Charge(Time.unscaledTime-aimPointer.t0>.10f && !InCircle(CancelKey,aimPointer.pos),spell,pitch);
         }
         void OnApplicationFocus(bool focused) { if(!focused) StopAim(); }
         bool BeginSkill(Pointer p)

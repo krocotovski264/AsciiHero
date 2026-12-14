@@ -45,13 +45,36 @@ namespace AsciiHero
         }
         public bool Has(string g) { return groups.ContainsKey(g); }
 
+        static string ChargeCue(Spell spell)
+        {
+            switch(spell)
+            {
+                case Spell.Fire: case Spell.Fury: case Spell.Frenzy:
+                    return "spellChargeFire";
+                case Spell.Water:
+                    return "spellChargeWater";
+                case Spell.Wind: case Spell.Tempest: case Spell.Haste: case Spell.Hunt: case Spell.Veil:
+                    return "spellChargeWind";
+                case Spell.Stone: case Spell.Snare: case Spell.Thorns: case Spell.Vines: case Spell.Bash: case Spell.Bone: case Spell.Roar: case Spell.Iron:
+                    return "spellChargeEarth";
+                case Spell.Dread: case Spell.Harvest: case Spell.Drain: case Spell.Ambush:
+                    return "spellChargeDark";
+                case Spell.Shock: case Spell.Gravity: case Spell.Time: case Spell.Star: case Spell.Judgement:
+                    return "spellChargeArc";
+                default: return "spellCharge";
+            }
+        }
+
         // A held cast winds up once. Cancelling must never play a release.
-        internal void Charge(bool active,float pitch=1)
+        internal void Charge(bool active,Spell spell=Spell.None,float pitch=1)
         {
             if(charge==null || charging==active) return;
             charging=active;
             if(active)
             {
+                if(!groups.TryGetValue(ChargeCue(spell),out var variants))
+                    variants=groups["spellCharge"];
+                charge.clip=variants[0];
                 charge.pitch=pitch;
                 charge.volume=.35f;
                 charge.Play();

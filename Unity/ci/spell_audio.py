@@ -1,322 +1,297 @@
-"""Rebuild original AsciiHero spell cues with Python 3, numpy, scipy and ffmpeg.
-No input samples. Timings in seconds from CastSurface, before pitch jitter.
+"""Offline stereo spell mixes. Game builds use the baked OGGs and never run this.
+Usage: python Unity/ci/spell_audio.py /path/to/unpacked-packs [cue ...]
+Requires numpy, scipy, ffmpeg with libvorbis. Supply these unmodified packs under
+the indicated subdirectories (nested folders are fine). Attribution and license
+links are also in the game's developer screen. All clips are edited and layered.
+
+jc   JC Sounds, Fantasy SFX Pack Vol 1 (CC BY 4.0)
+     https://opengameart.org/content/jc-sounds-fantasy-sfx-pack-vol-1
+gq   Gregor Quendel, Free Cinematic Sound Effects (CC BY 4.0)
+     https://opengameart.org/content/free-cinematic-sound-effects
+sp   SpritePilot, Magic WAV set (CC0)
+     https://spritepilot.com/free-game-assets/sound-effects/magic
+spl  ezwa, edited by qubodup, 6 Short water splashes (CC0)
+     https://opengameart.org/content/6-short-water-splashes
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/
 """
 from pathlib import Path
-import re
+from functools import lru_cache
+import sys
 import subprocess
 import uuid
 import numpy as np
 from scipy import signal
 
-RATE = 32000
-TAU = np.pi * 2
-ROOT = Path(__file__).resolve().parents[1] / 'Assets'
-OUT = ROOT / 'Resources' / 'Sounds'
-OUT.mkdir(exist_ok=True)
-bank = (ROOT / 'Scripts/ArmourBook.cs').read_text().split('enum Spell {')[1].split('}')[0]
-names = re.findall(r'\w+', bank)[1:] + ['Steam', 'Torrent', 'Mud', 'Wisp', 'Ember', 'Charge']
+SR = 44100
+OUT = Path(__file__).resolve().parents[1] / 'Assets/Resources/Sounds'
+
+# Fragments are unique within each pack. No mixing or filtering on the phone.
+assets = {
+    'jc': dict(fire='Fireball Launch_01', burst='Fireball Impact_02', flame='Fireball_Hold',
+               ignite='Fireball_Buildup', flare='Fireball Launch_03', blaze='Fireball Impact_01',
+               voltage='Electric Spell_Buildup', arc='Electric Spell_Launch_02',
+               bolt='Electric Spell_Hit_01', spark='Electric Spell_Hit_03',
+               drain='Mana Drain_Start', leech='Mana Drain_End', chant='Dark Necromancy',
+               chimeheal='Healing Chime_01', sacred='Healing Chime_02', shield='Shield_Activation_01',
+               armour='Shield_Activation_02', inward='Teleport_In', outward='Teleport_Out',
+               frost='Ice Spell_Buildup', shard='Projectile_Impact_01', shatter='Projectile_Impact_03',
+               ice='Projectile_Launch_01', spear='Projectile_Launch_03'),
+    'gq': dict(boom='Impacts - Complex', airy='Burst Evolving', sizzle='Short - Swoosh',
+               gale='Winds - Swoosh', ripple='Glitch Ripples', crystal='Ice - Sequences 01',
+               crack='Ice - Sequences 02', crush='Ice - Sequences 15', strike='Elements - Impact',
+               lock='Elements - Mechanism', gears='Sequences - Mechanisms', wood='Creaking',
+               leaf='Plastic - Elements - Sfx', rip='Ripping', splash='Liquid',
+               gravel='Rocks - Sequences 02', boulder='Rocks - Sequences 24', grind='Rocks - Elements',
+               chime='AlienChime', ripple2='Aquapur', aura='Bowl_Cybin',
+               whip='Chaoswhip', bells='PrettyScape', ghost='Noids',
+               fall='Gourd_Scramble', pop='Science_07'),
+    'sp': {k:k+'.wav' for k in ('spell-cast','wind-spell','curse','buff','debuff','heal',
+                                'lightning','portal','magic-shield','earth-spell','potion',
+                                'poison','summon','fireball','teleport')},
+    'spl': {f'drop{i}':f'splash-0{i}' for i in [1,3,4,6]}
+}
 
 
-def noise(t, low, high):
-    sos = signal.butter(2, [low, high], btype='bandpass', fs=RATE, output='sos')
-    n = signal.sosfilt(sos, rng.normal(size=t.size))
-    return n / max(.0001, n.std())
+def index_files(root):
+    paths = {}
+    for folder, table in assets.items():
+        files = [p for p in (root/folder).rglob('*') if p.suffix in ('.wav','.flac','.mp3') and not p.name.startswith('.')]
+        for key, fragment in table.items():
+            found = [p for p in files if (p.name==fragment if folder=='sp' else fragment in p.name)]
+            if len(found)!=1:
+                raise ValueError((folder, fragment, found))
+            if key in paths:
+                raise ValueError(key)
+            paths[key]=found[0]
+    return paths
 
 
-def unit(d):
-    return np.arange(round(d * RATE)) / RATE
+# Entries: source, delay, relative dB, speed, source offset, duration, pan.
+# Negative speed reverses only the selected excerpt.
+# Bass accents: delay, final pitch, level, length. Times match CastSurface.
+cues = {
+ 'Gravity': ([
+    ('teleport',0,-2,1.94,.18,.27), ('inward',.17,-2,1.17), ('fall',.18,-3,1.09),
+    ('crystal',.255,-2,1.42,.03,.52,-.32), ('potion',.25,-8,1.23,.32,.49,.35),
+    ('chime',.29,-10,1.78,0,.49), ('voltage',.41,-5,-1.89,.09,.38),
+    ('strike',.768,0,.81), ('shatter',.794,-1,.88), ('outward',.845,-7,.67),
+    ('crack',.84,-5,.87,.1,.79,.43), ('pop',1.31,-8,.69)],
+    [(.19,65,.53,.45),(.78,44,.88,1.18)]),
+ 'Fire': ([
+    ('fire',0,-1,1.34,.19), ('boom',.063,0,.99), ('flame',.23,-8,.74,.15,.98,.15),
+    ('sizzle',.09,-3,1.69,.2,.98,-.25), ('airy',.19,-5,.86,.27,1.43)],
+    [(.098,53,.75,.91)]),
+ 'Water': ([
+    ('drop1',0,-3,.58), ('splash',.024,-1,.79), ('ice',.07,-5,1.42),
+    ('shard',.374,0,.73), ('crack',.39,-2,.93,.12,1.04,-.31),
+    ('shatter',.53,-3,1.13,0,1.23,.42), ('drop4',.66,-6,.74), ('heal',.52,-13,1.66)],
+    [(.053,84,.37,.48),(.38,54,.68,.85)]),
+ 'Wind': ([
+    ('spell-cast',0,-2,1.67,.17,.74,-.45), ('wind-spell',.077,0,1.46,.08,.91,.46),
+    ('gale',.11,-6,1.8,.18,.84), ('whip',.097,-9,1.13,.14,.59)],
+    [(.14,77,.49,.43)]),
+ 'Tempest': ([
+    ('wind-spell',0,0,.85,0,1.64,-.14), ('lightning',.107,-4,.71,0,1.84),
+    ('gale',.04,-4,.84,.76,1.41,.4), ('spell-cast',.43,-3,.92,0,1.21,-.5),
+    ('spark',.643,-8,.66), ('airy',.75,-6,1.41,.12,1.03)],
+    [(.145,49,.69,.79),(.68,57,.48,.72)]),
+ 'Star': ([
+    ('spear',0,-3,1.53), ('boom',.132,-1,1.21), ('strike',.20,-3,1.43),
+    ('crush',.26,-3,1.11,0,1.17), ('bells',.183,-10,1.14,0,1.24),
+    ('gravel',.26,-7,1.04,.52,.86,.33)],
+    [(.14,52,.73,.77),(.271,69,.5,.75)]),
+ 'Shock': ([
+    ('arc',0,-1,1.58,.1), ('bolt',.04,-3,.97,0,.51,-.47),
+    ('spark',.184,-2,1.2,0,.63,.46), ('lightning',.179,-1,1.04),
+    ('voltage',.056,-5,1.61,.12,.58), ('ripple2',.27,-8,1.43,.2,.46)],
+    [(.064,81,.5,.39),(.208,49,.7,.98)]),
+ 'Stone': ([
+    ('boulder',0,-2,1.2,.11,1.96), ('earth-spell',.052,0,.8), ('gravel',.125,-1,.73,0,1.54),
+    ('crush',.11,-3,.69,0,.81), ('strike',.254,-6,.62), ('grind',.31,-7,.88,.53,1.2)],
+    [(.074,48,.84,1.2),(.26,69,.43,.69)]),
+ 'Ward': ([
+    ('shield',0,0,1.37), ('magic-shield',.146,-5,.97), ('heal',.32,-8,.67),
+    ('summon',0,-4,1.5,.25), ('chime',.23,-12,.75,0,.84)],
+    [(.19,65,.58,.82)]),
+ 'Harvest': ([
+    ('chant',0,-2,1.12,.34,1.45), ('curse',0,-2,1.25,0,1.25),
+    ('drain',.326,-2,1.26), ('leech',.63,-3,.79), ('ghost',.54,-8,-1.1,0,.74),
+    ('portal',.33,-5,1.33,.4,1.46)],[(.65,46,.71,1.03)]),
+ 'Life': ([
+    ('heal',0,-3,1), ('chimeheal',0,0,1.82,.74,2.1), ('drop3',.137,-10,1.24),
+    ('bells',.19,-9,.76,0,1.54), ('buff',.22,-9,.7)],[(.173,82,.35,.77)]),
+ 'Time': ([
+    ('gears',0,-3,1.6,.01,1.04), ('inward',.85,-5,.95), ('fall',.932,-1,1.35),
+    ('teleport',.121,-4,-1.22,.21,.79), ('chime',.88,-9,.7,0,1.38)]
+    + [('lock',.93*(1-(1-i/11)**1.6),-1-i*.47,1.21+i*.095,.022,.091,(-1)**i*.52) for i in range(11)],
+    [(.934,55,.74,.87)]),
+ 'Vines': ([
+    ('wood',0,0,.97,0,1.4), ('rip',.127,-5,1.53,.1,.58,-.34),
+    ('grind',.13,-1,1.31,.23,1.33), ('leaf',.258,-2,.85), ('earth-spell',.08,-7,.82)],
+    [(.117,78,.52,.75)]),
+ 'Dread': ([
+    ('chant',0,0,.81,2.09,1.77), ('curse',0,-2,.84,.1,1.54),
+    ('ghost',.07,-3,.83), ('aura',.012,-8,.77,.71,1.46)],[(.129,42,.69,1.27)]),
+ 'Iron': ([
+    ('armour',0,0,1.27,.063), ('strike',.167,-1,1.14), ('gears',.232,-5,1.56,0,.6),
+    ('magic-shield',.137,-9,.55)],[(.178,68,.71,.83)]),
+ 'Bash': ([
+    ('airy',0,-4,2.09,.49,.67), ('strike',.095,0,1.05), ('wood',.146,-6,1.48),
+    ('boulder',.094,-4,1.16,.65,.82)],[(.102,59,.84,.72)]),
+ 'Focus': ([
+    ('summon',0,0,1.6,.43), ('buff',.005,-5,1.12), ('shield',.045,-5,1.54,.18),
+    ('heal',.209,-8,1.21,.18,1.2)],[(.14,98,.32,.51)]),
+ 'Haste': ([
+    ('spell-cast',0,0,1.56,.12,.72,-.29), ('teleport',.03,-4,1.73,.26,.81,.39),
+    ('buff',.144,-4,.91), ('outward',.173,-9,1.29)],[(.091,96,.37,.47)]),
+ 'Judgement': ([
+    ('sacred',0,-2,1.84,1.21), ('lightning',.027,-3,1.25), ('armour',.017,-2,1.32,.19),
+    ('boom',.117,-2,1.51), ('heal',.14,-8,1.03)],[(.068,53,.71,1.03)]),
+ 'Frenzy': ([
+    ('bolt',0,-4,.61), ('chant',0,-4,1.51,1.2,1.16), ('rip',.076,-3,1.29,.3,.81),
+    ('blaze',.072,0,1.28), ('ripple',.145,-6,1.49,.53,.86)],
+    [(.08,71,.66,.68),(.385,62,.44,.55)]),
+ 'Prayer': ([
+    ('heal',0,0,.8), ('summon',0,-4,1.22,.24), ('sacred',.036,-3,1.19,1.32),
+    ('aura',.15,-12,.89,.34,1.68)],[(.19,66,.37,1.01)]),
+ 'Veil': ([
+    ('ghost',0,-2,1.17), ('debuff',0,-1,.82), ('wind-spell',.055,-4,-.79,.09,1.29),
+    ('portal',.25,-6,1.8,1.02,1.33)],[(.076,72,.4,.73)]),
+ 'Snare': ([
+    ('lock',0,-4,.8,0,.34), ('grind',.021,-1,1.48,.65,1.06),
+    ('wood',.112,0,1.34,.14,1.35), ('leaf',.23,-5,1.12), ('rip',.146,-8,.91,0,.72)],
+    [(.16,69,.58,.79)]),
+ 'Ambush': ([
+    ('outward',0,-2,.78), ('whip',.004,0,.78,0,1.2), ('ghost',.08,-5,1.29),
+    ('spell-cast',.029,-4,1.46,.2)],[(.084,59,.58,.64)]),
+ 'Roar': ([
+    ('chant',0,0,.55,1.08,1.41), ('aura',0,-3,.68,.26,1.18), ('boulder',.07,-1,.72,.5,1.52),
+    ('gale',0,-7,.85,.82,1.28), ('grind',.04,-4,.67,0,1.01)],
+    [(.078,48,.72,1.15),(.282,58,.38,.69)]),
+ 'Thorns': ([
+    ('crush',.065,-2,1.18,0,.83), ('wood',.128,-2,1.44,.35,1.24),
+    ('leaf',.015,0,.98), ('spear',.075,-7,1.23), ('gravel',.12,-6,1.27,.29,1.14)],
+    [(.095,62,.56,.83)]),
+ 'Fury': ([
+    ('ignite',0,0,1.45,.19), ('blaze',.161,-2,1.21), ('chant',.07,-5,.87,3.8,1.34),
+    ('sizzle',.018,-2,1.26,.14), ('flame',.27,-8,.68,.61,1.07)],[(.2,61,.64,.91)]),
+ 'Hunt': ([
+    ('wind-spell',0,-1,1.67,.17), ('leaf',.053,-3,.76), ('buff',.12,-6,.79),
+    ('heal',.13,-7,1.5), ('summon',.025,-3,1.36,.41)],[(.158,86,.49,.76)]),
+ 'Bone': ([
+    ('crush',.021,0,.85,0,1.09), ('wood',.117,-1,1.28,.01,.68),
+    ('shard',.174,-4,.58), ('chant',.023,-6,1.22,.5,1.44), ('gravel',.29,-6,.82,.24,.89)],
+    [(.09,54,.71,.95)]),
+ 'Drain': ([
+    ('drain',0,-1,1.53,.21), ('portal',0,-3,1.32,.35,1.55),
+    ('leech',.48,0,1.26), ('drop6',.475,-6,.72), ('curse',.112,-4,1.06,0,1.19)],
+    [(.516,58,.69,.92)]),
+ 'Torrent': ([
+    ('flare',0,0,1.48,.15), ('airy',.016,-2,1.45,.1,1.37), ('burst',.164,-2,.79),
+    ('gale',.02,-4,1.13,1.28,1.26), ('boom',.278,-1,1.36), ('flame',.38,-8,.94,0,1.09)],
+    [(.163,55,.66,.71),(.337,45,.55,.92)]),
+ 'Steam': ([
+    ('frost',0,-3,1.4,.16), ('gale',.05,-2,1.43,.2,1.46), ('sizzle',.015,0,1.35,.07),
+    ('drop6',.153,-5,.99), ('debuff',.132,-7,.88)],[(.13,77,.49,.65)]),
+ 'Mud': ([
+    ('earth-spell',0,0,.94), ('drop1',.04,-2,.52), ('poison',.146,-5,.65),
+    ('gravel',.193,-3,.72,.33,1.44), ('splash',.27,-4,.7)],[(.146,48,.64,.96)]),
+ 'Ember': ([('flare',0,-2,1.54,.26),('sizzle',.019,0,1.51,.19),('flame',.23,-4,.86,0,1.04)],[(.107,65,.48,.57)]),
+ 'Wisp': ([('drop3',0,-4,.84),('splash',0,-1,1.24),('heal',.14,-6,1.23),('spell-cast',0,-2,1.15,.095)],[(.117,72,.38,.52)]),
+ 'Charge': ([('summon',0,0,1.58,.26,.74),('heal',.02,-10,1.26,.01,.71)],[]),
+ 'ChargeFire': ([('ignite',0,0,1.42,.125,.74),('airy',0,-2,1.61,.15,.74)],[]),
+ 'ChargeWater': ([('frost',0,-2,1.51,.071,.74),('drop4',0,-5,1.42,.05,.74),('summon',0,-4,1.61,.36,.74)],[]),
+ 'ChargeWind': ([('wind-spell',0,0,-1.45,.26,.74),('spell-cast',0,-4,1.52,.04,.74)],[]),
+ 'ChargeEarth': ([('grind',0,-3,.98,.22,.74),('earth-spell',0,0,-1.42,.15,.74)],[]),
+ 'ChargeDark': ([('curse',0,-3,.92,.19,.74),('chant',0,0,-1.23,1.18,.74),('portal',0,-3,1.45,.07,.74)],[]),
+ 'ChargeArc': ([('voltage',0,-2,1.85,.024,.74),('teleport',0,0,1.49,.18,.74)],[])
+}
 
 
-def layer(at, y, pan=0):
-    i = round(at * RATE)
-    n = min(len(y), len(bus)-i)
-    if n <= 0:
-        return
-    y[:min(32, n)] *= np.linspace(0, 1, min(32, n))
-    y[n-min(140, n):n] *= np.linspace(1, 0, min(140, n))
-    bus[i:i+n] += y[:n, None] * np.sqrt([1-pan, 1+pan])
+@lru_cache(None)
+def decode(path):
+    data = subprocess.check_output(['ffmpeg','-loglevel','error','-i',str(path),'-t','8',
+                                    '-ac','2','-ar',str(SR),'-f','f32le','-'])
+    return np.frombuffer(data,'<f4').reshape(-1,2)
 
 
-def tone(at, d, f, end, vol, decay=4, pan=0, slide=4, attack=.002, grit=0):
-    t = unit(d)
-    x = t/d
-    pitch = end+(f-end)*np.exp(-slide*x)
-    phase = TAU/RATE*np.cumsum(pitch)
-    y = np.sin(phase + grit*np.sin(phase*1.407)*np.exp(-4*x))
-    layer(at, y * vol * np.exp(-x*decay) * np.minimum(1, t/attack), pan)
+def band(x, lo, hi):
+    return signal.sosfilt(signal.butter(2,[lo,hi],fs=SR,btype='bandpass',output='sos'),x,axis=0)
 
 
-def wash(at, d, lo, hi, vol, peak=.12, pan=0, rough=0):
-    t = unit(d)
-    x = t/d
-    env = np.where(x < peak, x/peak, (1-x)/(1-peak))
-    y = noise(t, lo, hi)*env**2
-    if rough:
-        y *= .62 + .38 * noise(t, 6, rough)
-    layer(at, y*vol, pan)
+def peak_rms(x):
+    # 100 ms window keeps isolated transients from overpowering sustained beds.
+    hop = SR//20
+    a = np.pad(x,((0,hop-len(x)%hop),(0,0))).reshape(-1,hop,2)
+    return np.sqrt(np.convolve(np.mean(a*a,axis=(1,2)),[.5,.5]).max())
 
 
-def rush(at, d, amp, up=False, pan=0):
-    # Overlapping moving resonances, with faster high-frequency transients.
-    for j in range(7):
-        u = j/6
-        f = 75 * 1.86**(j if up else 6-j)
-        wash(at+d*u*.53, d*(.47+.2*u), f, f*2.15, amp*(.30+.7*np.sin(np.pi*u)),
-             .63 if up else .24, pan+(u-.5)*.64, 46)
-    wash(at, d*1.12, 72, 350, amp*1.6, .54 if up else .36, pan, 37)
+def mix_layer(bus, key, at, db, speed=1, offset=0, duration=2.4, pan=0):
+    source = decode(files[key])
+    ix = round(at*SR)
+    start = round(offset*SR)
+    chunk = source[start:start+round(duration*abs(speed)*SR)]
+    if speed<0:
+        chunk=chunk[::-1]
+    y = signal.resample_poly(chunk,100,round(100*abs(speed)),axis=0)[:len(bus)-ix]
+    y = band(y,43,15700)
+    t = np.arange(len(y))/SR
+    y *= np.clip(np.minimum(t/.002,(t[-1]-t)/min(duration*.19,.21)),0,1)[:,None]
+    level = peak_rms(y)
+    if level<1e-6:
+        raise ValueError(key)
+    y *= .16 * 10**(db/20)/level
+    bus[ix:ix+len(y)] += np.sqrt([1-pan,1+pan])*y
 
 
-def impact(at, f, power, d=.8):
-    # Fundamental and parallel upper partials to retain weight on small speakers.
-    for ratio, gain, dur in [(1, 1, 1), (2, .44, .7), (3.02, .32, .56), (4.11, .13, .31)]:
-        tone(at, d*dur, f*ratio*3.1, f*ratio, power*gain, 5, slide=29*dur, grit=.47)
-    wash(at, d*.98, 36, 212, power*.42, .065, rough=36)
-    wash(at, d*.39, 160, 1850, power*.19, .035)
-    wash(at, .065, 2200, 8200, power*.084, .05)
-
-
-def grit(at, d, count, freq, gain, length=.041):
-    for _ in range(count):
-        v = rng.random()
-        f = freq*rng.uniform(.36, 1.4)
-        l = length*rng.uniform(.29, 1.42)
-        start = at+v*d
-        p = rng.uniform(-.86, .86)
-        a = gain*rng.uniform(.16, .75)*(1-v*.83)
-        wash(start, l, f*.4, f*2.5, a, .041, p)
-        tone(start, l*1.33, f*1.8, f*.71, a*.8, 6, p, 9, grit=2.1)
-
-
-def glass(at, f, a, length, pan):
-    for k, gain in [(1, 1), (2.007, .54), (2.73, .25), (4.06, .13)]:
-        tone(at, length/k**.56, f*k*1.024, f*k, gain*a, 5, pan, 21, .004, .33)
-    wash(at, .039, 3600, 11000, a*.8, .072, pan)
-
-
-def bubbles(at, d, n, gain, f=480):
-    for _ in range(n):
-        u = rng.random()
-        pitch = f*2**rng.uniform(-1.3, 1.9)
-        tone(at+d*u, rng.uniform(.024, .128), pitch*.52, pitch*1.53, gain*(1-.5*u),
-             4, rng.uniform(-.88, .88), 2.4, .005, .21)
-
-
-def cue(name):
-    if name == 'Gravity':
-        rush(0, .224, .23, True)
-        impact(.19, 62, .83, .4)
-        tone(.203, .13, 2200, 390, .16, 3, slide=3, grit=2.8)
-        bubbles(.23, .42, 73, .161, 319)
-        rush(.36, .44, .119, True)
-        for i in range(9):
-            u = i/9
-            glass(.31+.446*(1-(1-u)**1.68), 420*2**(u*1.83), .16+.1*u, .18, (-1)**i*.5)
-        tone(.29, .5, 194, 1460, .16, .7, .31, 1.13, .32, 1.64)
-        tone(.784, .89, 332, 45, .36, 4, -.16, 5, .004, 2.2)
-        for k in range(7):
-            glass(.84+.061*k, 1580-143*k, .109, .41, (-1)**k*.6)
-        impact(.78, 45, 1.34, 1.15)
-        wash(.78, .87, 130, 1100, .24, .04, rough=54)
-        grit(.783, .65, 39, 3580, .135)
-        bubbles(1.31, .22, 10, .129, 183)
-    elif name in ['Fire','Fury','Torrent','Ember']:
-        burst = dict(Fire=.09, Fury=.025, Torrent=.17, Ember=.055)[name]
-        rush(0, .24, .15, True)
-        impact(burst, 51 if name=='Fire' else 64, .89, .78)
-        wash(burst, 1.33, 54, 340, .397, .21, rough=22)
-        wash(burst, 1.05, 380, 2600, .12, .19, rough=64)
-        grit(burst, 1.32, 73, 2470, .255)
-        tone(burst, 1.06, 135, 57, .41, 3, 0, 4, .042, 2.01)
-        if name=='Torrent':
-            rush(.31, .67, .27)
-            impact(.47, 42, .66)
-        if name=='Fury':
-            tone(.03, 1.2, 79, 156, .38, 2.8, slide=2, grit=5)
-        if name=='Ember':
-            grit(.12, .48, 23, 410, .4)
-    elif name in ['Water','Steam','Wisp']:
-        rush(0, .46, .139, True)
-        wash(.04, .94, 180, 1180, .26, .29, rough=39)
-        wash(.12, 1.18, 1800, 11200, .084, .24, rough=59)
-        bubbles(.02, .93, 196, .169)
-        if name=='Water':
-            impact(.38, 58, .69)
-            grit(.37, .82, 54, 3460, .195, .066)
-            for i in range(12):
-                glass(.38+i*.038, rng.choice([652, 823, 990, 1320, 1650]), .205-i*.009, .51, rng.uniform(-.9, .9))
-        if name=='Steam':
-            wash(0, 1.42, 2900, 11500, .25, .088, rough=103)
-            impact(.07, 72, .66)
-        if name=='Wisp':
-            glass(.12, 586, .21, .98, -.27)
-            glass(.39, 876, .16, .64, .43)
-    elif name in ['Tempest','Wind','Haste','Veil','Ambush']:
-        duration = dict(Tempest=1.48, Wind=.78, Haste=.54, Veil=1.24, Ambush=.43)[name]
-        for j in range(4):
-            u = j/4
-            p = (-1)**j*.47
-            rush(duration*u*.68, duration*.61, .095, j%2==0, p)
-            wash(duration*u*.69, duration*.58, 600+j*147, 730+j*147, .064, .32, p)
-            tone(duration*u*.54, .62*duration, 680-101*j, 120+31*j, .095, 2.67, p, 2.9, .083, .79)
-        impact(duration*.19, 45 if name=='Tempest' else 76, .36, duration*.7)
-        if name=='Tempest':
-            wash(.08, 1.32, 46, 217, .36, .36, rough=23)
-            grit(.24, .77, 42, 3160, .18)
-        if name=='Ambush':
-            grit(.07, .36, 25, 980, .33)
-        if name=='Veil':
-            bubbles(.22, .71, 34, .08, 298)
-    elif name in ['Star','Judgement','Shock']:
-        for i in range(5 if name=='Shock' else 3):
-            start = i*.066
-            if name=='Star':
-                rush(start, .142, .15, True)
-                start += .14
-            if name!='Shock' or i==0:
-                impact(start, 53+i*8, .61-i*.07, .73)
-            grit(start, .35, 9, 3164, .225, .038)
-            if name=='Shock':
-                tone(start, .144, 2620, 218, .35, 3, (-1)**i*.5, 6, grit=6.9)
-                wash(start, .11, 420, 7700, .116, .04)
-            else:
-                glass(start, (660 if name=='Star' else 418)*[1, 1.5, 2][i], .235, 1.41, i*.68-.68)
-        wash(.19, 1.48, 35, 187, .51, .12, rough=38)
-        if name=='Shock':
-            t = unit(.61)
-            arc = np.sin(TAU*(761*t+19*np.sin(39*t)+.23*np.sin(2300*t)))
-            layer(.024, .158*arc*(1-t/.61)*(1+.54*noise(t, 110, 340)))
-            for j in range(3):
-                tone(j*.086, .34, 2210, 94, .23, 3.7, (j-1)*.52, 5, .002, 2.7)
-                for k in range(11):
-                    tone(.31+j*.082+k*.012, .032, 3350-126*k, 469, .13*(1-.056*k), 3, rng.uniform(-.7,.7), 3, grit=1.86)
-        if name=='Star':
-            grit(.21, 1, 57, 984, .204)
-        if name=='Judgement':
-            rush(.04, .57, .22)
-    elif name in ['Vines','Hunt','Thorns','Snare','Stone','Bone','Mud']:
-        rock = name in ('Stone','Bone','Mud')
-        d = dict(Vines=1.03, Hunt=.52, Thorns=.55, Snare=.96, Stone=.85, Bone=.57, Mud=1.08)[name]
-        rush(0, .23, .16)
-        wash(.02, d*1.4, 45, 243, .54, .23, rough=35)
-        for i in range(7):
-            u = i/7
-            t = .068+d*u**1.67
-            if rock or i%3==0:
-                impact(t, rng.uniform(38, 68) if rock else 92, (.69 if rock else .32)*(1-.69*u), .55)
-            grit(t, .245, 14, 630 if rock else 2690, .24*(1-.42*u), .097 if rock else .043)
-            tone(t, .16, 122 if rock else 471, 71 if rock else 214, .18, 5, (-1)**i*.6, 4, grit=4)
-        if name=='Mud':
-            bubbles(.16, 1, 130, .176, 230)
-        if not rock:
-            for i in range(17):
-                t = .092+i*d*.054
-                f = 126 + 16*i
-                tone(t, .235, f, f*1.72, .152, 4, rng.uniform(-.75,.75), 2.6, .021, 1.17)
-            wash(.1, 1.1, 2000, 9400, .092, .4, rough=72)
-        if name=='Hunt':
-            glass(.16, 672, .224, .81, .21)
-    elif name in ['Dread','Harvest','Drain','Roar','Frenzy']:
-        base = dict(Dread=63, Harvest=98, Drain=125, Roar=54, Frenzy=78)[name]
-        for i in range(4):
-            u = i/4
-            p = .48*(-1)**i
-            f = base*(1+u*.14)
-            tone(.043*i, 1.35, f*2.8, f*.71, .18, 2.93, p, 3, .11, 4 if name=='Roar' else 1.7)
-            wash(.036*i, 1.15, f*5, f*5.4, .125, .24, p, 27)
-        if name in ['Harvest','Drain']:
-            rush(.05, .73, .133, True)
-            impact(.644, 48, .85)
-            bubbles(.52, .45, 76, .119, 236)
-        else:
-            impact(.048, base, .76)
-            rush(0, .89, .268)
-            grit(.1, .71, 43, 428, .33)
-    elif name in ['Iron','Bash','Ward']:
-        pitch = dict(Iron=296, Bash=184, Ward=452)[name]
-        rush(0, .2, .2, True)
-        impact(.112, 52, .94)
-        for i, k in enumerate([1, 1.41, 2.077, 3.17]):
-            glass(.115+.013*i, pitch*k, .22/(1+i*.36), 1.3 if name!='Bash' else .45, (-1)**i*.4)
-        grit(.105, .52, 48, 1220, .29)
-        if name=='Bash':
-            impact(.186, 84, .89)
-    elif name=='Time':
-        rush(0, .81, .13, True)
-        for i in range(11):
-            u = i/11
-            start = .93*(1-(1-u)**1.6)
-            glass(start, 865 if i%2 else 1153, .27, .12, .56*np.sin(TAU*u))
-            tone(start, .093, 548, 139, .41, 6, grit=1.31)
-        impact(.93, 58, .69)
-        glass(.932, 432, .25, 1.21, 0)
-        bubbles(1.08, .36, 17, .082, 710)
-    elif name in ['Life','Prayer','Focus','Charge']:
-        f = dict(Life=330, Prayer=262, Focus=392, Charge=196)[name]
-        if name=='Charge':
-            rush(0, .41, .15, True)
-            tone(0, .63, 91, 233, .29, .72, 0, 1.6, .16, .32)
-            tone(.11, .48, 335, 589, .074, 1, .3, 1, .11)
-        else:
-            rush(0, .51, .084, True)
-            impact(.127, f/5, .41)
-            for i, k in enumerate([1, 1.5, 2, 2.5, 3, 4]):
-                t = .075+i*(.083 if name=='Life' else .053)
-                glass(t, f*k, .175/(1+.21*i), 1.28, .58*(-1)**i)
-                tone(t, 1.72, f*k*.985, f*k, .115, 2.9, .48*(-1)**(i+1), 5, .19)
-            wash(.14, 1.19, 2800, 9100, .062, .37, rough=41)
-    else:
-        raise ValueError(name)
-
-
-def finish(y):
-    # Decorrelated reflections and short diffuse tail, with a mono-compatible dry centre.
-    t = unit(.98)
-    mono = y.mean(axis=1)
+def bounce(name):
+    layers, beats = cues[name]
+    charge = name.startswith('Charge')
+    bus = np.zeros((round((.74 if charge else 2.4)*SR),2))
+    for layer in layers:
+        mix_layer(bus,*layer)
+    # Early reflections with a short, dark stereo tail. Leave the low accents dry.
+    mono = band(bus.mean(axis=1),230,6100)
+    rng = np.random.default_rng(411)
+    t = np.arange(round(.87*SR))/SR
     for ch in range(2):
-        ir = noise(t, 150, 7300)*np.exp(-5.42*t)*np.minimum(1, t/.062)
-        ir[t<.023] = 0
-        ir *= .56/np.linalg.norm(ir)
-        for j, at in enumerate([.043, .085, .135, .215]):
-            ir[int((at+.013*ch)*RATE)] += .14*.78**j
-        y[:, ch] += signal.fftconvolve(mono, ir)[:len(y)]
-    y = signal.sosfilt(signal.butter(2, 32, 'highpass', fs=RATE, output='sos'), y, axis=0)
-    y *= .168 / np.sqrt(np.mean(y[:RATE]**2))
-    y = .86 * np.tanh(y)
-    y[-int(.135*RATE):] *= np.linspace(1, 0, int(.135*RATE))[:, None]
-    return y.astype('<f4')
+        ir = rng.normal(size=t.size)*np.exp(-7*t)*np.minimum(1,t/.051)
+        ir[t<.026]=0
+        ir *= .265/np.linalg.norm(ir)
+        ir[int(SR*(.04+ch*.017))]+=.121
+        ir[int(SR*(.126-ch*.016))]+=.072
+        bus[:,ch] += signal.fftconvolve(mono,ir)[:len(bus)]
+    for at,f,level,d in beats:
+        t = np.arange(round(d*SR))/SR
+        phase=2*np.pi*f*(t+.034*(1-np.exp(-55*t)))
+        sub=np.sin(phase)+.36*np.sin(phase*2)+.21*np.sin(phase*3)
+        sub*=level*np.minimum(1,t/.005)*np.exp(-5*t/d)*np.minimum(1,(d-t)/.032)
+        i=round(at*SR)
+        bus[i:i+len(t)] += sub[:,None]
+    bus=band(bus,32,15800)
+    # Smooth excessive glass and hiss peaks, preserve midrange on phone speakers.
+    bus-=.22*band(bus,4900,15000)
+    t=np.arange(len(bus))/SR
+    bus*=np.clip(np.minimum(t/.003,(t[-1]-t)/(.12 if charge else .27)),0,1)[:,None]
+    mid=band(bus,155,10000)
+    level=peak_rms(bus*.65+mid*.48)
+    bus*= (.17 if charge else .242)/level
+    out=.87*np.tanh(bus/.87)
+    assert np.isfinite(out).all()
+    return out.astype('<f4')
 
 
 if __name__ == '__main__':
-    for name in names:
-        rng = np.random.default_rng(sum((j+1)*ord(c) for j, c in enumerate(name)))
-        bus = np.zeros((int(RATE*(.71 if name=='Charge' else 2.16)), 2))
-        cue(name)
-        path = OUT / ('spell'+name+'.ogg')
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', str(RATE),
-                        '-ac', '2', '-i', '-', '-c:a', 'libvorbis', '-q:a', '5', '-fflags', '+bitexact',
-                        str(path)], input=finish(bus).tobytes(), check=True)
-        meta = path.with_suffix('.ogg.meta')
+    files=index_files(Path(sys.argv[1]))
+    for name in sys.argv[2:] or cues:
+        path=OUT/('spell'+name+'.ogg')
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-f','f32le','-ar',str(SR),'-ac','2','-i','-',
+                        '-c:a','libvorbis','-q:a','6','-fflags','+bitexact',str(path)],
+                       input=bounce(name).tobytes(),check=True)
+        meta=path.with_suffix('.ogg.meta')
         if not meta.exists():
-            meta.write_text('fileFormatVersion: 2\nguid: '+uuid.uuid4().hex+'''
-AudioImporter:
-  externalObjects: {}
-  serializedVersion: 8
-  defaultSettings:
-    serializedVersion: 2
-    loadType: 1
-    sampleRateSetting: 0
-    sampleRateOverride: 32000
-    compressionFormat: 1
-    quality: 0.8
-    conversionMode: 0
-    preloadAudioData: 1
-  platformSettingOverrides: {}
-  forceToMono: 0
-  normalize: 0
-  loadInBackground: 0
-  ambisonic: 0
-  3D: 0
-  userData:
-  assetBundleName:
-  assetBundleVariant:
-''')
+            template=(OUT/'spellCharge.ogg.meta').read_text().splitlines()
+            template[1]='guid: '+uuid.uuid4().hex
+            meta.write_text('\n'.join(template)+'\n')
+        print(name,flush=True)

@@ -1222,6 +1222,22 @@ namespace AsciiHero
         int setQuality, setGrass, setRes, setFps, setMusic, setSound; bool setBloom, setShowFps, setOutline = true;
         static readonly string[] QUALITY = { "Низкое", "Среднее", "Высокое" };
         static readonly int[] GRASS = { 0, 25, 50, 75, 100 }, RES = { 50, 67, 75, 85, 100 }, FPS = { 30, 60, 90, 120 };
+        bool showMagicCredits;
+        static readonly string[] MagicCredits = {
+            "Звуки заклинаний обработаны и сведены для AsciiHero",
+            "",
+            "Fantasy SFX Pack Vol 1 — JC Sounds",
+            "opengameart.org/content/jc-sounds-fantasy-sfx-pack-vol-1",
+            "Free Cinematic Sound Effects — Gregor Quendel",
+            "opengameart.org/content/free-cinematic-sound-effects",
+            "CC BY 4.0  ·  creativecommons.org/licenses/by/4.0/",
+            "",
+            "Magic — SpritePilot",
+            "spritepilot.com/free-game-assets/sound-effects/magic",
+            "6 Short water splashes — ezwa, монтаж qubodup",
+            "opengameart.org/content/6-short-water-splashes",
+            "CC0  ·  creativecommons.org/publicdomain/zero/1.0/"
+        };
         static readonly string[] DEVELOPERS = { "Программисты: OBLOGO и kotovski264", "", "Анимация ходьбы и передвижения в бою: набор 100STYLE —", "I. Mason, S. Starke, T. Komura (CC BY 4.0)", "", "Скелеты в пещере: BodyParts3D, DBCLS —", "© The Database Center for Life Science (CC BY 4.0)", "",
             "Звуки: Kenney (CC0); freesound: felix.blume, inchadney, sengjinn, BlueDelta, straget (CC0);",
             "mystiscool, Corsica_S, D W, inchadney, gregswinford, Benboncan (CC BY);", "шаги по воде: Citadel Station 13 (CC BY-SA 3.0)", "",
@@ -1302,7 +1318,7 @@ namespace AsciiHero
                 if (Button(new Rect(cx + bw / 2 + 12*k, y + 2 * (bh + 12*k), bw*.72f, bh), "ТЕСТ БРОНИ",false,sSmallBtn())) StartArmorTest();
                 if (Button(new Rect(cx - bw / 2, y + 3 * (bh + 12 * k), bw, bh), "БЕСТИАРИЙ")) { menuPage = 4; bestScroll = 0; }
                 if (Button(new Rect(cx - bw / 2, y + 4 * (bh + 12 * k), bw, bh), "ВЫХОД")) Application.Quit();
-                if (Button(new Rect(safe.xMax - 124 * k, bottom - 26 * k, 114 * k, 24 * k), "Разработчики")) menuPage = 2;
+                if (Button(new Rect(safe.xMax - 124 * k, bottom - 26 * k, 114 * k, 24 * k), "Разработчики")) {showMagicCredits=false; menuPage=2;}
                 GUI.Label(new Rect(safe.x + 10 * k, bottom - 22 * k, 200 * k, 22 * k), VERSION, sSmall);
                 return;
             }
@@ -1311,9 +1327,13 @@ namespace AsciiHero
             if (menuPage == 4) { BestiaryUI(x0, y0, pw, bottom); return; }
             if (menuPage == 2)
             {
-                GUI.Label(new Rect(x0, y0, pw, 22 * k), "РАЗРАБОТЧИКИ", sTitle);
-                for (int i = 0; i < DEVELOPERS.Length; i++) GUI.Label(new Rect(x0, y0 + (28 + 24 * i) * k, pw, 22 * k), DEVELOPERS[i], sBadge);
-
+                GUI.Label(new Rect(x0, y0, pw, 22 * k), showMagicCredits ? "ЗВУКИ МАГИИ" : "РАЗРАБОТЧИКИ", sTitle);
+                if (Button(new Rect(x0 + pw - 132*k, y0, 132*k, 24*k), showMagicCredits ? "Команда" : "Звуки магии"))
+                    showMagicCredits=!showMagicCredits;
+                var credits=showMagicCredits ? MagicCredits : DEVELOPERS;
+                float spacing=Mathf.Min(24*k,(bottom-y0-28*k)/credits.Length);
+                for (int i=0; i<credits.Length; ++i)
+                    GUI.Label(new Rect(cx-285*k, y0+28*k+spacing*i, 570*k, spacing), credits[i], sBadge);
                 return;
             }
             y0 = top + 46 * k;
