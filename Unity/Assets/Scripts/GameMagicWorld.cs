@@ -118,11 +118,11 @@ namespace AsciiHero
             {
                 Contacts(time);
                 if(hp>0) Enchantments(time);
-                for(int i=1;i<=spellWaves.Length;i++)
+                for(int i=1;i<=spellWaves.Length && !magicFx.Full;i++)
                 {
                     var wave=spellWaves[(waveIndex+spellWaves.Length-i)%spellWaves.Length];
                     float age=time-wave.born;
-                    if(wave.room!=null && wave.room==loc && age>=0 && age<1.6f && (wave.cast.centre-pos).sqrMagnitude<225)
+                    if(wave.room!=null && wave.room==loc && age>=0 && age<CastDuration && (wave.cast.centre-pos).sqrMagnitude<225)
                         CastSurface(wave.cast,age);
                 }
             }
@@ -161,13 +161,7 @@ namespace AsciiHero
                     {
                         float gather=Rise((Time.unscaledTime-aimPointer.t0)*3.8f);
                         var core=p+Vector3.up*(.22f*gather);
-                        EnergyOrb(core,.066f+.18f*gather,color,Time.time*3,1,true);
-                        for(int j=0;j<9;j++)
-                        {
-                            float u=Mathf.Repeat(Time.time*1.8f+j/9f,1);
-                            var fly=core+(Radial(j*2.4f+u*1.8f)+Vector3.up*Mathf.Sin(j*7.31f))*(.67f*(1-u));
-                            magicFx.Sprite(fly,Opacity(color,Mathf.Sin(Mathf.PI*u)),.12f,.12f);
-                        }
+                        GatherSpell(core,magic,color,Time.time,gather);
                     }
                     else if(local && s>0 && s<3 && !fire)
                         EnergyOrb(p,.076f+.012f*Mathf.Sin(Time.time*4+s),color,Time.time+s,.78f,false);

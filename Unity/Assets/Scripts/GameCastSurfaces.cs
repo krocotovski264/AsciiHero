@@ -6,6 +6,7 @@ namespace AsciiHero
     public partial class Game
     {
         const float Cycle=2*Mathf.PI;
+        const float CastDuration=2.1f;
         static float Rise(float t)=>1-Mathf.Pow(1-Mathf.Clamp01(t),3);
         static float Envelope(float t,float attack=.08f,float release=.5f)
             =>Mathf.SmoothStep(0,1,t/attack)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(release,1,t)));
@@ -15,15 +16,24 @@ namespace AsciiHero
         void CastSurface(SpellCast s,float age)
         {
             var c=CastTint(s);
+            if(age<1.6f)
+            {
+                Unleash(s,age,c);
+                MainSurface(s,age,c);
+            }
+            Resonance(s,age,c);
+        }
+
+        void MainSurface(SpellCast s,float age,Color c)
+        {
             var p=s.centre;
             float radius=s.area.radius;
-            Unleash(s,age,c);
             if(s.link==SpellLink.Steam) { Vapor(s,age,c);return; }
             if(s.link==SpellLink.Torrent || s.link==SpellLink.Ember) { Blaze(s,age,c);return; }
             if(s.link==SpellLink.Mud) { Fault(s,age,c);return; }
             if(s.link==SpellLink.Wisp) { Surge(s,age,c);return; }
             if(s.magic==Spell.Life || s.magic==Spell.Star) Helix(s,age,c);
-            if(s.magic==Spell.Iron || s.magic==Spell.Ward || s.magic==Spell.Veil) Sanctuary(p,age,c);
+            if(s.magic==Spell.Ward) return;
             switch(s.magic)
             {
                 case Spell.Fire: Blaze(s,age,c);break;
@@ -45,7 +55,7 @@ namespace AsciiHero
                         Pillars(p,t,c,s.magic==Spell.Life);
                         Spiral(p,radius*.74f,1.76f,age*4,c,a,2);
                     }
-                    else if(s.magic==Spell.Iron || s.magic==Spell.Ward)
+                    else if(s.magic==Spell.Iron)
                     {
                         Spiral(p,radius,1.82f,t*5,c,a,4);
                         magicFx.Sprite(p+Vector3.up,Opacity(c,a*.52f),1.35f,1.35f);
@@ -114,7 +124,7 @@ namespace AsciiHero
                 float r=s.area.radius*(.68f+.32f*seed)*Rise(t*1.95f);
                 var p=SpellGround(s.centre+dir*r);
                 float heat=Envelope(t,.12f,.37f);
-                float h=(.96f+seed*1.27f)*heat;
+                float h=(1.17f+seed*1.55f)*heat;
                 float w=(ring?1.17f:.69f)*(.64f+.65f*seed);
                 var lean=dir*.25f+windV*.19f;
                 if(t>.31f)
@@ -165,7 +175,7 @@ namespace AsciiHero
                 {
                     float f=j/(float)count;
                     var dir=Radial(RayAngle(s,f));
-                    float crest=.64f+.154f*Mathf.Sin(f*21+t*8)+.11f*Mathf.Sin(f*43-t*7)+.09f*Hh(j+2);
+                    float crest=1.01f+.154f*Mathf.Sin(f*21+t*8)+.11f*Mathf.Sin(f*43-t*7)+.09f*Hh(j+2);
                     float strength=s.area.arc==360?alpha:alpha*Mathf.Min(1,Mathf.Sin(f*Mathf.PI)*4);
                     var p=SpellGround(s.centre+dir*radius);
                     var top=p+(Vector3.up*crest+dir*.32f)*strength;

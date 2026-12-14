@@ -155,20 +155,20 @@ namespace AsciiHero
         }
 
         // A second stage of the tide. Grow faceted ice in staggered groups
-        // inside the original hit area, then pull it back under the surface.
+        // inside the original hit area, then shatter the tips into ballistic shards.
         void IceCrest(SpellCast s,float age)
         {
             int groups=setQuality==0?6:9;
             for(int i=0;i<groups;i++)
             {
-                float seed=Hh(i+2.17f),t=(age-.32f-seed*.21f)/.98f;
+                float seed=Hh(i+2.17f),t=(age-.32f-seed*.11f)/.73f;
                 if(t<=0 || t>=1) continue;
-                float a=Envelope(t,.18f,.59f);
+                float a=Envelope(t,.29f,.83f);
                 float u=(i+.5f)/groups;
                 var dir=Radial(RayAngle(s,u));
                 var side=Vector3.Cross(Vector3.up,dir);
                 var p=SpellGround(s.centre+dir*(s.area.radius*(.65f+.2f*seed)));
-                float height=(.63f+Hh(i+4.18f)*1.26f)*a;
+                float height=(.92f+Hh(i+4.18f)*1.54f)*a;
                 var cyan=new Color(.084f,.78f,1);
                 var white=new Color(.76f,.99f,1);
                 for(int j=0;j<(setQuality==0?1:2);j++)
@@ -177,7 +177,7 @@ namespace AsciiHero
                     var lean=dir*(.17f+.29f*seed)+side*(j*.51f-.25f);
                     var point=q+(Vector3.up+lean)*height*(j==0?1:.53f);
                     var cap=Vector3.Lerp(q,point,.72f);
-                    float r=(j==0?.225f:.13f)*a;
+                    float r=(j==0?.265f:.16f)*a;
                     for(int k=0;k<4;k++)
                     {
                         var x=Radial(seed+k*Cycle/4)*r;
@@ -327,29 +327,6 @@ namespace AsciiHero
             }
         }
 
-        void Sanctuary(Vector3 p,float age,Color c)
-        {
-            float t=age/1.26f,a=Envelope(t,.16f,.6f);
-            if(a<.01f) return;
-            float scale=Rise(t*3);
-            // Counter-rotating bands trace a dome. Leave the face open.
-            for(int j=0;j<4;j++)
-            {
-                var strip=new FlowStrip();
-                for(int i=0;i<=28;i++)
-                {
-                    float u=i/28f;
-                    float angle=j*1.57f+(t*6+u*5)*(j%2==0?1:-1);
-                    float v=u*1.52f;
-                    var q=p+(Radial(angle)*(1.09f*Mathf.Cos(v))+Vector3.up*(2.14f*Mathf.Sin(v)+.07f))*scale;
-                    var tint=Opacity(c,a*(.44f+.32f*Mathf.Cos(angle)));
-                    strip.Add(magicFx,q,.13f,tint,u,j*.25f);
-                    if(i%4==1) magicFx.Sprite(q,Opacity(c,a),.14f,.18f,Brush.Glyph,j%2==0?2:7);
-                }
-            }
-            GroundMark(p,1.22f*scale,c,a,-age,Brush.Rupture);
-        }
-
         void Helix(SpellCast s,float age,Color c)
         {
             float t=age/1.38f;
@@ -398,7 +375,7 @@ namespace AsciiHero
                     float h=pull?-.69f+u*.88f+Mathf.Sin(phase+u*5)*.51f:2.86f*u+.28f*Mathf.Sin(phase+u*4);
                     var p=centre+Radial(rot)*wide*r+Vector3.up*(h*a);
                     float bend=Mathf.Sin(Mathf.PI*u);
-                    strip.Add(magicFx,p,(.12f+.51f*bend)*a,Opacity(c,a*bend*.86f),u,phase);
+                    strip.Add(magicFx,p,(.12f+.51f*bend)*a,Opacity(c,a*bend*(pull?.59f:.73f)),u,phase);
                 }
             }
             for(int j=0;j<22;j++)

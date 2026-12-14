@@ -178,7 +178,9 @@ Shader "AsciiHero/SpellSurface"
                     half ticks=(1-smoothstep(.016,.043,teeth))*smoothstep(.72,.76,radius)*(1-smoothstep(.82,.85,radius));
                     half mark=exp2(-111*abs(abs(radius-.79)+cut*.72-.091));
                     half band=exp2(-117*abs(radius-.66))*(1-smoothstep(.35,.47,cut));
-                    mask=rim+ticks*.79+mark+band+.25*exp2(-8*abs(radius-.79));
+                    half petals=exp2(-91*abs(radius-.55+.24*abs(sin(angle*3.0))));
+                    half halo=exp2(-147*abs(radius-.942));
+                    mask=rim+ticks*.79+mark+band+.25*exp2(-8*abs(radius-.79))+petals*.7+halo*.55;
                     mask*=1-smoothstep(.93,.99,radius);
                     col*=1.1+rim*.57;
                 }
@@ -212,14 +214,67 @@ Shader "AsciiHero/SpellSurface"
                     mask=1-smoothstep(.82,1,radius);
                     opacity=.99;
                 }
+                else if(kind>13.5 && kind<14.5) // streamed caustics over a latitude mesh
+                {
+                    float2 st=float2(q.x*3.0+phase*.18,q.y*.56-phase*.13);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st).rg;
+                    half m=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st*.83-n*.24+phase*.07).g;
+                    float veinDist=abs(m-.47+.43*(n.r-.5));
+                    half lightline=exp2(-62*veinDist)+.37*exp2(-16*veinDist);
+                    float wave=q.y-.22-.71*frac(phase*.47)+(n.g-.5)*.12;
+                    half band=exp2(-46*abs(wave))*(1-smoothstep(.72,1.0,q.y));
+                    half lip=exp2(-57*q.y);
+                    mask=(.052+n.r*.11+lightline*.88+band+lip)*(.58+.42*(1-q.y));
+                    col=col*(1.02+lightline+.64*band)+half3(.34,.58,.58)*lip;
+                    opacity=.34;
+                }
+                else if(kind>14.5 && kind<15.5) // black pupil and bent light around the horizon
+                {
+                    float r=length(d);
+                    float a=atan2(d.y,d.x+.00001)+r*7.0-phase;
+                    float2 st=float2(cos(a),sin(a))*(r*.69);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st+phase*.053).rg;
+                    half corona=exp2(-8*abs(r-.52))*(.36+n.g);
+                    half rim=exp2(-85*abs(r-.51+.049*(n.r-.5)));
+                    half arms=exp2(-9*abs(sin(a*3.0+4.0*n.g)))*smoothstep(.48,.73,r);
+                    mask=1-smoothstep(.69,1,r);
+                    col=(col*(.97*corona+1.79*rim+arms)+half3(1,.76,.53)*rim)*smoothstep(.45,.515,r);
+                    opacity=.87;
+                }
+                else if(kind>15.5 && kind<16.5) // broken incandescent shell expanding into soot
+                {
+                    float r=length(d);
+                    float2 st=d*(.87-phase*.46)-float2(0,phase*.36);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st).rg;
+                    half k=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,st*1.48+n*.36).g;
+                    float heat=1.0-r+(n.r-.5)*.93+(k-.5)*.66-phase*.94;
+                    mask=smoothstep(-.19,.07,heat)*(1-smoothstep(.71,1,r));
+                    col=lerp(half3(.17,.023,.013),col*1.39,smoothstep(-.01,.26,heat));
+                    col=lerp(col,half3(1.48,1.06,.36),smoothstep(.29,.64,heat));
+                    opacity=.72;
+                }
+                else if(kind>16.5) // branching fissures between the broken plates
+                {
+                    float r=length(d);
+                    half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,q*1.37+phase).rg;
+                    half2 k=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,q*2.7+n*.18).rg;
+                    float cut=abs(n.r-.5+.38*(k.g-.5));
+                    half vein=exp2(-97*cut)+.27*exp2(-24*cut);
+                    half fork=exp2(-119*abs(n.g-.48+.12*k.r))*(1-smoothstep(.02,.14,cut));
+                    mask=(vein+fork)*(1-smoothstep(.54,.98,r));
+                    col*=1.43;
+                    opacity=.39;
+                }
                 // Stable hash keeps intersections legible as the energy moves.
                 float2 h=frac(cell*float2(.1031,.11369));
                 float key=frac((h.x+.27)*(h.y+.74)*73.31);
-                key=frac(key+floor(_Time.y*2.1+key*17.0)*.397);
+                key=frac(key+floor(_Time.y*1.6+key*17.0)*.397);
                 float family=i.col.r>i.col.b*1.23 ? 1.0 :
                     (i.col.b>i.col.g*1.38 && i.col.r>i.col.g ? 3.0 : (i.col.g>i.col.r ? 2.0 : 0.0));
                 float symbol=floor(key*8.0);
-                if(kind>12.5)
+                // Use wider marks for the hottest cells, leaving the fringe sparse.
+                if(mask*fade>.63 && key>.48) symbol=family<1.5 ? 1.0 : 6.0;
+                if(kind>12.5 && kind<13.5)
                 {
                     family=floor(phase*.125);
                     symbol=phase-8.0*family;
@@ -231,8 +286,11 @@ Shader "AsciiHero/SpellSurface"
                 half ink=SAMPLE_TEXTURE2D_LOD(_Letters,sampler_Letters,glyphUV,0).r;
                 fade=saturate(fade*mask);
                 half light=smoothstep(.03,.94,ink);
-                half glow=kind>12.5 ? 0.0 : (kind>2.5 && kind<3.5 ? .19 : .063);
-                return half4(col*fade*(glow+light*1.95),opacity*fade*(.22+.78*light));
+                half glow=kind>12.5 && kind<13.5 ? 0.0 :
+                    (kind>2.5 && kind<3.5 ? .28 : (kind>7.5 && kind<12.5 ? .159 : .104));
+                // Only the pupil occludes the scene between symbols.
+                half cover=kind>14.5 && kind<15.5 ? 1.0-smoothstep(.39,.54,length(d)) : 0.0;
+                return half4(col*fade*(glow+light*1.95),fade*max(cover,opacity*(.22+.78*light)));
             }
             ENDHLSL
         }

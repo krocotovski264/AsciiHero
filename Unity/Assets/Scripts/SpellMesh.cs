@@ -7,7 +7,7 @@ namespace AsciiHero
     // character glyphs. No particle GameObjects, lights or camera copies.
     internal sealed class SpellMesh
     {
-        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal,Glyph }
+        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal,Glyph,Membrane,Horizon,Combustion,Fissure }
         const int Capacity=12288;
         readonly List<Vector3> positions=new List<Vector3>(Capacity);
         readonly List<Vector4> uv=new List<Vector4>(Capacity);
@@ -113,6 +113,7 @@ namespace AsciiHero
             }
             tex.SetPixels32(pixels);tex.Apply(true,true);return tex;
         }
+        internal bool Full => positions.Count>=Capacity;
         internal void Hide()=>renderer.enabled=false;
         internal void Begin(Camera cam,bool direct,bool studio)
         {
@@ -157,11 +158,14 @@ namespace AsciiHero
             indices.Add(n);indices.Add(n+2);indices.Add(n+3);
         }
         internal void Tile(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint,Brush brush,float phase,float u,float v,float step)
+            =>Panel(a,b,c,d,tint,phase,u,v,step,step,brush);
+        internal void Panel(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint,float phase,float u,float v,
+            float du,float dv,Brush brush=Brush.Membrane)
         {
             int n=positions.Count;
             if(n+4>Capacity) return;
-            Vertex(a,tint,u-step,v-step,brush,phase);Vertex(b,tint,u,v-step,brush,phase);
-            Vertex(c,tint,u,v,brush,phase);Vertex(d,tint,u-step,v,brush,phase);
+            Vertex(a,tint,u-du,v-dv,brush,phase);Vertex(b,tint,u,v-dv,brush,phase);
+            Vertex(c,tint,u,v,brush,phase);Vertex(d,tint,u-du,v,brush,phase);
             indices.Add(n);indices.Add(n+1);indices.Add(n+2);
             indices.Add(n);indices.Add(n+2);indices.Add(n+3);
         }
