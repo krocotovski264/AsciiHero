@@ -12,7 +12,7 @@ namespace AsciiHero
             =>Mathf.SmoothStep(0,1,t/attack)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(release,1,t)));
         static float RayAngle(SpellCast s,float across)
             =>Mathf.Atan2(s.dir.x,s.dir.y)+(across-.5f)*s.area.arc*Mathf.Deg2Rad;
-        Vector3 SpellGround(Vector3 p)=>Grounded(new Vector2(p.x,p.z))+Vector3.up*.067f;
+        Vector3 SpellGround(Vector3 p)=>(film==null?Grounded(new Vector2(p.x,p.z)):new Vector3(p.x,0,p.z))+Vector3.up*.067f;
         void CastSurface(SpellCast s,float age)
         {
             var c=CastTint(s);

@@ -87,9 +87,12 @@ namespace AsciiHero
         }
 
         public static readonly Dictionary<Renderer, Renderer> pairs = new Dictionary<Renderer, Renderer>();
-        public static List<Renderer> Build(GameObject root, int[] limbOfBone = null, bool trackPairs = true)
+        public static List<Renderer> Build(GameObject root, int[] limbOfBone = null, bool trackPairs = true, bool cacheScenery = true)
         {
             if (trackPairs) pairs.Clear();
+            // A temporary film set shares repeated rocks/plants while building,
+            // without retaining their meshes for the rest of the session.
+            var cache = cacheScenery ? SAMPLED : new Dictionary<string, Mesh>();
             var made = new List<Renderer>();
             var list = new List<Renderer>(root.GetComponentsInChildren<Renderer>(true));
             foreach (var r in list)
@@ -107,8 +110,8 @@ namespace AsciiHero
                 // laid out once and shared
                 bool scenery = mat.GetFloat("_AsciiActor") < 0.5f; Vector4 cellV = mat.GetVector("_GlyphCell"); if (scenery && sceneryK > 1.001f) { cellV.x *= sceneryK; cellV.y *= sceneryK; }
                 string ckey = smr == null && limbOfBone == null && scenery ? src.GetInstanceID() + ":" + cellV : null;
-                if (ckey != null && SAMPLED.TryGetValue(ckey, out mesh)) { }
-                else { mesh = Sample(src, cellV, smr != null, limbOfBone, out cum); if (ckey != null && mesh != null) SAMPLED[ckey] = mesh; }
+                if (ckey != null && cache.TryGetValue(ckey, out mesh)) { }
+                else { mesh = Sample(src, cellV, smr != null, limbOfBone, out cum); if (ckey != null && mesh != null) cache[ckey] = mesh; }
                 if (mesh == null) continue;
                 bool actorMesh = mat.GetFloat("_AsciiActor") > 0.5f;
                 var go = new GameObject("Glyphs"); go.layer = LAYER;

@@ -69,6 +69,11 @@ namespace AsciiHero
         {
             CineLog("cine: " + cineName + " " + Screen.width + "x" + Screen.height);
             Application.runInBackground = true;
+            if(cineName=="ashfall")
+            {
+                yield return CaptureAshfall();
+                yield break;
+            }
             // the story's open land, the hero standing in it
             PrepareStory();
             yield return Slicer.Frames(BuildStoryLocationCo(InitialStoryRegion));

@@ -1271,7 +1271,7 @@ namespace AsciiHero
             if (ascii != null && !setDev) ascii.plain = false;
             if (ascii != null) { ascii.bloom = setBloom ? 0.32f : 0f; ascii.fullLit = false; ascii.litDiv = setQuality == 0 ? 3 : 2; ascii.outline = setOutline; }
             shadowScale = setQuality == 0 ? 0f : setQuality == 1 ? 0.85f : 1f; SetShadowDistance(shadowBase);
-            AudioListener.volume = setSound / 100f;      // (no music yet)
+            AudioListener.volume = setSound / 100f;
             // rendering resolution: a share of the display's own resolution (100 % = the most the device can show)
             int sw = Display.main.systemWidth, sh = Display.main.systemHeight; if (sw <= 0 || sh <= 0) { sw = Screen.currentResolution.width; sh = Screen.currentResolution.height; }
             bool land = Screen.width >= Screen.height; int big = Mathf.Max(sw, sh), small = Mathf.Min(sw, sh);
@@ -1320,6 +1320,7 @@ namespace AsciiHero
                 if (Button(new Rect(cx - bw / 2, y + 2 * (bh + 12 * k), bw, bh), "НАСТРОЙКИ")) menuPage = 1;
                 if (Button(new Rect(cx + bw / 2 + 12*k, y + 2 * (bh + 12*k), bw*.72f, bh), "ТЕСТ БРОНИ",false,sSmallBtn())) StartArmorTest();
                 if (Button(new Rect(cx - bw / 2, y + 3 * (bh + 12 * k), bw, bh), "БЕСТИАРИЙ")) { menuPage = 4; bestScroll = 0; }
+                if (Button(new Rect(cx + bw / 2 + 12*k, y + 3 * (bh + 12*k), bw*.72f, bh), "СИНЕМАТИК",false,sSmallBtn())) StartFilm();
                 if (Button(new Rect(cx - bw / 2, y + 4 * (bh + 12 * k), bw, bh), "ВЫХОД")) Application.Quit();
                 if (Button(new Rect(safe.xMax - 124 * k, bottom - 26 * k, 114 * k, 24 * k), "Разработчики")) {showMagicCredits=false; menuPage=2;}
                 GUI.Label(new Rect(safe.x + 10 * k, bottom - 22 * k, 200 * k, 22 * k), VERSION, sSmall);
@@ -1587,6 +1588,7 @@ namespace AsciiHero
             long tU = System.Diagnostics.Stopwatch.GetTimestamp();
             InputHub.Poll();
             LogHub.Pump();
+            if (film!=null) { FilmUpdate(); return; }
             if (!ready) { HandlePointers(0); return; }
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             LanUpdateTick();
@@ -2389,6 +2391,7 @@ namespace AsciiHero
 
         void LateUpdate()
         {
+            if(film!=null) return;
             if (!ready || ascii == null) { if (texWhite != null) SmokeLayerPrepare(); return; }      // (the loading bar's smoke)
             k = Mathf.Max(0.5f, Mathf.Min(Screen.height / 390f, Screen.width / 844f));
             safe = Screen.safeArea; safe.y = Screen.height - safe.yMax;   // to GUI coordinates
@@ -2685,6 +2688,7 @@ namespace AsciiHero
             uiRects.Clear();
             float W = Screen.width, H = Screen.height;
             if (LogHub.errors > seenErrors) { seenErrors = LogHub.errors; if (setDev) consoleOpen = true; }
+            if (film!=null) { FilmGUI(W,H); FinishGui(); return; }
             if (introOn || introPending) { IntroGUI(W, H); FinishGui(); return; }      // (right after Unity's splash: black, then the intro)
             if (!ready || ascii == null) { if (Cine) { FinishGui(); return; } LoadingScreen(W, H); ConsoleUI(W, H, true); FinishGui(); return; }
             if (Cine) { if (ascii.final != null) GUI.DrawTexture(new Rect(0, 0, W, H), ascii.final, ScaleMode.StretchToFill, false); FinishGui(); return; }      // (a cinematic: the picture alone)
