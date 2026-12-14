@@ -1554,6 +1554,7 @@ namespace AsciiHero
             if (mapTex != null) Destroy(mapTex);
             if (mapMat != null) Destroy(mapMat);
             if (magicInk != null) Destroy(magicInk);
+            magicFx?.Dispose();
         }
         void ShowToast(string t) { toast = t; toastT = 2.6f; }
 
@@ -2427,7 +2428,11 @@ namespace AsciiHero
                 ? Mathf.DeltaAngle(previewClothYaw, cam.yaw*Mathf.Rad2Deg) : 0;
             previewClothYaw = cam.yaw*Mathf.Rad2Deg;
             previewClothActive = previewCloth;
-            if (cloak != null && !perfNoAnim && (world || !inMenu))
+            if (hero!=null && hero.garment!=null && !perfNoAnim && (world || !inMenu))
+            {
+                hero.garment.Tick(Time.deltaTime,world?windV:new Vector3(.35f,0,.15f),previewTurn,limbs);
+            }
+            else if (cloak != null && !perfNoAnim && (world || !inMenu))
             {
                 long start = System.Diagnostics.Stopwatch.GetTimestamp();
                 float clothDt = Mathf.Min(.1f, Time.deltaTime);
@@ -2441,9 +2446,15 @@ namespace AsciiHero
             ShowFlightArmour(world && dashShifted && dashT < dashSettle);
             OutfitVisibility();
             if (world && invOpen && !ViewingGear) MirrorPose();
+            if (world && lan!=null && !perfNoAnim)
+                foreach(var avatar in lanAvatars.Values)
+                    if(avatar.hero.garment!=null && avatar.hero.go.activeInHierarchy &&
+                        (avatar.hero.go.transform.position-pos).sqrMagnitude<225)
+                        avatar.hero.garment.Tick(Time.deltaTime,windV,0,avatar.motion.limbs);
             SmokeLayerPrepare();
             HideHeroBehindPocket(world && invOpen && pocketT > 0.3f && pocketClose < 0.3f);
             CineCamera();
+            MagicWorld();
             ascii.UpdateReflection();
         }
 

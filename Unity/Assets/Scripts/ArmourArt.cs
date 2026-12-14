@@ -11,6 +11,7 @@ namespace AsciiHero
     {
         static readonly Dictionary<int,ArmourArt> cache=new Dictionary<int,ArmourArt>();
         internal readonly Material material;
+        internal readonly byte[] panels;
         internal readonly Mesh[] parts=new Mesh[6];
         internal readonly float hip,shoulder,neck,halfWidth,wrist,leg;
         internal static ArmourArt For(Relic item,Mats mats)
@@ -32,23 +33,40 @@ namespace AsciiHero
                 if(!map.LoadImage(r.ReadBytes(r.ReadInt32()),true)) throw new InvalidDataException(suit.key);
                 material=new Material(mats["PLATE"]){name=suit.key,color=Color.white,mainTexture=map};
                 var p=new Vector3[count];var n=new Vector3[count];var uv=new Vector2[count];
-                for(int i=0;i<count;i++) p[i]=new Vector3(r.ReadInt16(),r.ReadInt16(),r.ReadInt16())/30000;
+                var raw=new ArmourPanels.Point[count];
+                for(int i=0;i<count;i++)
+                {
+                    var q=raw[i]=new ArmourPanels.Point(r.ReadInt16(),r.ReadInt16(),r.ReadInt16());
+                    p[i]=new Vector3(q.x,q.y,q.z)/30000;
+                }
                 for(int i=0;i<count;i++) n[i]=new Vector3(r.ReadSByte(),r.ReadSByte(),r.ReadSByte()).normalized;
                 for(int i=0;i<count;i++) uv[i]=new Vector2(r.ReadInt16(),r.ReadInt16())/10000;
+                var faces=new int[6][];
                 for(int j=0;j<6;j++)
                 {
-                    var indices=new int[r.ReadInt32()];remaining-=indices.Length;
+                    var list=faces[j]=new int[r.ReadInt32()];remaining-=list.Length;
+                    for(int i=0;i<list.Length;i++) list[i]=r.ReadUInt16();
+                }
+                var mask=ArmourPanels.Split(suit.key,raw,faces);
+                for(int j=0;j<6;j++)
+                {
+                    var indices=faces[j];
                     var remap=new Dictionary<int,int>();
                     var v=new List<Vector3>();var normals=new List<Vector3>();var tex=new List<Vector2>();
                     for(int i=0;i<indices.Length;i++)
                     {
-                        int id=r.ReadUInt16();
+                        int id=indices[i];
                         if(!remap.TryGetValue(id,out int local))
                         {
                             remap[id]=local=v.Count;
                             v.Add(p[id]*1.8f);normals.Add(n[id]);tex.Add(uv[id]);
                         }
                         indices[i]=local;
+                    }
+                    if(j==5)
+                    {
+                        panels=new byte[v.Count];
+                        foreach(var pair in remap) panels[pair.Value]=mask[pair.Key];
                     }
                     var mesh=parts[j]=new Mesh{name=suit.key+j};
                     mesh.SetVertices(v);mesh.SetNormals(normals);mesh.SetUVs(0,tex);
@@ -78,6 +96,7 @@ namespace AsciiHero
         internal readonly GameObject[] dressed=new GameObject[6];
         internal readonly Relic[] fitted=new Relic[6];
         internal List<Renderer> undressed;
+        internal Garment garment;
         internal void BindPiece(Relic part)
         {
             var art=ArmourArt.For(part,mats);int slot=part.slot;
@@ -135,6 +154,7 @@ namespace AsciiHero
             root.transform.SetParent(model,false);
             var skin=AddSkinned(mesh,"PLATE","Armour");
             skin.transform.SetParent(root.transform,false);skin.sharedMaterial=art.material;
+            if(slot==5) garment=new Garment(this,root.transform,skin,art.panels,vertices,weights);
             GlyphLayer.Build(root,trackPairs:false);
             fitted[slot]=part;
         }

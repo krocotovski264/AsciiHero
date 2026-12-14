@@ -43,6 +43,7 @@ namespace AsciiHero
                 if(ch.dressed[i]!=null)
                 {
                     if(book.custom && ch.fitted[i].culture==book.worn[i].culture) continue;
+                    if(i==5) ch.garment=null;
                     ch.dressed[i].SetActive(false);
                     foreach(var skin in ch.dressed[i].GetComponentsInChildren<SkinnedMeshRenderer>(true)) Destroy(skin.sharedMesh);
                     Destroy(ch.dressed[i]);ch.dressed[i]=null;

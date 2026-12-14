@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/ArmourBook.cs" Link="ArmourBook.cs" />
+    <Compile Include="../../Assets/Scripts/ArmourPanels.cs" Link="ArmourPanels.cs" />
     <Compile Include="../../Assets/Scripts/SpellArea.cs" Link="SpellArea.cs" />
     <None Include="../../Assets/Resources/Armour/*.bytes" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

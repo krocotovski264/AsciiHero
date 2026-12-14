@@ -19,12 +19,16 @@ for(int type=0;type<10;type++)
     Check(dims.All(x=>x>0 && x<1) && dims[0]<dims[1] && dims[1]<dims[2] && dims[3]<dims[4],"rig");
     var jpeg=r.ReadBytes(r.ReadInt32());
     Check(jpeg[0]==255 && jpeg[1]==216 && jpeg[^2]==255 && jpeg[^1]==217,"colour map");
-    r.BaseStream.Position+=count*13;
+    var points=new ArmourPanels.Point[count];
+    for(int i=0;i<count;i++) points[i]=new ArmourPanels.Point(r.ReadInt16(),r.ReadInt16(),r.ReadInt16());
+    r.BaseStream.Position+=count*7;
+    var lists=new int[6][];
     for(int i=0;i<6;i++)
     {
         int length=r.ReadInt32();
         Check(length>240 && length%3==0,suit.key+" slot "+i);
-        for(int j=0;j<length;j++) Check(r.ReadUInt16()<count,"triangle");
+        lists[i]=new int[length];
+        for(int j=0;j<length;j++) Check((lists[i][j]=r.ReadUInt16())<count,"triangle");
         faces-=length/3;
         var item=new Relic(type,i);
         Check(item.Valid && ArmourBook.Passive(item).Length>0,item.Title);
@@ -40,6 +44,13 @@ for(int type=0;type<10;type++)
         Check(gear.Wear(item,true,54,true) && gear.worn[i]==item && gear.bag.Contains(old) && old.condition==54 && old.broken,"swap");
         Check(ArmourBook.Decode(gear.OutfitCode()).worn.Select(x=>x.culture).SequenceEqual(gear.worn.Select(x=>x.culture)),"mixed LAN appearance");
     }
+    var total=lists.Sum(f=>f.Length);
+    var panels=ArmourPanels.Split(suit.key,points,lists);
+    Check(lists.Sum(f=>f.Length)==total && lists.All(f=>f.Length>240),"panel ownership");
+    Check(lists[3].Concat(lists[4]).All(i=>panels[i]==0),"fabric on greaves");
+    Check(lists[5].Any(i=>panels[i]!=0),suit.key+" cloth missing");
+    if(suit.key=="primar") Check(panels.Count(x=>x==3)>800 && panels.Any(x=>x==1),"mantle and tabard");
+    Console.WriteLine(suit.key+" fabric vertices "+string.Join("/",Enumerable.Range(1,3).Select(k=>panels.Count(x=>x==k))));
     Check(faces==0 && r.BaseStream.Position==r.BaseStream.Length,"mesh size");
 }
 Check(slots.Count==30 && slots[Spell.Water]!=slots[Spell.Fire] && slots[Spell.Water]!=slots[Spell.Stone] && slots[Spell.Wind]!=slots[Spell.Fire],"element slots");

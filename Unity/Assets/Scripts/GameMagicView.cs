@@ -4,8 +4,7 @@ namespace AsciiHero
 {
     public partial class Game
     {
-        // Draw after the ASCII resolve so a small spark cannot disappear between
-        // glyph cells. All projected ribbons, guides and motes share one pass.
+        // Only aiming controls are drawn in screen space.
         Material magicInk;
         struct Wave
         {
@@ -38,11 +37,12 @@ namespace AsciiHero
         {
             StopAim();
             magicUntil=0;magicBanner=null;
+            ResetMotes();
             System.Array.Clear(spellWaves,0,spellWaves.Length);
         }
         void PlayMagic(SpellCast shot)
         {
-            spellWaves[waveIndex]=new Wave {cast=shot,room=loc,born=tNow};
+            spellWaves[waveIndex]=new Wave {cast=shot,room=loc,born=Time.time};
             waveIndex=(waveIndex+1)%spellWaves.Length;
         }
 
@@ -134,106 +134,6 @@ namespace AsciiHero
                 Flare(target,color,k*9,1);
             }
         }
-        static readonly string[] auraBones={"head","wrist.L","wrist.R","foot.L","foot.R","spine02"};
-        void ArmourMotes(Character body,ArmourBook outfit,bool[] intact,bool local)
-        {
-            if(body==null || body.human==null || !body.go.activeInHierarchy) return;
-            for(int s=0;s<6;s++)
-            {
-                if(s<5 && !intact[s]) continue;
-                var bone=body.human.Bone(auraBones[s]);
-                if(bone==null) continue;
-                var item=outfit.worn[s];
-                bool charged=local && aimPointer!=null && aimSlot==s;
-                Color c=s<3?SpellTint(item.Magic):Mats.Hex(item.Set.tint);
-                int count=charged?10:s<3?4:2;
-                float speed=item.Magic==Spell.Fire?1.9f:item.Magic==Spell.Water?.85f:1.28f;
-                for(int i=0;i<count;i++)
-                {
-                    float seed=i*2.39996f+s*3.1f;
-                    float u=Mathf.Repeat(tNow*speed+i/(float)count+s*.214f,1);
-                    float radius=(s==5?.29f:s==0?.19f:.14f)*(charged?1.65f:1);
-                    var v=bone.position+Radial(seed+u*2.6f)*radius+Vector3.up*(u*(charged?.54f:.33f));
-                    float strength=Mathf.Sin(Mathf.PI*u);
-                    Flare(ProjectSpell(v),c,(charged?8:4.7f)*k,strength*(charged?1:.87f),1.35f);
-                }
-            }
-        }
-        void DrawBuffs()
-        {
-            if(protectionTime>0)
-            {
-                var c=SpellTint(protection>=1?Spell.Veil:Spell.Ward);
-                float fade=Mathf.Min(1,protectionTime*2);
-                for(int i=0;i<3;i++)
-                    Contour(pos+Vector3.up*(.2f+.62f*i),.72f,tNow*2+i*2,117,Opacity(c,.78f*fade),0,1.7f);
-            }
-            if(elementTime>0 || boostTime>0 || hasteTime>0 || powerTime>0)
-            {
-                for(int i=0;i<12;i++)
-                {
-                    var c=SpellTint(elementTime>0?elementSpell:powerTime>0?Spell.Fury:hasteTime>0?Spell.Haste:Spell.Focus);
-                    float u=i/12f;
-                    float angle=tNow*3-u*(elementTime>0?1.7f:6.2832f);
-                    float h=elementTime>0?1.45f:hasteTime>0?.16f:.91f;
-                    var p=pos+Vector3.up*(h+.12f*Mathf.Sin(3*angle))+Radial(angle)*.69f;
-                    Flare(ProjectSpell(p),c,(elementTime>0?13*(1-u):5)*k,1-u*.77f);
-                }
-            }
-        }
-        void DrawWave(SpellCast shot,float age)
-        {
-            var a=shot.area;
-            bool personal=a.shape==SpellShape.Self;
-            bool pull=shot.magic==Spell.Drain || shot.magic==Spell.Harvest || shot.magic==Spell.Gravity;
-            bool stone=shot.magic==Spell.Stone || shot.magic==Spell.Bone || shot.magic==Spell.Thorns;
-            bool vines=shot.magic==Spell.Vines || shot.magic==Spell.Snare;
-            bool storm=shot.magic==Spell.Wind || shot.magic==Spell.Tempest || shot.magic==Spell.Time;
-            float angle=Mathf.Atan2(shot.dir.x,shot.dir.y);
-            float t=age/.9f,fade=1-t;
-            float front=1-Mathf.Pow(1-Mathf.Clamp01(t*1.72f),3);
-            var c=CastTint(shot);
-            var centre=shot.centre;
-            float r=a.radius*(pull?1-front*.93f:front);
-            Contour(centre,r,angle,a.arc,Opacity(c,fade),.21f*fade,3.8f*fade);
-            if(t<.5f) Contour(centre,a.radius,angle,a.arc,Opacity(c,.62f-t),0,1.3f,true);
-            if(a.shape==SpellShape.Target && t<.24f)
-            {
-                var point=ProjectSpell(centre);
-                Ribbon(ProjectSpell(shot.origin+Vector3.up),point,Opacity(c,.72f-3*t),3*k);
-                Flare(point,c,26*k,1-4*t,2);
-            }
-            int particles=personal?26:44;
-            for(int i=0;i<particles;i++)
-            {
-                float seed=Hh(i+1.23f);
-                float life=Mathf.Clamp01((t-.18f*seed)*1.24f);
-                if(life<=0 || life>=1) continue;
-                float phi=angle+(Mathf.Repeat(i*.618034f,1)-.5f)*a.arc*Mathf.Deg2Rad;
-                if(storm || personal) phi+=(a.arc==360?3f:.29f)*life;
-                float outwards=1-(1-life)*(1-life)*(1-life);
-                float radius=a.radius*(.32f+.68f*seed)*(pull?1-outwards:outwards);
-                if(vines || stone) radius=a.radius*(.2f+.8f*seed);
-                var dir=Radial(phi);
-                float arc=Mathf.Sin(life*Mathf.PI);
-                float rise=personal?life*2:stone?arc*(.4f+seed):vines?arc*1.6f:
-                    shot.magic==Spell.Fire?life*(.6f+seed):arc*(.26f+seed*.55f);
-                var w=centre+dir*radius+Vector3.up*rise;
-                var point=ProjectSpell(w);
-                var hue=Color.Lerp(c,Color.white,.45f*(1-seed));
-                if(vines || stone)
-                {
-                    var ground=ProjectSpell(centre+dir*radius);
-                    Ribbon(ground,point,Opacity(c,.8f*arc),(stone?5:1.75f)*k*arc);
-                }
-                else
-                {
-                    var trail=personal?Vector3.up:storm?Radial(phi+1.57f):pull?-dir:dir;
-                    Ribbon(point,ProjectSpell(w-trail*(.12f+.32f*seed)),Opacity(c,.7f*arc),1.35f*k);
-                }
-                Flare(point,hue,(6+7*seed)*k,arc,stone?1.7f:1.15f);
-            }
-        }
         void MarkSpellTarget(Vector3 target,Color tint)
         {
             Vector2 p=ProjectSpell(target+Vector3.up*1.9f);
@@ -249,38 +149,20 @@ namespace AsciiHero
             var shot=aiming?AimedSpell():default;
             bool cancel=aiming && InCircle(CancelKey,aimPointer.pos);
             Color tint=aiming?(cancel || !shot.valid?CancelTint:CastTint(shot)):magicColor;
-            if(magicInk==null)
+            if(aiming && magicInk==null)
             {
                 var sh=Resources.Load<Shader>("Shaders/ArmourMagic");
                 if(sh!=null) magicInk=new Material(sh);
             }
-            if(magicInk!=null && magicInk.SetPass(0))
+            if(aiming && magicInk!=null && magicInk.SetPass(0))
             {
                 GL.PushMatrix();
                 GL.LoadPixelMatrix(0,Screen.width,0,Screen.height);
                 GL.Begin(GL.TRIANGLES);
                 try
                 {
-                    if(aiming)
-                    {
-                        DrawGuide(shot,tint);
-                        if(shot.valid && !cancel) ResolvePulse(shot,true);
-                    }
-                    if(hp>0 && !dashShifted)
-                    {
-                        ArmourMotes(hero,kit,limbs,true);
-                        DrawBuffs();
-                    }
-                    if(lan!=null)
-                        foreach(var avatar in lanAvatars.Values)
-                            if(avatar.aura!=null && avatar.area==loc && (avatar.hero.go.transform.position-pos).sqrMagnitude<100)
-                                ArmourMotes(avatar.hero,avatar.aura,avatar.motion.limbs,false);
-                    foreach(var wave in spellWaves)
-                    {
-                        float age=tNow-wave.born;
-                        if(wave.room==loc && age>=0 && age<.9f && (wave.cast.centre-pos).sqrMagnitude<225)
-                            DrawWave(wave.cast,age);
-                    }
+                    DrawGuide(shot,tint);
+                    if(shot.valid && !cancel) ResolvePulse(shot,true);
                 }
                 finally { GL.End(); GL.PopMatrix(); }
             }
