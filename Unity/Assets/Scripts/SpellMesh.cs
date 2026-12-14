@@ -7,7 +7,7 @@ namespace AsciiHero
     // character glyphs. No particle GameObjects, lights or camera copies.
     internal sealed class SpellMesh
     {
-        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal,Glyph,Membrane,Horizon,Combustion,Fissure }
+        internal enum Brush { Spark,Flame,Smoke,Strand,Foam,Facet,Leaf,Orb,Stream,Seal,Flare,Rupture,Portal,Glyph,Membrane,Horizon,Combustion,Fissure,InkRed,InkGreen }
         const int Capacity=12288;
         readonly List<Vector3> positions=new List<Vector3>(Capacity);
         readonly List<Vector4> uv=new List<Vector4>(Capacity);
@@ -28,6 +28,7 @@ namespace AsciiHero
             flow=FlowTexture();
             mat=new Material(shader);
             mat.SetTexture("_Flow",flow);
+            mat.SetTexture("_SpellInk",Resources.Load<Texture2D>("SpellInk"));
             alphabet=SpellLetters();
             mat.SetTexture("_Letters",alphabet);
             root=new GameObject("Spell effects");

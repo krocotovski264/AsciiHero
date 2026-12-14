@@ -3,6 +3,7 @@ Shader "AsciiHero/SpellSurface"
     Properties
     {
         _Letters ("Spell letters", 2D) = "black" {}
+        _SpellInk ("Spell frames", 2D) = "black" {}
         _Flow ("Flow", 2D) = "gray" {}
         [HideInInspector] _StudioPreview ("Preview", Float) = 0
     }
@@ -22,6 +23,7 @@ Shader "AsciiHero/SpellSurface"
             #pragma multi_compile_local _ DIRECT_SCENE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_Letters); SAMPLER(sampler_Letters);
+            TEXTURE2D(_SpellInk); SAMPLER(sampler_SpellInk);
             TEXTURE2D(_Flow); SAMPLER(sampler_Flow);
             TEXTURE2D(_AsciiLitTex); TEXTURE2D(_AsciiNDTex);
             TEXTURE2D(_VisTex); SAMPLER(sampler_VisTex);
@@ -253,7 +255,7 @@ Shader "AsciiHero/SpellSurface"
                     col=lerp(col,half3(1.48,1.06,.36),smoothstep(.29,.64,heat));
                     opacity=.72;
                 }
-                else if(kind>16.5) // branching fissures between the broken plates
+                else if(kind>16.5 && kind<17.5) // branching fissures between the broken plates
                 {
                     float r=length(d);
                     half2 n=SAMPLE_TEXTURE2D(_Flow,sampler_Flow,q*1.37+phase).rg;
@@ -265,6 +267,31 @@ Shader "AsciiHero/SpellSurface"
                     col*=1.43;
                     opacity=.39;
                 }
+                else if(kind>17.5)
+                {
+                    // R and G each hold 16 strips. Filter within two adjacent
+                    // frames at a fixed LOD, never across strips or channels.
+                    float row=floor(phase*.0625);
+                    float frame=phase-16.0*row;
+                    float2 at=(float2(floor(frame),15.0-row)+clamp(q,.009,.991))*.0625;
+                    float2 next=at+float2(.0625,0.0);
+                    half2 a0=SAMPLE_TEXTURE2D_LOD(_SpellInk,sampler_SpellInk,at,0).rg;
+                    half2 a1=SAMPLE_TEXTURE2D_LOD(_SpellInk,sampler_SpellInk,next,0).rg;
+                    half2 pair=lerp(a0,a1,frac(frame));
+                    half inkPower=kind<18.5 ? pair.r : pair.g;
+                    mask=smoothstep(.036,.96,inkPower);
+                    // The cropped sheets sometimes touch the frame boundary.
+                    float2 border=min(q,1.0-q);
+                    mask*=smoothstep(.025,.123,min(border.x,border.y));
+                    half hot=smoothstep(.49,.97,inkPower);
+                    if(kind<18.5 && row<1.5)
+                    {
+                        col=lerp(half3(.59,.026,.004),half3(1.38,.22,.008),smoothstep(.21,.6,inkPower));
+                        col=lerp(col,half3(1.69,1.08,.32),hot);
+                    }
+                    else col=col*(.69+inkPower*.94)+half3(.81,.93,1.0)*hot*.49;
+                    opacity=.78;
+                }
                 // Stable hash keeps intersections legible as the energy moves.
                 float2 h=frac(cell*float2(.1031,.11369));
                 float key=frac((h.x+.27)*(h.y+.74)*73.31);
@@ -272,6 +299,11 @@ Shader "AsciiHero/SpellSurface"
                 float family=i.col.r>i.col.b*1.23 ? 1.0 :
                     (i.col.b>i.col.g*1.38 && i.col.r>i.col.g ? 3.0 : (i.col.g>i.col.r ? 2.0 : 0.0));
                 float symbol=floor(key*8.0);
+                if(kind>17.5)
+                {
+                    // Lighter punctuation on the fringe, packed strokes inside.
+                    symbol=mask<.24 ? 2.0 : (mask>.75 ? (key<.45 ? 1.0 : 6.0) : symbol);
+                }
                 // Use wider marks for the hottest cells, leaving the fringe sparse.
                 if(mask*fade>.63 && key>.48) symbol=family<1.5 ? 1.0 : 6.0;
                 if(kind>12.5 && kind<13.5)
@@ -286,7 +318,7 @@ Shader "AsciiHero/SpellSurface"
                 half ink=SAMPLE_TEXTURE2D_LOD(_Letters,sampler_Letters,glyphUV,0).r;
                 fade=saturate(fade*mask);
                 half light=smoothstep(.03,.94,ink);
-                half glow=kind>12.5 && kind<13.5 ? 0.0 :
+                half glow=kind>17.5 ? .103 : kind>12.5 && kind<13.5 ? 0.0 :
                     (kind>2.5 && kind<3.5 ? .28 : (kind>7.5 && kind<12.5 ? .159 : .104));
                 // Only the pupil occludes the scene between symbols.
                 half cover=kind>14.5 && kind<15.5 ? 1.0-smoothstep(.39,.54,length(d)) : 0.0;

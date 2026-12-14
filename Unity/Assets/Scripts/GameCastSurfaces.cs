@@ -21,7 +21,11 @@ namespace AsciiHero
                 Unleash(s,age,c);
                 MainSurface(s,age,c);
             }
+            // The gravity well must occlude the rotating disc behind it.
+            bool behind=s.magic==Spell.Gravity && s.link==SpellLink.Single;
+            if(behind) SpellInk(s,age,c);
             Resonance(s,age,c);
+            if(!behind) SpellInk(s,age,c);
         }
 
         void MainSurface(SpellCast s,float age,Color c)
@@ -133,7 +137,7 @@ namespace AsciiHero
                     var smoke=p+Vector3.up*(.38f+1.12f*u)+lean*u;
                     magicFx.Sprite(smoke,Opacity(Mats.Hex(0x513237),Envelope(u)*.56f),w*1.7f,w*1.54f,Brush.Smoke,seed,u);
                 }
-                magicFx.Sprite(p+Vector3.up*(h*.4f)+lean*.28f,Opacity(color,heat),w,h,Brush.Flame,seed,
+                magicFx.Sprite(p+Vector3.up*(h*.4f)+lean*.28f,Opacity(color,heat),w*1.11f,h,InkChannel(Film.Torch),InkFrame(Film.Torch,Mathf.Repeat(seed+t*1.35f,1)),
                     -.26f*Vector3.Dot(dir,magicFx.right));
                 magicFx.Sprite(p+Vector3.up*.17f,Opacity(color,.24f*heat),w*1.66f,w*.65f);
                 for(int j=0;j<2;j++)

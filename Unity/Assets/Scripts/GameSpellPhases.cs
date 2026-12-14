@@ -134,7 +134,7 @@ namespace AsciiHero
                 float a=Envelope(t,.047f,.23f);
                 float d=(1.61f+.64f*seed)*Rise(t*6);
                 var head=p+Vector3.up*(.39f+t*1.34f)+windV*t*.39f;
-                magicFx.Sprite(head,Opacity(c,a),d,d,Brush.Combustion,t,seed*6);
+                InkSprite(Film.Burst,head,c,t,d,d,a,seed*6);
                 magicFx.Sprite(head,Opacity(gold,1-Rise(t*3)),d*1.64f,d*.68f,Brush.Flare);
                 magicFx.Sprite(p+Vector3.up*.09f,Opacity(gold,a*.61f),d*1.38f,.38f);
                 if(torrent || i%2==0)
