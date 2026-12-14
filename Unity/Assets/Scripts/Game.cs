@@ -2235,7 +2235,7 @@ namespace AsciiHero
             }
             worldViewAngle = Mathf.Lerp(worldViewAngle,targetAngle,1-Mathf.Exp(-dt*(aiming ? 9f : WorldZoomResponse)));
             Shader.SetGlobalFloat("_AsciiLod",1f);
-            Vector3 off = ratMaze != null ? new Vector3(0,15.65f,6.65f) : WorldViewOffset;
+            Vector3 off = WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
             loc.focus = pos - loc.origin; loc.Cutaway(off);
             camTgt = Vector3.Lerp(camTgt, pos, Mathf.Min(1, dt * 5));
