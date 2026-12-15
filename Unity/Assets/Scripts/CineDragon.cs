@@ -22,7 +22,13 @@ namespace AsciiHero
 
         public static CineDragon Load(byte[] b, Texture2D tex, Material baseMat, float k)
         {
-            var d = new CineDragon(); var br = new BinaryReader(new MemoryStream(b));
+            using(var br = new BinaryReader(new MemoryStream(b)))
+                return Load(br, tex, baseMat, k);
+        }
+
+        internal static CineDragon Load(BinaryReader br, Texture2D tex, Material baseMat, float k)
+        {
+            var d = new CineDragon();
             if (new string(br.ReadChars(4)) != "DRG1") throw new System.Exception("demon.bin: not a dragon");
             int nb = br.ReadInt32(), nv = br.ReadInt32(), nt = br.ReadInt32(), na = br.ReadInt32(); br.ReadInt32();
             d.nb = nb; d.names = new string[nb]; d.parent = new int[nb]; var bind = new Matrix4x4[nb];
@@ -103,11 +109,12 @@ namespace AsciiHero
                 for (int i = 0; i < nb; i++) { P[i] = Vector3.Lerp(P[i], P2[i], w); R[i] = Quaternion.Slerp(R[i], R2[i], w); S[i] = Mathf.Lerp(S[i], S2[i], w); }
             }
         }
+        readonly Stack<int> turnStack = new Stack<int>(32);
         /// a turn of a bone and everything hanging from it about the bone's own place (model space)
         public void Turn(int bone, Quaternion q)
         {
             if (bone < 0) return; Vector3 c = P[bone];
-            var st = new Stack<int>(); st.Push(bone);
+            var st = turnStack; st.Clear(); st.Push(bone);
             while (st.Count > 0)
             {
                 int i = st.Pop(); P[i] = c + q * (P[i] - c); R[i] = q * R[i];

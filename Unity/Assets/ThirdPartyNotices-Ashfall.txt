@@ -1,0 +1,11 @@
+ASCII Hero / Ashfall / Wyvern
+
+"Demon Dragon Full Texture" by endlessvoidmc
+https://sketchfab.com/3d-models/demon-dragon-full-texture-19035a72cdcb4abfa2c161de32823e6b
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Adaptation for ASCII Hero: reduced geometry, downsampled base colour,
+coordinate conversion, resampled and shortened flying and idle animation,
+DRG1 packaging, ASCII shading, new staging, neck and jaw animation.
+Source GLB, git blob dd1877a3e6d2640d162c364dcee89ef1c3d457a1.

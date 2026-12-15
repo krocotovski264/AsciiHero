@@ -291,6 +291,8 @@ namespace AsciiHero
                     float line=96*k*Smooth(48.71f,50.43f,t);
                     Fill(new Rect(w*.5f-line,h*.47f+29*k,2*line,k),Opacity(Brass,a*.7f));
                     GearLabel(new Rect(0,h*.47f+38*k,w,28*k),"П  Е  П  Е  Л",13,Opacity(Brass,a*Smooth(49.18f,50.44f,t)));
+                    GearLabel(new Rect(0,h*.78f,w,18*k),"Demon Dragon Full Texture  ·  endlessvoidmc  ·  Sketchfab  ·  CC BY 4.0",10,Opacity(Paper,.8f*a*Smooth(49.28f,50.32f,t)));
+                    GearLabel(new Rect(0,h*.78f+17*k,w,16*k),"skfb.ly/oEsp8   ·   адаптация для ASCII Hero   ·   creativecommons.org/licenses/by/4.0",9,Opacity(Brass,a*Smooth(49.28f,50.32f,t)));
                 }
             }
             if(f.controls>0 && !f.leaving)

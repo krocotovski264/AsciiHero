@@ -5,7 +5,7 @@ namespace AsciiHero
 {
     // Rest-space segment frames. Each segment has an independent rotation so
     // the elbows, hocks, neck and tail can compensate for the spine pitching.
-    internal sealed class RatGait
+    internal sealed partial class RatGait
     {
         const int Count=25;
         static Vector3[] gestures;
@@ -143,7 +143,7 @@ namespace AsciiHero
         }
         internal void Reset(Vector3 p,float yaw)
         {
-            stride=run=0;
+            stride=run=0; suspension=null;
             last=p;
             root.SetPositionAndRotation(p,Quaternion.Euler(0,yaw,0));
             root.gameObject.SetActive(true);

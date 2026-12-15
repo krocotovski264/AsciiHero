@@ -100,17 +100,7 @@ namespace AsciiHero
                     var rat=pack[i];
                     rat.root.gameObject.SetActive(d>=0 && t<27.4f);
                     if(!rat.root.gameObject.activeSelf) continue;
-                    float pull=Ease((t-21.58f)/.77f);
-                    float hit=Ease((t-24.93f-i*.043f)/.64f);
-                    float z=Mathf.Max(2.1f+i*.53f,13.55f-d*3.94f);
-                    float x=(i==0?0:i==1?-1:1)*(.51f+.49f*Ease((6-z)*.5f));
-                    var at=new Vector3(x,0,z);
-                    float a=3.1f*(t-21.6f)+i*2.0944f;
-                    var suspended=new Vector3(1.45f*Mathf.Sin(a),.83f+.56f*Mathf.Sin(a+1.3f),3.7f+1.17f*Mathf.Cos(a));
-                    at=Vector3.Lerp(at,suspended,pull*(1-Ease((t-24.25f)/.63f)));
-                    at+=new Vector3(x*1.2f*hit,1.57f*4*hit*(1-hit),3.6f*hit);
-                    rat.Pose(dt,at,180+Mathf.Sin(a)*pull*27,t,1,Mathf.Clamp01((t-21.28f)/.81f),i==1,
-                        Mathf.Clamp01((t-21.56f)/.63f),hit);
+                    rat.FilmPose(t,dt,i);
                 }
             }
         }

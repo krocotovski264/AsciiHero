@@ -94,15 +94,15 @@ namespace AsciiHero
             if(t<12)
             {
                 float u=(t-8.74f)/3.26f;
-                d.root.SetPositionAndRotation(ShotPoint(Mathf.Lerp(-24,17,u),9-3*u,18-17*u),
+                d.root.SetPositionAndRotation(ShotPoint(Mathf.Lerp(-24,17,u),14.4f-4*u,18-17*u),
                     Quaternion.Euler(5,112,-16+21*u));
-                d.Pose(t,1,0,0,0,0,(t-9.16f)*3.93f);
+                d.Pose(.27f+(t-8.74f)*.96f,0,1,0,0,0,0);
                 return;
             }
             float dive=Mathf.Clamp01((t-29.6f)/4.8f);
-            float flight=1-Smooth(33.48f,34.4f,t);
+            float flight=1-Smooth(33.33f,34.4f,t);
             float impact=Beat(t,34.4f,4.7f);
-            var p=Bez(ShotPoint(-10,14,39),ShotPoint(1,9,24),ShotPoint(0,2.1f,14),ShotPoint(0,0,13.4f),dive);
+            var p=Bez(ShotPoint(-10,17,42),ShotPoint(1,15,26),ShotPoint(0,3.8f,15),ShotPoint(0,0,13.4f),dive);
             p.y+=flight*.51f*Mathf.Sin((t-30)*4);
             p.y=Mathf.Max(0,p.y);
             d.root.SetPositionAndRotation(p,Quaternion.Euler(flight*(14-29*Smooth(32,34,t)),180-17*flight,
@@ -111,7 +111,10 @@ namespace AsciiHero
             float inhale=Window(t,36.57f,38.94f,39.62f,40.39f);
             float recoil=Window(t,45.59f,46.15f,47.41f,49);
             float poseTime=EmberClock(t);
-            d.Pose(poseTime,flight,impact,inhale,attack,recoil,4*(t-30.33f));
+            // Downstroke above the ridge, then flare with the wings raised for landing.
+            float flyTime=1.17f+Mathf.Clamp(t-29.6f,0,4.8f)*.62f;
+            float idleTime=Mathf.Max(0,poseTime-33.33f)*.335f;
+            d.Pose(flyTime,idleTime,flight,impact,inhale,attack,recoil);
         }
 
         void DirectLens(Ashfall f,float t)
@@ -181,7 +184,7 @@ namespace AsciiHero
             {
                 float u=U(23.75f,26.86f);
                 eye=V(2.69f-.23f*u,1.01f-.53f*u,-.72f+3.65f*u);
-                at=V(0,1.13f,.61f+1.47f*u);focal=52;roll=-6+9*u;
+                at=V(0,1.39f,.79f+1.54f*u);focal=52;roll=-6+9*u;
             }
             else if(t<29.6f)
             {
@@ -207,12 +210,12 @@ namespace AsciiHero
             {
                 float u=U(34.39f,37.74f);
                 eye=V(2.66f+.4f*u,.17f+1.58f*u,9.54f-4.9f*u);
-                at=Vector3.Lerp(V(1.33f,.41f,11.82f),d.head.position,U(34.55f,36.8f));focal=44+6*u;
+                at=Vector3.Lerp(V(1.12f,.42f,12.95f),d.head.position,U(34.55f,36.8f));focal=44+6*u;
             }
             else if(t<40.18f)
             {
                 float u=U(37.25f,40.24f);
-                eye=d.head.position+V(2.63f-.97f*u,.4f-.98f*u,-1.35f-2.37f*u);
+                eye=d.head.position+V(1.59f-.34f*u,.23f-.77f*u,-.9f-2.58f*u);
                 at=Vector3.Lerp(d.Eye(-1),d.Mouth,U(38.33f,40.4f));focal=22+19*u;
             }
             // 14-17. One held breath before the return stroke.
@@ -225,7 +228,7 @@ namespace AsciiHero
             {
                 float u=U(42.59f,45.8f),a=-1.24f+1.48f*u;
                 eye=V(3.2f*Mathf.Cos(a),1.15f-.74f*u,3.2f*Mathf.Sin(a));
-                at=V(0,1.14f,1.61f-.65f*u);focal=44;roll=-3+7*u;
+                at=V(0,1.21f,1.61f-.65f*u);focal=44;roll=-3+7*u;
             }
             else if(t<46.47f)
             {
