@@ -378,13 +378,13 @@ namespace AsciiHero
         StoryLocation.CampaignAnimal NearbyCampaignMount()
         {
             if (!(loc is StoryLocation area) || !area.outdoor || hp <= 0 ||
-                player == null || player.Attacking || player.combatT > 0 || dashT < DASH_T) return null;
+                player == null || player.Attacking || player.Casting || player.Staggered || player.combatT > 0 || dashT < DASH_T) return null;
             return area.MountNear(pos);
         }
 
         void ToggleCampaignMount()
         {
-            if (StoryLock() || HeroGrabbed || hp <= 0 || !RideSettled || (player != null && player.Attacking)) return;
+            if (StoryLock() || HeroGrabbed || hp <= 0 || !RideSettled || (player != null && (player.Attacking || player.Casting || player.Staggered))) return;
             if (campaignMount != null)
             {
                 var side = campaignMount.rig.root.right;
@@ -498,7 +498,7 @@ namespace AsciiHero
             }
             var reins = rig.CampaignRidePoint(new Vector3(0,horse ? 1.62f : 1.19f,horse ? .47f : .37f)) +
                 animal.right*(mountedLean*.09f) + Vector3.up*(stride*moving*.035f + breath*.012f);
-            bool both = cfg.weapon == "sword" || cfg.weapon == "staff" || cfg.weapon == "spear" || hero.weaponL != null;
+            bool both = player.Casting || cfg.weapon == "sword" || cfg.weapon == "staff" || cfg.weapon == "spear" || hero.weaponL != null;
             if (limbs[1]) player.PlaceHands("L",reins-animal.right*.18f,Vector3.zero,seated*(1-(both || hero.weaponInLeft || cfg.weapon == "shield" ? attack : attack*.35f)),false);
             if (limbs[2]) player.PlaceHands("R",reins+animal.right*.18f,Vector3.zero,seated*(1-attack),false);
         }
@@ -1158,7 +1158,7 @@ namespace AsciiHero
             var L = chief.L; var at = pos - new Vector3(Mathf.Sin(player.heading), 0, Mathf.Cos(player.heading)) * 0.45f;
             var g = MakeFoe("grab" + Time.frameCount, "Крысолюд", "rat", L, at, player.heading);
             g.grabber = true; g.noticed = true; g.hp = 999; g.grabbed = chief; g.p = at; g.dropY = 3.2f;
-            foes.Add(g); grabT = 6f; Sound("draw", 0.6f, at);
+            foes.Add(g); ResetCommands(); player.React(player.ch.go.transform.forward,true,false); grabT = 6f; Sound("draw", 0.6f, at);
             Bark(g.ch.go.transform, "rat_notice");
         }
         float grabT;
@@ -1273,7 +1273,7 @@ namespace AsciiHero
                 {
                     if (dashT < DASH_T + 0.15f) { }                                                     // (under the dash)
                     else if (player.guardHeld && player.CoversGuard(d.normalized)) { Sound("block_clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
-                    else { Sound("hit_flesh", 0.6f, kn.p); Damage(6); Destroy(kn.go); knives.RemoveAt(i); continue; }
+                    else { Sound("hit_flesh", 0.6f, kn.p); Damage(6,kn.p); Destroy(kn.go); knives.RemoveAt(i); continue; }
                 }
                 if (kn.p.y < 0.05f || !L.Walk(L.ToMap(kn.p))) { kn.stuck = true; kn.life = Mathf.Max(kn.life, 3.5f); Sound("hit_stone", 0.4f, kn.p); }
             }
@@ -1509,7 +1509,7 @@ namespace AsciiHero
             }
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
             if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("block_clash", 0.5f, f.p); f.stagger = 0.4f; return; }
-            Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5);
+            Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5,f.p,f.Boss);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
         /// the dash goes under it
@@ -1527,11 +1527,11 @@ namespace AsciiHero
             if (blocked)
             {
                 Sound("block_clash", 0.7f, f.p);
-                if (f.Boss && f.combo == 0 && f.cd < 0.5f) { Damage(dmg / 2); }      // the last of a combination: through the guard
+                if (f.Boss && f.combo == 0 && f.cd < 0.5f) { Damage(dmg / 2,f.p); }      // the last of a combination: through the guard
                 else if (!f.Boss) f.stagger = 0.5f;
                 return;
             }
-            Damage(dmg);
+            Damage(dmg,f.p,f.Boss);
         }
         /// the hero's blade on the creatures
         void HeroHitsFoes()

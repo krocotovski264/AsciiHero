@@ -241,8 +241,6 @@ namespace AsciiHero
             }
             previousSpell=magic;comboTime=4;
             kit.cooldown[slot]=skill.cooldown;
-            var joint=hero.human?.Bone(auraBones[slot]);
-            if(joint!=null) shot.release=joint.position+Vector3.up*(slot==0?.38f:.22f);
             int hits=EmitCast(shot);
             Repair(heal+hits*shot.area.drain);
             player.PokeIdle();

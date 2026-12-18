@@ -204,3 +204,74 @@ foreach(var spell in slots.Keys)
     Check(net.Tick(5)==(spell==Spell.Fire?6:0) && !net.Active,"expiration "+spell);
 }
 Console.WriteLine("OK — 30 status profiles, refresh, control priority, element reactions and 15–144 FPS ticks");
+
+var distribution=slots.Keys.GroupBy(HeroTiming.Style).OrderBy(x=>x.Key).Select(x=>x.Count());
+Check(distribution.SequenceEqual(new[]{7,5,4,5,5,4}),"gesture coverage");
+foreach(var fps in new[]{10,15,30,60,90,120,144})
+{
+    float dt=1f/fps;
+    foreach(var spell in slots.Keys)
+    {
+        foreach(bool tap in new[]{false,true})
+        {
+            var c=new CastClock();
+            c.Begin(spell);
+            c.requested=tap;
+            bool loop=false,release=false;
+            int count=0;
+            for(int frame=0;frame<fps*5;frame++)
+            {
+                if(frame==fps*2 && !tap)
+                {
+                    Check(c.stage==CastStage.Loop && !c.emitted,"held "+spell);
+                    c.requested=true;
+                }
+                if(c.Tick(dt))
+                {
+                    Check(c.requested && HeroTiming.Active(c.Progress),"contact "+spell);
+                    count++;
+                }
+                loop|=c.stage==CastStage.Loop;
+                release|=c.stage==CastStage.Release;
+            }
+            Check((loop || dt>=c.hold) && release && count==1 && c.stage==CastStage.None,"cast "+spell+" at "+fps);
+        }
+        var interrupted=new CastClock();
+        interrupted.Begin(spell); interrupted.requested=true;
+        interrupted.Tick(dt);
+        interrupted=default;
+        Check(!interrupted.Tick(2),"interrupt "+spell);
+    }
+    for(int previous=1;previous<=4;previous++)
+    for(int next=1;next<=4;next++)
+    {
+        float duration=previous==3?.74f:.76f;
+        float contact=previous==3?.4f:.41f;
+        var buffer=new CommandBuffer<int>();
+        buffer.Push(next,1);
+        float u=HeroTiming.Cancel-.18f/duration;
+        int fired=0;
+        for(int frame=0;frame<fps;frame++,u+=dt/duration)
+        {
+            if(buffer.Take(HeroTiming.Allows(u,1,1),dt,out var actual))
+            {
+                Check(u>=.65f && actual==next,"combo "+previous+" to "+next);
+                fired++;
+            }
+        }
+        Check(fired==1 && Math.Abs(HeroTiming.Capture(.25f,contact,contact+.15f,duration)-contact)<.0001f,"melee trigger");
+    }
+}
+foreach(float duration in new[]{.15f,.18f,.20f,.21f,.35f})
+{
+    var b=new CommandBuffer<int>(); b.Push(3,2); b.Push(1,1);
+    b.Take(false,duration,out _);
+    Check(b.Take(true,0,out var item)==(duration<=.20f) && (duration>.2f || item==3),"input lifetime "+duration);
+}
+foreach(float u in new[]{0,.249f,.25f,.45f,.649f,.65f,.98f})
+{
+    Check(HeroTiming.Allows(u,2,3),"critical interrupt");
+    Check(HeroTiming.Allows(u,1,2)==!HeroTiming.Active(u),"dodge window");
+    Check(HeroTiming.Allows(u,2,1)==(u>=.65f),"cross action");
+}
+Console.WriteLine("OK — cast timing, holds, release markers, 16 melee pairs and action priorities at 10–144 FPS");

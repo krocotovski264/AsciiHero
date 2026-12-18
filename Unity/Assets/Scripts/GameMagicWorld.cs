@@ -139,7 +139,7 @@ namespace AsciiHero
             for(int s=0;s<6;s++)
             {
                 if(s<5 && !intact[s] || !local && s>=3) continue;
-                bool charge=local && aimPointer!=null && aimSlot==s && !OutsideAim(aimPointer);
+                bool charge=local && Charging(s);
                 var bone=body.human.Bone(auraBones[s]);
                 if(bone==null) continue;
                 var item=outfit.worn[s];
@@ -160,8 +160,8 @@ namespace AsciiHero
                     if(fire) magicFx.Sprite(p+Vector3.up*.105f,Opacity(color,.82f),.26f,.39f,Brush.Flame,.23f);
                     if(charge)
                     {
-                        float gather=Rise((Time.unscaledTime-aimPointer.t0)*3.8f);
-                        var core=p+Vector3.up*(.22f*gather);
+                        float gather=player.cast.stage==CastStage.Start?Rise(player.cast.time/player.cast.start):1;
+                        var core=player.Palm()??p;
                         GatherSpell(core,magic,color,Time.time,gather);
                     }
                     else if(local && s>0 && s<3 && !fire)

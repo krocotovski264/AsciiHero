@@ -177,7 +177,7 @@ namespace AsciiHero
         {
             if (!(loc is StoryLocation at) || at.FishingDisplayRod == null || sceneCam == null ||
                 hp <= 0 || invOpen || menuFromWorld || loadBusy || StoryLock() || HeroGrabbed || campaignMount != null ||
-                player == null || player.Attacking || player.combatT > 0 || dashT < DASH_T || !(limbs[1] || limbs[2]))
+                player == null || player.Attacking || player.Casting || player.Staggered || player.combatT > 0 || dashT < DASH_T || !(limbs[1] || limbs[2]))
                 return null;
             var p = at.FishingPickup;
             return FishDistance(p, pos) <= 2.25f && at.SightW(pos, p) ? at : null;

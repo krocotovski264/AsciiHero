@@ -96,10 +96,11 @@ namespace AsciiHero
             MagicCaption("Отменено",CancelTint);
         }
 
-        bool CanAim(int slot) => ready && world && loc!=null && hp>0 && !invOpen && !menuFromWorld &&
-            !IsFishing && !perfRun && !OriginalTest && !StoryLock() && !QuestLocksControls && !HeroGrabbed &&
+        bool SkillReady(int slot) => ready && player!=null && !player.Staggered && world && loc!=null && hp>0 && !invOpen && !menuFromWorld &&
+            RideSettled && !IsFishing && !perfRun && !OriginalTest && !StoryLock() && !QuestLocksControls && !HeroGrabbed &&
             !loadBusy && !LanHandoffBusy && !LanUpdateModal && !Cine && gfxDlg==null && !consoleOpen &&
-            (ratMaze==null || ratMaze.drop<=0) && limbs[slot] && kit.cooldown[slot]<=0 &&
+            (ratMaze==null || ratMaze.drop<=0) && limbs[slot] && kit.cooldown[slot]<=0;
+        bool CanAim(int slot) => SkillReady(slot) &&
             (aimPointer==null || aimRoom==loc && kit.worn[slot]==aimingItem);
 
         void StopAim()
@@ -118,9 +119,9 @@ namespace AsciiHero
             var spell=aimingItem.Magic;
             float pitch=spell==Spell.Gravity || spell==Spell.Stone || spell==Spell.Dread ? .78f :
                 spell==Spell.Life || spell==Spell.Wind || spell==Spell.Shock ? 1.18f : 1;
-            sfx.Charge(Time.unscaledTime-aimPointer.t0>.10f,spell,pitch);
+            sfx.Charge(Charging(aimSlot) && Time.unscaledTime-aimPointer.t0>.10f,spell,pitch);
         }
-        void OnApplicationFocus(bool focused) { if(!focused) StopAim(); }
+        void OnApplicationFocus(bool focused) { if(!focused) ResetCommands(); }
         bool BeginSkill(Pointer p)
         {
             if(!world || invOpen || menuFromWorld || IsFishing || perfRun || OriginalTest ||
@@ -131,6 +132,7 @@ namespace AsciiHero
                 p.owner="magic";
                 if(aimPointer==null && CanAim(i))
                 {
+                    player.PokeIdle();
                     aimPointer=p;aimSlot=i;aimingItem=kit.worn[i];aimRoom=loc;
                 }
                 return true;
@@ -145,7 +147,7 @@ namespace AsciiHero
             if(!p.cancelled && CanAim(aimSlot))
             {
                 var shot=AimedSpell();
-                if(shot.valid) Cast(aimSlot,shot);
+                if(shot.valid) ReleaseSkill(shot);
                 else MagicCaption("Путь перекрыт",Ash);
             }
             StopAim();

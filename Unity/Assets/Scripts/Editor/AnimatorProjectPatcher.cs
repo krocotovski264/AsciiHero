@@ -360,6 +360,8 @@ namespace AsciiHero.Editor
         {
             // parameters
             Param(c, "Speed", AnimatorControllerParameterType.Float);
+            Param(c, "MoveX", AnimatorControllerParameterType.Float);
+            Param(c, "MoveY", AnimatorControllerParameterType.Float);
             Param(c, "LeanAngle", AnimatorControllerParameterType.Float);
             Param(c, "TurnAngle", AnimatorControllerParameterType.Float);
             Param(c, "InputMagnitude", AnimatorControllerParameterType.Float);

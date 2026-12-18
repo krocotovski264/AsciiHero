@@ -15,7 +15,7 @@ namespace AsciiHero
 {
     public enum AttackDirection { Auto, LeftToRight, RightToLeft, Downward, Upward }
 
-    public class MotionActor
+    public partial class MotionActor
     {
         const float LN2 = 0.69314718f;
         static float Damp(float h) { return 4f * LN2 / (h + 1e-5f); }
@@ -57,7 +57,7 @@ namespace AsciiHero
         struct Sim { public float x, z, vx, vz, ax, az, h, w; public bool init; }
         Sim S; public Vector3 Velocity => new Vector3(S.vx, 0, S.vz); bool hadDir; Vector2 lastDir;
         Quaternion[] off, outQ, tmpQ; Vector3 offRO, ro; float[] con = { 1, 1 };
-        class Foot { public bool locked; public Vector3 pos; public float rel; }
+        class Foot { public bool locked; public Vector3 pos; public float rel, floor; public Vector3 normal=Vector3.up; }
         readonly Foot[] feet = { new Foot(), new Foot() };
         readonly float[] query;
         float restAnkle;
@@ -111,6 +111,7 @@ namespace AsciiHero
         /// forget the controller state (teleport / mode change)
         public void ResetSim()
         {
+            ResetActions();
             S.init = false;
             S.vx = S.vz = S.ax = S.az = S.w = 0;
             hadDir = false;
@@ -190,10 +191,10 @@ namespace AsciiHero
                     (mag <= 1f ? walk : Mathf.Lerp(1.4f,maxSpeed,mag-1f));
                 // sprint: holding the run for a moment builds into an all-out sprint (and it drops at once when the run is released)
                 float vNow = Mathf.Sqrt(S.vx * S.vx + S.vz * S.vz);
-                sprintT = mag > 1.6f && vNow > 2.3f && !lockPos.HasValue ? Mathf.Min(3f, sprintT + dt) : Mathf.Max(0f, sprintT - dt * 4);
+                sprintT = mag > 1.6f && vNow > 2.3f && (!lockPos.HasValue || Casting) ? Mathf.Min(3f, sprintT + dt) : Mathf.Max(0f, sprintT - dt * 4);
                 sprint = Smooth01(0.7f, 1.7f, sprintT);
                 if (mag > 1.6f) spd += SPRINT_EXTRA*sprint*(analog ? Mathf.InverseLerp(1.6f,2f,mag) : 1f);
-                if (lockPos.HasValue) spd = Mathf.Min(spd, 1.7f);
+                if (lockPos.HasValue && !Casting) spd = Mathf.Min(spd, 1.7f);
                 if (guardHeld) spd = Mathf.Min(spd, 1.1f);          // behind the shield you only walk
                 spd *= Mathf.Lerp(gearWalk,gearRun,mag-1);
                 spd = Mathf.Min(spd, speedCap);                      // the water holds the legs back
@@ -216,7 +217,7 @@ namespace AsciiHero
             if (dl > 0.25f) { S.x = myPos.x + dxs / dl * 0.25f; S.z = myPos.y + dzs / dl * 0.25f; }
 
             if (driver != null) return AnimatorLocomotion(dt, dir, mag, spd, vgx, vgz, hGoal, myPos);
-            bool lm = !useMM && !lockPos.HasValue;
+            bool lm = !useMM && (!lockPos.HasValue || Casting && loopMode);
             if (lm != loopMode) { blendNext = true; if (!lm) { searchT = 0; } }       // switching between the loops and motion matching: blend, never jump
             loopMode = lm;
             if (loopMode) return LoopLocomotion(dt, myPos);
@@ -290,6 +291,7 @@ namespace AsciiHero
         {
             float turnDeg = Wrap(hGoal - heading) * Mathf.Rad2Deg;
             bool moving = dir.HasValue && spd > 0;
+            driver.grounded=!Airborne;
             driver.Drive(new Vector2(S.vx, S.vz), new Vector2(vgx, vgz), S.w, dir.HasValue ? turnDeg : 0, dir.HasValue ? mag : 0, moving, dt);
             float fwd, lat, yr; driver.ReadRootMotion(out fwd, out lat, out yr);
             heading += yr * dt;
@@ -358,7 +360,7 @@ namespace AsciiHero
             for (int k = 0; k < nb; k++) if (map[k] >= 0) B[map[k]].localRotation = finQ[k];
             H.root.localPosition = rootPos + ro;
             Injuries(dt);
-            if (Mounted) StabilizeRiderTorso();
+            if (Mounted) { StabilizeRiderTorso(); ActionPose(dt); }
             Orb(t);
         }
         // ---------- inertial blending ----------
@@ -559,6 +561,7 @@ namespace AsciiHero
                 bool held = ch.weaponInLeft ? present[1] : present[2];
                 foreach (var r in ch.weapon.GetComponentsInChildren<Renderer>(true)) r.enabled = held;
             }
+            if(heroActions && (wasLeft!=ch.weaponInLeft || !HasAttackHand)) BreakAttack(.065f);
             if (wasLeft != ch.weaponInLeft || !HasAttackHand) { atkType = 0; atkQueued = false; atkDrift = Vector2.zero; }
             if (ch.hoodDown != null) ch.hoodDown.SetActive(!present[0]);           // no head: the hood hangs down the back
             if (mpb == null) mpb = new MaterialPropertyBlock();
@@ -599,7 +602,7 @@ namespace AsciiHero
                 JointLimits();
                 return;
             }
-            if (Legs == 0) { Crawl(dt); return; }
+            if (Legs == 0) { Crawl(dt); ActionPose(dt); return; }
             if (Legs == 1) HopBody(dt);
             PinArms();
             if (loopMode) BodyLife(dt);
@@ -608,7 +611,8 @@ namespace AsciiHero
             Wade(dt);
             Combat(dt);
             JointLimits();
-            FootIK(dt);
+            ActionPose(dt);
+            if(!falling && !dead) FootIK(dt);
         }
         // ---- wading: a layer over the walk and the run. Two depths, each with a walk and a run flavour:
         //   * up to mid-thigh: the knees come up higher out of the water, the body leans a little into it, the arms held
@@ -995,7 +999,6 @@ namespace AsciiHero
         }
         /// sitting or getting up: the hero cannot walk yet
         public bool IdleBusy => idleA != null && idleA.kind == "sit";
-        public void StartLeap() { leapT = 0; }
         static float LookYaw(float t, float T, float amp)
         {   // left, hold, right, hold, back
             float[] kt = { 0, 0.16f, 0.36f, 0.56f, 0.76f, 1 }, kv = { 0, amp, amp, -amp, -amp, 0 };
@@ -1008,7 +1011,7 @@ namespace AsciiHero
         }
         void IdleUpdate(float dt)
         {
-            bool busy = vel > 0.08f || Attacking || guard > 0.05f || combatT > 0 || !limbs[3] || !limbs[4] || !loopMode;
+            bool busy = vel > 0.08f || Casting || Staggered || Attacking || guard > 0.05f || combatT > 0 || !limbs[3] || !limbs[4] || !loopMode;
             if (busy && !IdleBusy) PokeIdle();
             float T0 = idleClock; idleClock += dt;
             // (he sits down only after a minute and a half; until then he looks round or shifts his weight now and then)
@@ -1074,6 +1077,7 @@ namespace AsciiHero
             if (leapT >= 0)
             {
                 leapT += dt; float u = leapT / 0.45f;
+                if(leapT-dt<.33f && leapT>=.33f) Land(2.9f);
                 if (u >= 1) leapT = -1; else LayClip(LEAP_A, 5 + u * 26, Mathf.Min(Smoother(u / 0.15f), 1 - Smoother((u - 0.75f) / 0.25f)));
             }
         }
@@ -1115,7 +1119,7 @@ namespace AsciiHero
             ovW = Mathf.Max(Mathf.Max(stW, grdW), idleW);
             if (!Attacking || !HasAttackHand) { atkQueued = false; return; }
             // the next cut follows straight on if the button is held or was pressed again: no return to the stance in between
-            if (atkT >= atkDur - ATK_OUT && (atkQueued || atkHeld))
+            if (!heroActions && atkT >= atkDur - ATK_OUT && (atkQueued || atkHeld))
             {
                 var next = atkQueued ? queuedAttackDirection : AttackDirection.Auto;
                 var fc = Clip; float ffr = atkFr;
@@ -1125,9 +1129,21 @@ namespace AsciiHero
                 if (atkType != 0 && !fc.proc && !Clip.proc) { fromC = fc; fromBase = PoseBase(fc); fromFr = ffr; atkT = CHAIN_T0; }
                 if (atkType == 0) return;
             }
-            float previousTime = atkT;
-            atkT += dt*attackSpeed*gearAttack; var C = Clip; float t = Mathf.Min(atkT, C.dur);
-            float w = Mathf.Min(fromBase >= 0 ? 1 : Sm(t / ATK_IN), Sm((C.dur - t) / ATK_OUT));
+            float previousTime = SampleTime(atkT);
+            float before=AttackPhase;
+            float rate=attackSpeed*gearAttack;
+            atkT += dt*rate; var C = Clip; float t = SampleTime(Mathf.Min(atkT,C.dur));
+            if(heroActions)
+            {
+                if(before<HeroTiming.Contact && AttackPhase>=HeroTiming.Contact) Signal(HeroMarker.Hitbox_Start);
+                if(before<HeroTiming.Cancel && AttackPhase>=HeroTiming.Cancel)
+                {
+                    Signal(HeroMarker.Hitbox_End);
+                    Signal(HeroMarker.CancelWindow_Open);
+                }
+            }
+            float w = heroActions ? Mathf.Min(Sm(atkT/(rate*.10f)),Sm((atkDur-atkT)/Mathf.Min(.20f*rate,.35f*atkDur))) :
+                Mathf.Min(fromBase >= 0 ? 1 : Sm(t / ATK_IN), Sm((C.dur - t) / ATK_OUT));
             atkW = w; ovW = Mathf.Max(ovW, w);
             if (!Mounted && C.spin0 >= 0) { float u = Mathf.Clamp01((t - C.spin0) / (C.spin1 - C.spin0)); spinYaw = u >= 1 ? 0 : Mathf.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); }
             if (C.proc) return;                              // spear and staff moves are posed on the bones in Combat()
@@ -1148,7 +1164,8 @@ namespace AsciiHero
                 // The sword captures have zero horizontal root motion. Carry the body through their in-place step.
                 float end = C.cut1+.07f;
                 float advance = Sm(Mathf.InverseLerp(.12f,end,t)) - Sm(Mathf.InverseLerp(.12f,end,previousTime));
-                var step = new Vector3((C.mirror ^ SwordInLeft) ? -.085f : .085f,0,.42f);
+                float stride=attackDirection==AttackDirection.Downward?.54f:attackDirection==AttackDirection.Upward?.49f:.39f;
+                var step = new Vector3((C.mirror ^ SwordInLeft) ? -.085f : .085f,0,stride);
                 var worldStep = Quaternion.Euler(0,heading*Mathf.Rad2Deg,0)*step;
                 atkDrift += new Vector2(worldStep.x,worldStep.z)*(advance*movementWeight);
             }
@@ -1204,7 +1221,7 @@ namespace AsciiHero
         {
             if (!limbs[3 + si]) return 9;
             var f = H.Bone(si == 0 ? "foot.L" : "foot.R"); if (f == null) return 9;
-            return f.position.y - (ch.model.position.y + restAnkle * ch.model.lossyScale.y);
+            return f.position.y - (ch.model.position.y + restAnkle * ch.model.lossyScale.y + feet[si].floor);
         }
         /// how far the cuts' own steps carried him since last asked (the game moves him that far, through the colliders)
         public Vector2 TakeAttackDrift(bool sync = true)
@@ -1220,12 +1237,12 @@ namespace AsciiHero
         /// dummies (by index) the current cut has already hit
         public readonly HashSet<int> atkHits = new HashSet<int>();
         /// the edge is travelling: this is when the cut can land
-        public bool Cutting => Attacking && atkT > Clip.cut0 && atkT < Clip.cut1;
+        public bool Cutting => Attacking && (heroActions ? HeroTiming.Active(AttackPhase) : atkT > Clip.cut0 && atkT < Clip.cut1);
         public float Reach => !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
         public bool Around => Attacking && Clip.around;
         public float Guard => guard;
         public bool Mounted { get; set; }
-        internal float RidingArmFreedom => Mathf.Max(atkW, guard);
+        internal float RidingArmFreedom => Mathf.Max(Mathf.Max(atkW, guard),cast.stage==CastStage.None?0:GesturePose.Sample(cast).weight);
         internal int MountedCutSide => attackDirection == AttackDirection.LeftToRight ? 1 :
             attackDirection == AttackDirection.RightToLeft ? -1 : lastAtk % 2 == 0 ? -1 : 1;
         /// points the blade passed through this frame (tip and mid-blade): the game turns them into a streak in the air
@@ -1233,11 +1250,17 @@ namespace AsciiHero
         int atkType, lastAtk; float atkT = 9, atkDur; float guard; public bool guardHeld;
         public bool Attacking => atkType != 0 && atkT < atkDur;
         /// the cut of the blow has passed (what is left is the recovery)
-        public bool CutDone => Attacking && atkT > Clip.cut1;
+        public bool CutDone => Attacking && (heroActions ? AttackPhase>=HeroTiming.Cancel : atkT > Clip.cut1);
         /// starts an attack if none is running (the cooldown is the animation itself); pressed during one, the next is chained on.
         /// Standing: any attack of the weapon but the last one. Running with a blade: sword arm behind -> an overhead cut, in front -> a drawn one.
         public bool StartAttack(AttackDirection direction = AttackDirection.Auto)
         {
+            if(heroActions && Staggered) return false;
+            if(Timed)
+            {
+                if(AttackPhase<HeroTiming.Cancel) return false;
+                BreakAttack(.135f);
+            }
             if (Attacking) { atkQueued = true; queuedAttackDirection = direction; return false; }
             if (!Mounted && IdleBusy) { PokeIdle(); return false; }
             if (!HasAttackHand) return false;
@@ -1389,7 +1412,7 @@ namespace AsciiHero
             var C = Clip; float w = atkW;
             if (C.proc)
             {
-                var K = C.k; float t = Mathf.Min(atkT, C.dur); int i = 0; while (i < K.Length - 2 && t > K[i + 1].t) i++;
+                var K = C.k; float t = SampleTime(Mathf.Min(atkT, C.dur)); int i = 0; while (i < K.Length - 2 && t > K[i + 1].t) i++;
                 float u = Mathf.Clamp01((t - K[i].t) / (K[i + 1].t - K[i].t));
                 ProcKey p0 = K[Mathf.Max(i - 1, 0)], p1 = K[i], p2 = K[i + 1], p3 = K[Mathf.Min(i + 2, K.Length - 1)];
                 float stl = 1 - wWalk * 0.6f; Vector3 X = gq * Vector3.right;
@@ -1406,7 +1429,7 @@ namespace AsciiHero
                 Vector3 bd = BladeOf(C,atkFr);
                 if (SwordInLeft) bd.x = -bd.x;
                 Vector3 handOffset = Vector3.zero;
-                float handWeight = DirectionalSwordPose(C,attackDirection,atkT,SwordInLeft,ref bd,ref handOffset);
+                float handWeight = DirectionalSwordPose(C,attackDirection,SampleTime(atkT),SwordInLeft,ref bd,ref handOffset);
                 if (fromBase >= 0 && atkMix < 1)
                 {
                     Vector3 previousBlade = BladeOf(fromC,fromFr), previousHand = Vector3.zero;
@@ -1418,7 +1441,26 @@ namespace AsciiHero
                 }
                 var shoulder = H.Bone("upperarm01."+SwordSide);
                 if (handWeight > 0 && shoulder != null)
-                    ArmIK(SwordSide,shoulder.position+gq*handOffset,w*handWeight);
+                {
+                    if(heroActions && UsesSword)
+                    {
+                        float carry=w*handWeight;
+                        bool bottom=attackDirection==AttackDirection.Upward;
+                        if(!Mounted && (bottom || attackDirection==AttackDirection.Downward))
+                        {
+                            float down=(bottom ? 1 : -1)*Mathf.Cos(Mathf.PI*Mathf.InverseLerp(.25f,.65f,AttackPhase));
+                            Rot("spine05",gq*Vector3.right,.16f*down*carry);
+                            H.root.position-=Vector3.up*(Mathf.Max(0,down)*.08f*carry*(1-wWalk));
+                        }
+                        if(limbs[SwordInLeft?2:1])
+                        {
+                            string freeSide=SwordInLeft?"R":"L";
+                            Vector3 joint=H.Bone("upperarm01."+freeSide).position;
+                            ArmIK(freeSide,joint+gq*V(SwordInLeft?.16f:-.16f,-.34f,.08f),carry*.84f,true);
+                        }
+                    }
+                    ArmIK(SwordSide,shoulder.position+gq*handOffset,w*handWeight,heroActions);
+                }
                 if (C.dual && C.bladeL != null)
                 {   // two tomahawks: a mirrored strike is made by the left hand, so the blades swap hands
                     Vector3 bdl = BladeOf(C, atkFr, true);
@@ -1430,7 +1472,7 @@ namespace AsciiHero
             if (C.grip2 && limbs[1] && ch.weapon != null) { var wr = H.Bone("wrist.R"); if (wr != null) ArmIK("L", wr.position - ch.weapon.up * 0.4f, w); }
             float tipY = Wc == "spear" ? 1.05f : Wc == "staff" ? 0.9f : Wc == "axe" ? 0.42f : 0.8f;
             Transform tw = C.dual && C.mirror ? ch.weaponL : ch.weapon;
-            if (tw != null && atkT > C.cut0 - 0.05f && atkT < C.cut1 + 0.03f) { trail.Add(tw.TransformPoint(0, tipY, 0)); trail.Add(tw.TransformPoint(0, tipY * 0.55f, 0)); }
+            if (tw != null && SampleTime(atkT) > C.cut0 - 0.05f && SampleTime(atkT) < C.cut1 + 0.03f) { trail.Add(tw.TransformPoint(0, tipY, 0)); trail.Add(tw.TransformPoint(0, tipY * 0.55f, 0)); }
         }
         internal void PlaceHands(string primary, Vector3 grip, Vector3 support, float blend, bool twoHands)
         {
@@ -1439,12 +1481,18 @@ namespace AsciiHero
         }
 
         // two-bone arm IK: brings the hand of arm s to target (world), blended by w; the elbow keeps bending the way it bends
-        void ArmIK(string s, Vector3 target, float w)
+        void ArmIK(string s, Vector3 target, float w, bool stable=false)
         {
             Transform up = H.Bone("upperarm01." + s), lo = H.Bone("lowerarm01." + s), wr = H.Bone("wrist." + s); if (up == null || lo == null || wr == null || w <= 0.001f) return;
             Vector3 sp = up.position, ep = lo.position, wp = wr.position; float l1 = (ep - sp).magnitude, l2 = (wp - ep).magnitude;
             Vector3 tgt = Vector3.Lerp(wp, target, w), toT = tgt - sp; float d = Mathf.Clamp(toT.magnitude, Mathf.Abs(l1 - l2) + 0.01f, (l1 + l2) * 0.999f); toT.Normalize();
             Vector3 kd = ep - sp, perp = kd - toT * Vector3.Dot(kd, toT); if (perp.sqrMagnitude < 1e-8f) perp = Vector3.down; perp.Normalize();
+            if(stable)
+            {
+                Vector3 pole=ch.go.transform.TransformDirection(V(s=="R"?.56f:-.56f,-1,-.65f));
+                var projection=Vector3.ProjectOnPlane(pole,toT);
+                if(projection.sqrMagnitude>.001f) perp=Vector3.Slerp(perp,projection.normalized,w).normalized;
+            }
             float an = Mathf.Acos(Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1f, 1f));
             Vector3 ne = sp + toT * (Mathf.Cos(an) * l1) + perp * (Mathf.Sin(an) * l1);
             up.rotation = Quaternion.FromToRotation(kd.normalized, (ne - sp).normalized) * up.rotation;
@@ -1472,9 +1520,16 @@ namespace AsciiHero
                 float lift = direction == AttackDirection.Upward ? swing : -swing;
                 float angle = lift*1.18f;
                 handOffset = V(-.11f*handSide,-.20f+lift*.24f,.36f);
+                if(direction==AttackDirection.Downward) handOffset.y+=.2f*Mathf.Max(0,lift);
                 blade = Vector3.Lerp(blade,V(0,Mathf.Sin(angle),Mathf.Cos(angle)),reach);
             }
-            return reach;
+            float recover=Sm(Mathf.InverseLerp(clip.cut1,clip.dur,time));
+            if(recover>0)
+            {
+                handOffset=Vector3.Lerp(handOffset,V(-.13f*handSide,-.27f,.29f),recover);
+                blade=Vector3.Slerp(blade,V(.04f*handSide,.21f,.98f),recover);
+            }
+            return Mathf.Max(reach,recover);
         }
 
         static Vector3 BladeOf(AtkClip C, float fr, bool left = false)
@@ -1595,9 +1650,10 @@ namespace AsciiHero
         static readonly string[] KnightToeBones = { "toe1-1", "toe1-2", "toe2-1", "toe2-2", "toe2-3",
             "toe3-1", "toe3-2", "toe3-3", "toe4-1", "toe4-2", "toe4-3", "toe5-1", "toe5-2", "toe5-3" };
         static readonly string[] SIDES = { "L", "R" };
+        float knightBalance;
         float NeutralKnightWeight()
         {
-            if (ch.cfg.armor != "plate" || Legs != 2 || leapT >= 0 || (guardHeld && !UsesSword) || Attacking) return 0;
+            if (ch.cfg.armor != "plate" || Legs != 2 || leapT >= 0 || cast.stage!=CastStage.None || hitAge<.55f || landingAge<.50f || fadeLeft>0 || (guardHeld && !UsesSword) || Attacking) return 0;
             return (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.02f,.35f,vel))) *
                 (1-Mathf.Clamp01(Mathf.Max(stance, ovW, cutW, footLift, sitW)));
         }
@@ -1620,11 +1676,16 @@ namespace AsciiHero
         {
             var model = ch.model;
             float scaleY = model.lossyScale.y, groundAnkle = model.position.y + restAnkle * scaleY;
-            // Foot locking is off: the body follows the controller, and a foot pinned to the ground while the body moved on
-            // was what made the knees buckle. Feet are only kept from sinking below the ground.
+            // Use the game's collision height field (most terrain has no Physics collider).
+            float centreFloor=floorHeight!=null ? floorHeight(model.position) : 0;
             float neutral = NeutralKnightWeight();
+            if(heroActions)
+            {
+                knightBalance=Mathf.MoveTowards(knightBalance,neutral,dt/(neutral>knightBalance?.17f:.09f));
+                neutral=knightBalance;
+            }
             BalanceKnight(neutral);
-            bool moving = false;
+            bool moving = heroActions && Legs==2 && wWalk>.35f && ovW<.2f && leapT<0 && !Staggered;
             float drop = 0;
             bool hopping = limbs[3] != limbs[4];
             for (int si = 0; si < 2; si++)
@@ -1635,13 +1696,30 @@ namespace AsciiHero
                 Transform hip = H.Bone("upperleg01." + s), knee = H.Bone("lowerleg01." + s), foot = H.Bone("foot." + s), toe = H.Bone("toe3-1." + s);
                 Vector3 hp = hip.position, kp = knee.position, ap = foot.position;
                 var F = feet[si]; float cc = con[si];
-                if (moving && cc > 0.6f) { if (!F.locked) { F.locked = true; F.pos = new Vector3(ap.x, 0, ap.z); } F.rel = 1; }
+                if (moving && cc > 0.6f && ap.y-groundAnkle<.085f)
+                {
+                    if (!F.locked) { F.locked = true; F.pos = new Vector3(ap.x, 0, ap.z); }
+                    F.rel=Mathf.MoveTowards(F.rel,.82f,dt/.055f);
+                }
                 else { F.locked = false; F.rel = Mathf.Max(0, F.rel - dt / 0.1f); }
                 float dxl = F.pos.x - ap.x, dzl = F.pos.z - ap.z;
                 if (F.rel > 0 && dxl * dxl + dzl * dzl > 0.16f * 0.16f) { F.locked = false; F.rel = 0; }
                 Vector3 target = ap;
+                if(heroActions && loopMode && wWalk>.08f && !hopping && leapT<0 && cutW<.01f)
+                {
+                    Transform g=ch.go.transform;
+                    float forward=Vector3.Dot(target-hp,g.forward);
+                    float side=Vector3.Dot(target-g.position,g.right);
+                    float sign=si==0?-1:1;
+                    float lateral=Mathf.Max(.066f,sign*(side+forward*strideAxis.x));
+                    target+=g.right*((sign*lateral-side)*wWalk)+g.forward*(forward*(strideAxis.y-1)*wWalk);
+                }
                 if (plantW > 0.01f) { target.x += (plant[si].x - target.x) * plantW; target.z += (plant[si].z - target.z) * plantW; }
-                if (F.rel > 0) { target.x += dxl * F.rel; target.z += dzl * F.rel; }
+                if (F.rel > 0)
+                {
+                    var correction=Vector2.ClampMagnitude(new Vector2(dxl,dzl),.052f)*F.rel;
+                    target.x+=correction.x; target.z+=correction.y;
+                }
                 else if (narrow > 0 && ovW <= 0.3f)
                 {
                     // feet under the hips: the mocap stance is wider than a relaxed one (not while side-stepping)
@@ -1676,9 +1754,32 @@ namespace AsciiHero
                 target.y = Mathf.Max(target.y, groundAnkle);
                 if (neutral > 0 && ch.knightAnkleClearance[si] > 0)
                     target.y = Mathf.Lerp(target.y, model.position.y + ch.knightAnkleClearance[si]*scaleY, neutral);
+                if(floorHeight!=null && !Airborne)
+                {
+                    float ground=floorHeight(target);
+                    float offset=Mathf.Clamp(ground-centreFloor,-.20f,.20f);
+                    if(Mathf.Abs(offset)>.002f && Mathf.Abs(offset)<.2f)
+                    {
+                        float dx=floorHeight(target+Vector3.right*.12f)-ground;
+                        float dz=floorHeight(target+Vector3.forward*.12f)-ground;
+                        Vector3 slope=Vector3.ClampMagnitude(V(-dx,0,-dz),.055f);
+                        F.normal=Vector3.Lerp(F.normal,(slope+Vector3.up*.12f).normalized,1-Mathf.Exp(-dt/.065f));
+                    }
+                    else F.normal=Vector3.Lerp(F.normal,Vector3.up,1-Mathf.Exp(-dt/.065f));
+                    F.floor=Mathf.Lerp(F.floor,offset,1-Mathf.Exp(-dt/.045f));
+                    target.y+=F.floor;
+                    if(!hopping && leapT<0 && cast.stage==CastStage.None && !Attacking)
+                    {
+                        float side=si==0?-1:1;
+                        float support=Mathf.Clamp01(.5f+.5f*side*Mathf.Sin(phase*2*Mathf.PI));
+                        float step=brake*support;
+                        target+=ch.go.transform.forward*(step*.13f);
+                        target.y+=.06f*Mathf.Abs(turnStep)*support;
+                    }
+                }
                 if (sitW > 0.001f) target = Vector3.Lerp(target, ap, sitW);       // sitting: the legs keep the pose they were given
                 float l1 = Vector3.Distance(kp, hp), l2 = Vector3.Distance(ap, kp), over = Vector3.Distance(target, hp) - (l1 + l2) * 0.99f;
-                if (F.rel > 0.5f && over > 0) drop = Mathf.Max(drop, over);
+                if ((F.rel > 0.5f || F.floor<-.01f) && over > 0) drop = Mathf.Max(drop, over);
                 legs[si] = new LegInfo { hip = hip, knee = knee, foot = foot, toe = toe, target = target, l1 = l1, l2 = l2 };
             }
             if (neutral > 0 && legs[0].hip != null && legs[1].hip != null)
@@ -1711,6 +1812,12 @@ namespace AsciiHero
                     }
                 }
                 Vector3 hp = L.hip.position, kp = L.knee.position, ap = L.foot.position;
+                if(floorHeight!=null && !Airborne)
+                {
+                    float planted=1-Mathf.InverseLerp(.035f,.13f,L.target.y-groundAnkle-feet[si].floor);
+                    footQ=Quaternion.Slerp(Quaternion.identity,Quaternion.FromToRotation(Vector3.up,feet[si].normal),planted)*footQ;
+                    L.foot.rotation=footQ;
+                }
                 if (neutral <= 0 && (ap - L.target).sqrMagnitude < 1e-7f) continue;
                 Vector3 toT = L.target - hp; float d = Mathf.Clamp(toT.magnitude, Mathf.Abs(L.l1 - L.l2) + 0.01f, (L.l1 + L.l2) * 0.995f); toT.Normalize();
                 Vector3 kd = kp - hp;

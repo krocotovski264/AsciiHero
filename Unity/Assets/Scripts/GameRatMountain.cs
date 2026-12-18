@@ -96,7 +96,7 @@ namespace AsciiHero
                 Damage(hit);
                 if(f.fall && hp>0)
                 {
-                    f.drop=.61f; f.dropOrigin=pos;
+                    ResetCommands(); f.drop=.61f; f.dropOrigin=pos;
                     player.ResetSim(); dashT=99;
                     hero.go.transform.position=pos;
                 }
@@ -108,7 +108,8 @@ namespace AsciiHero
                 pos=f.drop>0?f.dropOrigin:f.Checkpoint();
                 hero.go.transform.position=pos-Vector3.up*(f.drop>0?2.45f*t*t:0);
                 hero.go.transform.rotation*=Quaternion.Euler(14*Mathf.Sin(t*Mathf.PI),0,16*Mathf.Sin(t*Mathf.PI));
-                if(f.drop<=0) { player.ResetSim(); camTgt=pos+Vector3.up*.6f; }
+                if(f.drop>0) player.Fall(.61f*t);
+                if(f.drop<=0) { player.ResetSim(); player.Land(4.9f/.61f); camTgt=pos+Vector3.up*.6f; }
             }
             if(lanHost && f.sendIn<=0)
             {

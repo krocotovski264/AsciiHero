@@ -11,6 +11,7 @@ namespace AsciiHero
         public static readonly string[] CURVE_PARAMS = { "RootX", "RootY", "RootZ", "ContactL", "ContactR", "RootFwd", "RootRight", "RootYawRate" };
 
         static readonly int H_SPEED = Animator.StringToHash("Speed"), H_LEAN = Animator.StringToHash("LeanAngle"), H_TURN = Animator.StringToHash("TurnAngle"),
+            H_X = Animator.StringToHash("MoveX"), H_Y=Animator.StringToHash("MoveY"),
             H_INPUT = Animator.StringToHash("InputMagnitude"), H_MOVING = Animator.StringToHash("IsMoving"), H_STOPPING = Animator.StringToHash("IsStopping"),
             H_PIVOTING = Animator.StringToHash("IsPivoting"), H_GROUNDED = Animator.StringToHash("IsGrounded"),
             H_TPIVOT = Animator.StringToHash("TriggerPivot"), H_TSTOP = Animator.StringToHash("TriggerStop"), H_TIDLE = Animator.StringToHash("TriggerIdleBreak"),
@@ -20,7 +21,9 @@ namespace AsciiHero
             TAG_PIVOT = Animator.StringToHash("Pivot"), TAG_TURN = Animator.StringToHash("Turn"), TAG_STOP = Animator.StringToHash("Stop"),
             TAG_START = Animator.StringToHash("Start"), TAG_IDLE = Animator.StringToHash("Idle");
 
-        [Header("Damping (s)")] public float speedDamp = 0.12f, leanDamp = 0.18f, turnDamp = 0.05f, inputDamp = 0.08f;
+        internal bool grounded=true;
+        bool hasAxes;
+        [Header("Damping (s)")] public float speedDamp = 0.12f, leanDamp = 0.18f, turnDamp = 0.10f, inputDamp = 0.08f;
         [Header("Clip speeds (m/s), read from Resources/LocomotionSpeeds.txt")] public float walkSpeed = 1.03f, jogSpeed = 2.8f, sprintSpeed = 3.37f;
         [Header("Lean: degrees of LeanAngle per degree/s of turning")] public float leanPerYawRate = 0.6f;
         public float idleBreakAfter = 10f;
@@ -35,6 +38,9 @@ namespace AsciiHero
             a.updateMode = AnimatorUpdateMode.Normal;
             var d = go.GetComponent<AnimatorDriver>(); if (d == null) d = go.AddComponent<AnimatorDriver>();
             d.anim = a; d.LoadSpeeds(); a.Rebind();
+            bool x=false,y=false;
+            foreach(var p in a.parameters) { x|=p.nameHash==H_X; y|=p.nameHash==H_Y; }
+            d.hasAxes=x && y;
             return d;
         }
         void Awake() { anim = GetComponent<Animator>(); LoadSpeeds(); }
@@ -63,11 +69,17 @@ namespace AsciiHero
             if (anim == null || anim.runtimeAnimatorController == null) return;
             float v = velocity.magnitude, sp = SpeedParam(v);
             anim.SetFloat(H_SPEED, sp, speedDamp, dt);
+            if(hasAxes)
+            {
+                var local=transform.InverseTransformDirection(new Vector3(velocity.x,0,velocity.y));
+                anim.SetFloat(H_X,local.x,.10f,dt);
+                anim.SetFloat(H_Y,local.z,.10f,dt);
+            }
             anim.SetFloat(H_LEAN, Mathf.Clamp(yawRate * Mathf.Rad2Deg * leanPerYawRate, -45f, 45f), leanDamp, dt);
             anim.SetFloat(H_TURN, Mathf.Clamp(turnAngle, -180f, 180f), turnDamp, dt);
             anim.SetFloat(H_INPUT, Mathf.Clamp01(inputMag), inputDamp, dt);
             anim.SetBool(H_MOVING, moving);
-            anim.SetBool(H_GROUNDED, true);
+            anim.SetBool(H_GROUNDED, grounded);
             var info = anim.GetCurrentAnimatorStateInfo(0);
             bool pivoting = info.tagHash == TAG_PIVOT;
             anim.SetBool(H_PIVOTING, pivoting);

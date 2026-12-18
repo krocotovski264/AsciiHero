@@ -314,7 +314,7 @@ namespace AsciiHero
             return m;
         }
 
-        void Damage(int pct)
+        void Damage(int pct,Vector3? source=null,bool heavy=false)
         {
             if (hp <= 0 || !ready) return;
             pct=Absorb(pct); if(pct<=0) return;
@@ -334,6 +334,9 @@ namespace AsciiHero
             }
             player.SetLimbs(limbs);
             HpFromLimbs();
+            heavy |= pct>=10 || lost.Length>0 || hp<=0;
+            if(heavy) { ResetCommands(); dashT=99; }
+            player.React(source.HasValue?pos-source.Value:-hero.go.transform.forward,heavy,hp<=0);
             if (hp <= 0) { ShowToast("Доспех разрушен — тень рассеялась"); respawnT = 1.8f; }
             else ShowToast(Character.LIMB_NAME[hit] + ": −" + (pct * 4) + "% · осталось " + limbHp[hit] + "%" + (lost.Length > 0 ? "\n" + (limbBroken[hit] && limbHp[hit] <= 0 && !keptDrop.ContainsKey(hit) ? "Разбито: " : "Отвалилось: ") + lost : ""));
             if (ratMaze == null) StoryHurt();
@@ -604,7 +607,7 @@ namespace AsciiHero
                                     Sound("block_clash",.7f,contact);
                                     SpawnSparks(contact,new Vector3(dx*inv,0,dz*inv));
                                 }
-                                else Damage(DUMMY_DMG);
+                                else Damage(DUMMY_DMG,d.p+field.origin);
                             }
                         }
                         if (u > 1.04f) { d.swing = -1; d.cd = 1.3f; }
@@ -1066,7 +1069,7 @@ namespace AsciiHero
 
         void Rebuild()
         {
-            if (hero != null) Destroy(hero.go);
+            if (hero != null) { ResetCommands(); Destroy(hero.go); }
             var hc = cfg.Clone(); hc.shadow = true;       // the hero is a shadow wearing armour
             hero = Character.Build(hc, actorMats, "Hero");
             var worn = new HashSet<Renderer>();
@@ -1131,7 +1134,7 @@ namespace AsciiHero
                 var sr = hero.skirt.GetComponent<Renderer>(); Renderer gr;
                 if (sr != null) { cloakRs.Add(sr); if (GlyphLayer.pairs.TryGetValue(sr, out gr) && gr != null) cloakRs.Add(gr); }
             }
-            player = new MotionActor(hero) { playerControlled = true };
+            player = new MotionActor(hero) { playerControlled = true, floorHeight=GroundAt, heroActions=true };
             player.useMM = animMode == 1;
             player.SetLimbs(limbs);
             if (useAnimator && locoCtrl != null)
@@ -1593,7 +1596,7 @@ namespace AsciiHero
             float dt = Mathf.Min(0.1f, Time.deltaTime); tNow = Time.time;
             LanUpdateTick();
             LanGameTick(dt);
-            if (loadBusy || LanHandoffBusy) { ResetMagicView(); return; }
+            if (loadBusy || LanHandoffBusy) { ResetCommands(); ResetMagicView(); return; }
             if (armorTest != null) ArmorTestTick();
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
@@ -1641,6 +1644,7 @@ namespace AsciiHero
                     if (Mathf.Abs(vel) > 1e-4f) { cam.yaw += vel; vel *= Mathf.Pow(0.04f, dt); }
                     else if (autoRotate && Time.time - lastInteract > 1.5f) cam.yaw += dt * 0.4f;
                 }
+                ResetCommands();
                 player.HoldInPlace(dt);
             }
             if (world && invOpen)
@@ -1857,8 +1861,8 @@ namespace AsciiHero
             if (!IsFishing && (ratMaze == null || ratMaze.drop<=0) && world && player != null && dashT >= DASH_T && !StoryLock() && RideSettled)
             {
                 if (campaignMount != null && direction == AttackDirection.Auto) direction = MountedAttackDirection();
-                player.StartAttack(direction);
-                StoryFight();
+                player.PokeIdle();
+                Queue(new Intent {kind=HeroInput.Attack,direction=direction},1);
             }
         }
         void DoDash(Vector2? swipe = null)
@@ -1869,8 +1873,12 @@ namespace AsciiHero
             // moving: where the stick points; standing: where the hero looks
             Vector3 d = moveDir.HasValue ? new Vector3(moveDir.Value.x, 0, moveDir.Value.y) : new Vector3(Mathf.Sin(player.heading), 0, Mathf.Cos(player.heading));
             if (swipe.HasValue && swipe.Value.sqrMagnitude > 1e-4f) { var w = ScreenToWorldDir(swipe.Value); d = new Vector3(w.x, 0, w.y); }      // a swipe: where the finger went
+            Queue(new Intent {kind=HeroInput.Dodge,dodge=d},2);
+        }
+        void BeginDash(Vector3 d)
+        {
             ShowFlightArmour(true);
-            dashDir = d.normalized; dashT = 0; dashFrom = pos; dashMist = 0; player.StartLeap(); player.PokeIdle(); if (sfx != null) { sfx.Play("swing", 0.45f, 0.6f); sfx.Play("cloth", 0.3f); }
+            dashDir = d.normalized; dashT = 0; dashFrom = pos; dashMist = 0; player.StartLeap(dashDir); player.PokeIdle(); if (sfx != null) { sfx.Play("swing", 0.45f, 0.6f); sfx.Play("cloth", 0.3f); }
             // the shadow passes straight through trees, rocks and furniture; it only has to come out on free ground:
             // if the end of the dash is inside something it goes on until it is clear (or, failing that, stops short)
             dashLen = DASH_DIST;
@@ -2106,12 +2114,12 @@ namespace AsciiHero
             player.guardHeld = !IsFishing && RideSettled && (guardPtr || InputHub.Key("Guard")) && (cfg.weapon != "sword" || limbs[1] || limbs[2]);
             if ((inCombat || player.guardHeld) && !(cfg.weapon == "sword" && player.guardHeld && !player.Attacking && !dir.HasValue))
                 lockPos = NearestEntity(AIM_R);
-            player.atkHeld = !IsFishing && RideSettled && InputHub.Key("AttackHeld");
             if (dir.HasValue || guardPtr || InputHub.Key("Attack") || InputHub.Key("Guard") || InputHub.Key("Dash")) player.PokeIdle();
             if (player.IdleBusy && campaignMount == null) { dir = null; mag = 0; }          // getting up from the ground first
             if (IsFishing) FishingSteer(ref dir, ref mag, ref lockPos, ref analogMove);
             if (InputHub.Key("Attack")) DoAttack();
             if (InputHub.Key("Dash")) DoDash();
+            AdvanceActions(dt,ref dir,ref mag,ref lockPos);
             float travelRadius = campaignMount == null ? .27f : campaignMount.radius;
             var from = new Vector2(pos.x, pos.z);
             Vector2 dd;
@@ -2122,6 +2130,7 @@ namespace AsciiHero
                 player.Locomotion(dt, null, 0, null, from, null);
                 dd = MountedTravel(dt, dir, mag);
             }
+            if(player.cast.Locked || player.Staggered || hp<=0) dd=Vector2.zero;
             float moveSpeed = dt > 0 ? Mathf.Min(player.Velocity.magnitude, dd.magnitude / dt) : 0;
             var np = NoDeeper(WCollide(new Vector2(pos.x+dd.x,pos.z+dd.y),
                 campaignMount == null ? .27f : travelRadius));
@@ -2456,7 +2465,7 @@ namespace AsciiHero
                 fill.transform.rotation = Quaternion.LookRotation(-rot(-2.5f, 0.8f, 2.0f));
             }
             if (player != null && player.driver != null) player.Animate(tNow, Mathf.Min(0.1f, Time.deltaTime));
-            if (world) { PoseCampaignRider(); PoseFishing(); }
+            if (world) { PoseCampaignRider(); PoseFishing(); ReleaseAfterPose(); }
             bool previewCloth = !world && !inMenu && !perfNoAnim;
             float previewTurn = previewCloth && previewClothActive
                 ? Mathf.DeltaAngle(previewClothYaw, cam.yaw*Mathf.Rad2Deg) : 0;
@@ -2992,6 +3001,7 @@ namespace AsciiHero
                 }
             return "grass";
         }
+        int phaseFoot;
         void UpdateSound(float dt)
         {
             if (sfx == null) return;
@@ -2999,15 +3009,15 @@ namespace AsciiHero
             // steps: a foot that comes down - the lowest point of its fall (on a run the feet hardly touch the height
             // they stand at, so a fixed height missed steps); and if the feet say nothing while he moves on, the distance
             // walked keeps the beat
-            if (player != null && !invOpen)
+            if (player != null && !invOpen && !player.Airborne && hp>0)
             {
                 float sp = player.Velocity.magnitude;
-                bool stepped = false;
+                bool stepped = false; int stepFoot=phaseFoot;
                 for (int si = 0; si < 2; si++)
                 {
                     float y = player.FootLift(si); if (y > 8) continue;
                     footT[si] -= dt;
-                    if (footPrevDy[si] < -0.0005f && y - footPrevY[si] >= 0 && footPrevY[si] < 0.09f && footT[si] <= 0 && footUp[si] > 0) { stepped = true; footT[si] = 0.16f; footUp[si] = 0; }
+                    if (footPrevDy[si] < -0.0005f && y - footPrevY[si] >= 0 && footPrevY[si] < 0.09f && footT[si] <= 0 && footUp[si] > 0) { stepped = true; stepFoot=si; footT[si] = 0.16f; footUp[si] = 0; }
                     if (y > footPrevY[si] + 0.001f && y > 0.03f) footUp[si] = 1;
                     footPrevDy[si] = y - footPrevY[si]; footPrevY[si] = y;
                 }
@@ -3016,7 +3026,7 @@ namespace AsciiHero
                     stepDist += sp * dt;
                     float stride = Mathf.Lerp(0.62f, 1.1f, Mathf.Clamp01((sp - 1.4f) / 3.5f));
                     if (!stepped && stepDist > stride * 1.35f) stepped = true;
-                    if (stepped) { stepDist = 0; Step(sp); }
+                    if (stepped) { stepDist = 0; phaseFoot=1-stepFoot; player.Signal(stepFoot==0?HeroMarker.Footstep_L:HeroMarker.Footstep_R); Step(sp); }
                 }
                 else stepDist = 0;
                 // a cut: the blade's whoosh as the edge starts to travel
