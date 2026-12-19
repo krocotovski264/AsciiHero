@@ -1019,7 +1019,7 @@ namespace AsciiHero
         {
             lockP = new Vector2(pos.x, pos.z);
             float reach = (f.act.Attacking ? f.act.Reach : 1.6f) * (f.Boss ? 1.15f : f.kind == "zombie" ? 1f : 0.85f);
-            bool heroSwinging = player.Attacking && player.combatT > 0;
+            bool heroSwinging = (player.Attacking || Flanking) && player.combatT > 0;
             // the walk to him (round the walls, if he is out of sight)
             Vector2 toward = toH;
             if (f.seenT > 0.2f) { var sw = PathStep(f, f.lastSeen, dt); toward = new Vector2(sw.x - f.p.x, sw.z - f.p.z); }
@@ -1527,7 +1527,7 @@ namespace AsciiHero
             if (blocked)
             {
                 Sound("block_clash", 0.7f, f.p);
-                if (f.Boss && f.combo == 0 && f.cd < 0.5f) { Damage(dmg / 2,f.p); }      // the last of a combination: through the guard
+                if (!Flanking && f.Boss && f.combo == 0 && f.cd < 0.5f) { Damage(dmg / 2,f.p); }      // the last of a combination: through the guard
                 else if (!f.Boss) f.stagger = 0.5f;
                 return;
             }
@@ -1542,7 +1542,7 @@ namespace AsciiHero
             float closest=float.MaxValue;
             for (int i = 0; i < foes.Count; i++)
             {
-                var f = foes[i]; if (f.L != L || f.Dead || f.grabber || player.atkHits.Contains(1000 + i)) continue;
+                var f = foes[i]; if (f.L != L || f.Dead || f.grabber || Flanking && f.kind=="drunk" || player.atkHits.Contains(1000 + i)) continue;
                 var d = new Vector2(f.p.x - pos.x, f.p.z - pos.z); float dist = d.magnitude;
                 var toward = d / Mathf.Max(dist,.01f);
                 float reach = player.Reach + (f.Boss ? .15f : 0f);
@@ -1554,13 +1554,13 @@ namespace AsciiHero
                     if (front < -.31f || (flank < .18f && front < .66f)) continue;
                 }
                 else if (Vector2.Dot(hf,toward) < .3f && !player.Around) continue;
-                if (dist > reach || L.gridCollide && !L.SightW(pos,f.p)) continue;
+                if (dist > reach || (Flanking || L.gridCollide) && !L.SightW(pos,f.p)) continue;
                 if(dist<closest) { closest=dist;impact=f.p; }
                 player.atkHits.Add(1000 + i);
                 if (LanSimulatesArea) HitStoryFoe(f,pos,StrongHit(cfg.weapon=="none" ? 6 : 10));
                 else LanSendAction("strike",f.id,StrongHit(cfg.weapon=="none"?6:10));
             }
-            if(closest==float.MaxValue || !player.atkHits.Add(-6000)) return;
+            if(Flanking || closest==float.MaxValue || !player.atkHits.Add(-6000)) return;
             float radius=player.Reach+(campaignMount!=null?.34f:0);
             for(int i=0;i<foes.Count;i++)
             {

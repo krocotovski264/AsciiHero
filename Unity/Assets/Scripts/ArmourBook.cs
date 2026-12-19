@@ -42,6 +42,48 @@ namespace AsciiHero
         internal const int Limit=3;
         internal const float Recovery=2.5f;
         public bool flank;
+        internal const float Duration=5f, Rest=7f, Sweep=.8f;
+        public float cooldown;
+        // A save taken mid-flourish restores the cooldown, never a held input.
+        [NonSerialized] internal float elapsed;
+        [NonSerialized] bool releaseRequired;
+        internal bool Active => elapsed>0;
+        internal static bool Contact(float time)
+        {
+            float phase=time%Sweep;
+            return phase>=.20f && phase<.52f;
+        }
+        internal void StopFlank()
+        {
+            if(!Active) return;
+            elapsed=0;
+            cooldown=Rest;
+            releaseRequired=true;
+        }
+        internal void AdvanceFlank(float dt,bool held,bool ready)
+        {
+            if(Active && (!held || !ready || !flank))
+            {
+                StopFlank();
+                releaseRequired=held;
+                return;
+            }
+            if(!held) releaseRequired=false;
+            if(!Active)
+            {
+                if(cooldown>0)
+                {
+                    cooldown=Math.Max(0,cooldown-dt);
+                    if(cooldown<.0001f) cooldown=0;
+                    if(held) releaseRequired=true;
+                    return;
+                }
+                if(!flank || !held || releaseRequired || !ready || dt<=0) return;
+                cooldown=Rest;
+            }
+            elapsed+=dt;
+            if(elapsed>=Duration-.0001f) StopFlank();
+        }
         public int blocked;
         public float remaining;
         internal bool CanGuard => !flank && blocked<Limit;
@@ -58,7 +100,7 @@ namespace AsciiHero
         {
             if(held || blocked==0) return;
             remaining=Math.Max(0,remaining-dt);
-            if(remaining<=0) blocked=0;
+            if(remaining<.0001f) { remaining=0;blocked=0; }
         }
     }
 

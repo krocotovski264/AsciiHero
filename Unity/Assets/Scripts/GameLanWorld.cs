@@ -201,6 +201,8 @@ namespace AsciiHero
                 actor.motion.Locomotion(dt,mount==null && direction.sqrMagnitude>.009f ? (Vector2?)direction.normalized : null,
                     Mathf.Clamp(direction.magnitude*5f,.5f,2),null,new Vector2(transform.position.x,transform.position.z),null);
                 transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.Euler(0,p.heading*Mathf.Rad2Deg,0),dt*650);
+                actor.motion.SetFlourish(mount==null && p.flourish>0 && p.flourish<=Defence.Duration ?
+                    Mathf.Clamp(actor.motion.flourishTime+dt,p.flourish,p.flourish+.13f) : 0);
                 if (p.flag && !actor.motion.Attacking) actor.motion.StartAttack();
                 actor.motion.Animate(tNow,dt);
                 if (mount!=null)
@@ -371,7 +373,7 @@ namespace AsciiHero
             {
                 if (p.id==lanId || p.region!=LanRegion || p.number<=0) continue;
                 var d=new Vector2(p.x-pos.x,p.z-pos.z);
-                if (d.magnitude>player.Reach || Vector2.Dot(forward,d.normalized)<.35f ||
+                if (d.magnitude>player.Reach || !Flanking && Vector2.Dot(forward,d.normalized)<.35f ||
                     !(loc is StoryLocation sight) || !sight.SightW(pos,new Vector3(p.x,p.y,p.z)) || !lanSentHits.Add(p.id)) continue;
                 var hit=new Packet { kind="pvp",text=p.id,region=LanRegion,id=lanId };
                 if (lanHost) LanPvpEvent(hit,null); else lan.Send(1,hit);

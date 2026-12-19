@@ -601,7 +601,7 @@ namespace AsciiHero
                             {
                                 // blocked if the guard is up and the hero faces the dummy
                                 player.combatT = MotionActor.COMBAT_HOLD;
-                                if (player.Guard > .5f && BlockHit(new Vector2(-dx*inv,-dz*inv)))
+                                if ((Flanking || player.Guard > .5f) && BlockHit(new Vector2(-dx*inv,-dz*inv)))
                                 {
                                     var contact = pos+new Vector3(-dx*inv*.45f,1.15f,-dz*inv*.45f);
                                     Sound("block_clash",.7f,contact);
@@ -1858,6 +1858,7 @@ namespace AsciiHero
         Rect atkRect, defRect, dashRect;
         void DoAttack(AttackDirection direction = AttackDirection.Auto)
         {
+            if (Flanking) return;
             if (!IsFishing && (ratMaze == null || ratMaze.drop<=0) && world && player != null && dashT >= DASH_T && !StoryLock() && RideSettled)
             {
                 if (campaignMount != null && direction == AttackDirection.Auto) direction = MountedAttackDirection();
@@ -2068,32 +2069,25 @@ namespace AsciiHero
             }
         }
 
-        int flankSide=1, previousPull;
-        Vector2? FlankTarget()
+        bool Flanking => kit.defence.Active && player.Flourishing && hp>0 && !player.Staggered;
+        void UpdateFlank(float dt,bool held)
         {
-            if(loc==field) return NearestEntity(AIM_R);
-            float range=AIM_R;
-            Vector2? best=null;
-            void Consider(Vector3 point)
-            {
-                var distance=(point-pos).magnitude;
-                if(distance>=range || !(loc is StoryLocation area) || !area.SightW(pos,point)) return;
-                range=distance;best=new Vector2(point.x,point.z);
-            }
-            if(ratMaze!=null)
-            {
-                foreach(var h in ratMaze.state.hunters)
-                    if(h!=null && h.Live(ratMaze.state.clock)) Consider(ratMaze.area.ToWorld(h.at));
-            }
-            else foreach(var f in foes)
-                if(f.L==loc && !f.Dead && f.kind!="drunk") Consider(f.p);
-            if(lan!=null && lanPvp) foreach(var p in lanPoses.Values)
-                if(p.id!=lanId && p.region==LanRegion && p.number>0) Consider(new Vector3(p.x,p.y,p.z));
-            return best;
+            ref var defence=ref kit.defence;
+            bool available=held && defence.flank && campaignMount==null && hp>0 && !StoryLock() && !HeroGrabbed &&
+                !player.Staggered && !player.Casting && !player.Attacking && !player.IdleBusy &&
+                aimPointer==null && dashT>.25f && player.CanFlourish && (ratMaze==null || ratMaze.drop<=0);
+            bool wasActive=defence.Active;
+            defence.AdvanceFlank(dt,held,available);
+            player.SetFlourish(defence.elapsed);
+            if(!defence.Active) return;
+            if(!wasActive) StoryFight();
+            player.speedCap=Mathf.Min(player.speedCap,1.35f);
+            player.combatT=MotionActor.COMBAT_HOLD;
         }
 
         bool BlockHit(Vector2 toward)
         {
+            if(Flanking) return true;
             if(!kit.defence.TryBlock(player.guardHeld,player.CoversGuard(toward))) return false;
             if(!kit.defence.CanGuard) player.guardHeld=false;
             return true;
@@ -2132,13 +2126,13 @@ namespace AsciiHero
             bool inCombat = player.combatT > 0 || player.Attacking || player.guardHeld;
             moveDir = dir;
             bool guardPtr = false;
-            int guardSide = 0, pullSign=0;
+            int guardSide = 0;
             foreach (var ap in InputHub.active.Values)
             {
-                if (ap.owner != "rt:hold") continue;
+                if (ap.owner != "rt:hold" || kit.defence.flank && ap.pos.x<Screen.width*.5f) continue;
                 guardPtr = true;
                 float pull = ap.pos.x-ap.start.x;
-                if (Mathf.Abs(pull) >= .4f*StickCm()) { guardSide = ScreenSideToHero(pull); pullSign=pull<0?-1:1; }
+                if (Mathf.Abs(pull) >= .4f*StickCm()) guardSide = ScreenSideToHero(pull);
                 break;
             }
             player.guardSide = guardSide;
@@ -2153,24 +2147,12 @@ namespace AsciiHero
             if (InputHub.Key("Dash")) DoDash();
             AdvanceActions(dt,ref dir,ref mag,ref lockPos);
             kit.defence.Tick(dt,player.guardHeld);
-            if(defending && kit.defence.flank && campaignMount==null && hp>0 && !StoryLock() &&
-                !HeroGrabbed && !player.Staggered && !player.Casting && dashT>.25f &&
-                (limbs[3] || limbs[4]) && (ratMaze==null || ratMaze.drop<=0))
+            UpdateFlank(dt,defending);
+            if(Flanking)
             {
-                var target=FlankTarget();
-                if(target.HasValue)
-                {
-                    lockPos=target;
-                    var axis=(target.Value-new Vector2(pos.x,pos.z)).normalized;
-                    var tangent=new Vector2(axis.y,-axis.x);
-                    if(guardSide!=0 && pullSign!=previousPull) flankSide=guardSide;
-                    else if(guardSide==0 && dir.HasValue && Mathf.Abs(Vector2.Dot(dir.Value,tangent))>.25f)
-                        flankSide=Vector2.Dot(dir.Value,tangent)>0?1:-1;
-                    dir=tangent*flankSide;
-                    mag=StoryCapMag(loc.SpeedKW(pos));
-                }
+                mag=Mathf.Min(mag,1f);
+                lockPos=null;
             }
-            previousPull=pullSign;
             float travelRadius = campaignMount == null ? .27f : campaignMount.radius;
             var from = new Vector2(pos.x, pos.z);
             Vector2 dd;

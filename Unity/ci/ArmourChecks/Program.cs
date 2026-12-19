@@ -25,6 +25,48 @@ defence.flank=false;
 defence.TryBlock(true,true);
 defence.Tick(2.5f,false);
 Check(defence.blocked==0,"partial recovery");
+foreach(int rate in new[]{10,30,60,90,120,144})
+{
+    var spin=new Defence{flank=true};
+    float step=1f/rate;
+    var shield=new Defence();
+    for(int count=0;count<3;count++) Check(shield.TryBlock(true,true),"guard");
+    for(int frame=1;frame<=rate*5/2;frame++)
+    {
+        shield.Tick(step,false);
+        Check(shield.CanGuard==(frame==rate*5/2),"guard cooldown at "+rate);
+    }
+    int hits=0;
+    bool last=false;
+    for(int frame=1;frame<=rate*5;frame++)
+    {
+        spin.AdvanceFlank(step,true,true);
+        Check(spin.Active==(frame<rate*5),"five seconds at "+rate+" / "+frame);
+        bool contact=spin.Active && Defence.Contact(spin.elapsed);
+        if(contact && !last) hits++;
+        last=contact;
+        Check(!spin.CanGuard,"normal guard unavailable");
+    }
+    Check(hits==6 && spin.cooldown==7,"six sweeps at "+rate);
+    for(int frame=1;frame<=7*rate;frame++)
+    {
+        spin.AdvanceFlank(step,true,true);
+        Check(!spin.Active && (spin.cooldown>0)==(frame<7*rate),"cooldown at "+rate+" / "+frame);
+    }
+    spin.AdvanceFlank(step,true,true);
+    Check(!spin.Active,"must lift after timeout");
+    spin.AdvanceFlank(step,false,true);
+    spin.AdvanceFlank(step,true,true);
+    Check(spin.Active,"restart");
+    spin.AdvanceFlank(step,false,true);
+    Check(!spin.Active && spin.cooldown==7,"early release");
+    spin.flank=false;
+    spin.AdvanceFlank(3,true,true);
+    spin.flank=true;
+    spin.AdvanceFlank(1,true,true);
+    Check(!spin.Active && spin.cooldown==3,"switch preserves recovery");
+}
+Console.WriteLine("OK — guard limits, six sweeps, five-second hold, release and seven-second cooldown at 10–144 FPS");
 var slots=new Dictionary<Spell,int>();
 var gear=new ArmourBook();
 foreach(var (spell,icon,title,time) in new[]{(Spell.Iron,4,"Железная чешуя",19),(Spell.Fire,5,"Пламя",12),(Spell.Wind,6,"Порыв",10)})

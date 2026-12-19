@@ -256,6 +256,8 @@ namespace AsciiHero
                 var card=new Rect(x-offset+4*k,box.y+box.height*.4f,2*offset-8*k,box.height*.58f);
                 if(live && Tapped(card))
                 {
+                    kit.defence.StopFlank();
+                    player.SetFlourish(0);
                     kit.defence.flank=flank;
                     player.guardHeld=false;
                 }
@@ -266,7 +268,7 @@ namespace AsciiHero
                 Fill(card,Ink);Frame(card,tone);
                 float h=card.height;
                 GearLabel(new Rect(card.x,card.y,card.width,h*.29f),flank?"Фланкировка":"Блок",14,picked?Brass:Paper);
-                string help=flank?"Удерживай справа и веди вбок, чтобы обойти врага.":
+                string help=flank?"Удерживай справа до 5 с. Удары и защита в движении. Откат 7 с.":
                     "Удерживай справа. До 3 ударов, затем 2,5 с без блока.";
                 GearLabel(new Rect(card.x+6*k,card.y+h*.29f,card.width-12*k,h*.44f),help,11,Ash);
                 var footer=new Rect(card.x,card.y+h*.75f,card.width,h*.25f);

@@ -454,7 +454,7 @@ namespace AsciiHero
 
         Packet LanPose() => new Packet { kind="pose",id=lanId,region=LanRegion,x=pos.x,y=pos.y,z=pos.z,
             heading=player.heading,number=hp,flag=player.Attacking,
-            guard=player.guardHeld,dash=dashT<DASH_T+.15f,text=cfg.sex.ToString(),
+            guard=player.guardHeld,flourish=kit.defence.elapsed,dash=dashT<DASH_T+.15f,text=cfg.sex.ToString(),
             mount=campaignMount!=null && mountedLocation!=null ? mountedLocation.LanMountIndex(campaignMount) : 0,
             pace=mountedSpeed,activity=IsFishing ? (int)fishingPhase : 0,
             armour=ArmorTestMask(),outfit=kit.OutfitCode() };

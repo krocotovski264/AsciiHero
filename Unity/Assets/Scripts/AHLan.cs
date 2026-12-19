@@ -34,7 +34,7 @@ namespace AsciiHero
             public long build, bytes;
             public int port;
             public string[] receipts;
-            public float x, y, z, heading, pace;
+            public float x, y, z, heading, pace, flourish;
             public int number,mount,activity,armour,outfit;
             public bool flag,guard,dash;
         }

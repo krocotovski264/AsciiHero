@@ -80,6 +80,7 @@ namespace AsciiHero
         void ResetActions()
         {
             if(Cutting) Signal(HeroMarker.Hitbox_End);
+            flourishTime=flourishWeight=flourishSample=flourishRoll=0;
             ++actionEpoch; cast=default; aimDirection=Vector2.zero;
             hitAge=landingAge=10; leapT=-1;
             dead=falling=heavyHit=guardHeld=atkHeld=false;
@@ -159,8 +160,89 @@ namespace AsciiHero
                 BladeW(orient*V(SwordInLeft?-.62f:.62f,-.24f,.75f),w);
         }
 
+        internal float flourishTime;
+        float flourishWeight, flourishSample, flourishRoll;
+        internal bool Flourishing => flourishTime>0;
+        internal bool CanFlourish => HasAttackHand && ch.weapon!=null && !falling && !dead;
+
+        internal void SetFlourish(float time)
+        {
+            bool before=Flourishing && Defence.Contact(flourishTime);
+            bool after=time>0 && Defence.Contact(time);
+            if(after && !before) atkHits.Clear();
+            if(heroActions && before!=after) Signal(after?HeroMarker.Hitbox_Start:HeroMarker.Hitbox_End);
+            flourishTime=time;
+            if(time>0) flourishSample=time;
+        }
+
+        // Two sweeps per loop. Wrist offsets are relative to the moving sword shoulder.
+        // Leave the hips and feet to locomotion, including while changing direction.
+        static readonly Vector3[] handLoop={
+            V(-.09f,.04f,.36f), V(.05f,.08f,.42f), V(.19f,-.04f,.46f), V(.26f,-.20f,.38f),
+            V(.29f,-.32f,.21f), V(.27f,-.38f,.01f), V(.18f,-.36f,-.15f), V(.04f,-.32f,-.25f),
+            V(-.13f,-.30f,-.26f), V(-.06f,-.29f,-.26f), V(.13f,-.30f,-.19f), V(.26f,-.34f,-.04f),
+            V(.27f,-.29f,.19f), V(.15f,-.22f,.39f), V(-.03f,-.15f,.45f), V(-.16f,-.06f,.38f)
+        };
+        static readonly Vector3[] edgeLoop={
+            V(.89f,.45f,.04f), V(.46f,.85f,.28f), V(.13f,.54f,.84f), V(.26f,-.19f,.95f),
+            V(.46f,-.82f,.35f), V(.50f,-.74f,-.48f), V(.15f,-.25f,-.95f), V(-.71f,.05f,-.70f),
+            V(-.92f,.38f,-.10f), V(-.46f,.77f,-.45f), V(.20f,.60f,-.77f), V(.72f,-.04f,-.69f),
+            V(.76f,-.62f,.19f), V(.09f,-.60f,.80f), V(-.64f,-.11f,.76f), V(-.33f,.71f,.61f)
+        };
+        static Vector3 LoopSample(Vector3[] keys,float frame)
+        {
+            int i=(int)frame;
+            return CR(keys[(i+15)%16],keys[i%16],keys[(i+1)%16],keys[(i+2)%16],frame-i);
+        }
+        void FlourishPose(float dt)
+        {
+            if(!Flourishing && flourishWeight<=0) return;
+            if(!CanFlourish || Casting || Mounted || Attacking || Staggered) { flourishWeight=0;return; }
+            flourishWeight=Mathf.MoveTowards(flourishWeight,Flourishing?1:0,dt/.14f);
+            float w=Sm(flourishWeight);
+            float frame=flourishSample*(8f/Defence.Sweep);
+            float phase=frame*Mathf.PI/8;
+            float side=SwordInLeft?-1:1;
+            var root=ch.go.transform;
+            float twist=-side*.48f*Mathf.Cos(phase-.50f);
+            TwistRight(twist*w);
+            Rot("head",Vector3.up,-twist*.42f*w);
+            Rot("spine03",root.forward,side*.09f*Mathf.Sin(phase)*w);
+            Rot("spine05",root.right,.065f*Mathf.Sin(phase*2-.45f)*w);
+            var grip=LoopSample(handLoop,frame);
+            var blade=LoopSample(edgeLoop,frame);
+            grip.x*=side; blade.x*=side;
+            float scale=H.height*ch.model.lossyScale.y/1.8f;
+            var basis=Quaternion.AngleAxis(twist*Mathf.Rad2Deg,Vector3.up)*root.rotation;
+            var shoulder=H.Bone("upperarm01."+SwordSide);
+            // Keep the pole outside the hip when the wrist passes behind the back.
+            ArmIK(SwordSide,shoulder.position+basis*grip*scale,w,true,basis*V(side,-.5f,-1));
+            // Turn the forearm with the grip before applying the final wrist alignment.
+            var forearm=H.Bone("lowerarm01."+SwordSide);
+            var wrist=H.Bone("wrist."+SwordSide);
+            var axis=(wrist.position-forearm.position).normalized;
+            var desired=basis*blade.normalized;
+            float roll=Vector3.SignedAngle(Vector3.ProjectOnPlane(ch.weapon.up,axis),
+                Vector3.ProjectOnPlane(desired,axis),axis);
+            flourishRoll=Mathf.MoveTowards(flourishRoll,Mathf.Clamp(roll,-70,70),dt*490);
+            forearm.rotation=Quaternion.AngleAxis(flourishRoll*w,axis)*forearm.rotation;
+            BladeW(desired,w);
+            if(limbs[SwordInLeft?2:1])
+            {
+                string free=SwordInLeft?"R":"L";
+                var other=H.Bone("upperarm01."+free);
+                ArmIK(free,other.position+basis*V(side*.10f,-.22f+.055f*Mathf.Cos(phase),.24f-.09f*Mathf.Sin(phase))*scale,w,true);
+            }
+            if(playerControlled && Flourishing && Cutting)
+            {
+                trail.Add(ch.weapon.TransformPoint(0,.8f,0));
+                trail.Add(ch.weapon.TransformPoint(0,.48f,0));
+            }
+        }
+
         void ActionPose(float dt)
         {
+            FlourishPose(dt);
             if(!heroActions) return;
             var root=ch.go.transform;
             hitAge+=dt; landingAge+=dt;

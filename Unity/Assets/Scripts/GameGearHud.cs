@@ -50,7 +50,17 @@ namespace AsciiHero
         void GearHud()
         {
             if(hp<=0 || StoryLock()) return;
-            if(player.guardHeld || kit.defence.blocked>0)
+            if(kit.defence.flank && kit.defence.cooldown>0)
+            {
+                var defence=kit.defence;
+                var bar=new Rect(safe.center.x-84*k,safe.yMax-(magicBanner!=null && !OriginalTest?69:36)*k,168*k,26*k);
+                float left=defence.Active?Defence.Duration-defence.elapsed:defence.cooldown;
+                float fraction=defence.Active?left/Defence.Duration:1-left/Defence.Rest;
+                Fill(bar,Ink);
+                GearLabel(bar,(defence.Active?"Фланкировка  ":"Откат  ")+(Mathf.CeilToInt(left*10)*.1f).ToString("0.0").Replace('.',',')+" с",12,defence.Active?Brass:Paper);
+                Fill(new Rect(bar.x,bar.yMax-2*k,bar.width*fraction,2*k),Brass);
+            }
+            else if(!kit.defence.flank && (player.guardHeld || kit.defence.blocked>0))
             {
                 var defence=kit.defence;
                 var bar=new Rect(safe.center.x-59*k,safe.yMax-(magicBanner!=null && !OriginalTest?69:36)*k,118*k,26*k);

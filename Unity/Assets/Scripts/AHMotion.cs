@@ -640,7 +640,7 @@ namespace AsciiHero
                 }
             float lean = (0.06f + 0.05f * run) * wadeA + (0.2f - 0.06f * wadeA) * wadeB;
             Rot("spine05", X, lean * 0.45f); Rot("spine03", X, lean * 0.55f);
-            if (Attacking || guardHeld) return;           // the fight owns the arms
+            if (Attacking || guardHeld || Flourishing) return;           // the fight owns the arms
             float sw = Mathf.Sin(wadePh);
             for (int si = 0; si < 2; si++)
             {
@@ -1237,9 +1237,9 @@ namespace AsciiHero
         /// dummies (by index) the current cut has already hit
         public readonly HashSet<int> atkHits = new HashSet<int>();
         /// the edge is travelling: this is when the cut can land
-        public bool Cutting => Attacking && (heroActions ? HeroTiming.Active(AttackPhase) : atkT > Clip.cut0 && atkT < Clip.cut1);
-        public float Reach => !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
-        public bool Around => Attacking && Clip.around;
+        public bool Cutting => Flourishing ? Defence.Contact(flourishTime) : Attacking && (heroActions ? HeroTiming.Active(AttackPhase) : atkT > Clip.cut0 && atkT < Clip.cut1);
+        public float Reach => Flourishing ? 1.65f : !Attacking ? 1.75f : Clip.reach > 0 ? Clip.reach : Clip.proc ? 2.3f : 1.75f;
+        public bool Around => Flourishing || Attacking && Clip.around;
         public float Guard => guard;
         public bool Mounted { get; set; }
         internal float RidingArmFreedom => Mathf.Max(Mathf.Max(atkW, guard),cast.stage==CastStage.None?0:GesturePose.Sample(cast).weight);
@@ -1481,7 +1481,7 @@ namespace AsciiHero
         }
 
         // two-bone arm IK: brings the hand of arm s to target (world), blended by w; the elbow keeps bending the way it bends
-        void ArmIK(string s, Vector3 target, float w, bool stable=false)
+        void ArmIK(string s, Vector3 target, float w, bool stable=false, Vector3? elbowPole=null)
         {
             Transform up = H.Bone("upperarm01." + s), lo = H.Bone("lowerarm01." + s), wr = H.Bone("wrist." + s); if (up == null || lo == null || wr == null || w <= 0.001f) return;
             Vector3 sp = up.position, ep = lo.position, wp = wr.position; float l1 = (ep - sp).magnitude, l2 = (wp - ep).magnitude;
@@ -1489,7 +1489,7 @@ namespace AsciiHero
             Vector3 kd = ep - sp, perp = kd - toT * Vector3.Dot(kd, toT); if (perp.sqrMagnitude < 1e-8f) perp = Vector3.down; perp.Normalize();
             if(stable)
             {
-                Vector3 pole=ch.go.transform.TransformDirection(V(s=="R"?.56f:-.56f,-1,-.65f));
+                Vector3 pole=elbowPole ?? ch.go.transform.TransformDirection(V(s=="R"?.56f:-.56f,-1,-.65f));
                 var projection=Vector3.ProjectOnPlane(pole,toT);
                 if(projection.sqrMagnitude>.001f) perp=Vector3.Slerp(perp,projection.normalized,w).normalized;
             }
