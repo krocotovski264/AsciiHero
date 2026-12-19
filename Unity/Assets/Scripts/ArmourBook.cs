@@ -37,8 +37,34 @@ namespace AsciiHero
             actions=spells;
         }
     }
+    [Serializable] internal struct Defence
+    {
+        internal const int Limit=3;
+        internal const float Recovery=2.5f;
+        public bool flank;
+        public int blocked;
+        public float remaining;
+        internal bool CanGuard => !flank && blocked<Limit;
+
+        internal bool TryBlock(bool held,bool covered)
+        {
+            if(!held || !covered || !CanGuard) return false;
+            blocked++;
+            remaining=Recovery;
+            return true;
+        }
+
+        internal void Tick(float dt,bool held)
+        {
+            if(held || blocked==0) return;
+            remaining=Math.Max(0,remaining-dt);
+            if(remaining<=0) blocked=0;
+        }
+    }
+
     [Serializable] internal sealed class ArmourBook
     {
+        public Defence defence;
         internal static readonly string[] Parts={"Шлем","Левая рука","Правая рука","Левая нога","Правая нога","Кираса"};
         internal static readonly Suit[] Sets={
             new Suit("human","Легион","Мысль",0xbba993,9,4,4,4,4,3,3,3,Spell.Dread,Spell.Focus,Spell.Shock),

@@ -5,6 +5,26 @@ void Check(bool ok,string context)
 {
     if(!ok) throw new Exception(context);
 }
+var defence=new Defence();
+Check(!defence.TryBlock(false,true) && !defence.TryBlock(true,false) && defence.blocked==0,"miss");
+Check(defence.TryBlock(true,true),"first");
+defence.Tick(1,false);
+defence.Tick(5,true);
+Check(defence.remaining==1.5f && defence.blocked==1,"paused");
+Check(defence.TryBlock(true,true) && defence.remaining==2.5f,"second restarts recovery");
+Check(defence.TryBlock(true,true) && !defence.CanGuard && !defence.TryBlock(true,true),"third drops guard");
+defence.flank=true;
+defence.Tick(2.25f,false);
+defence.flank=false;
+Check(!defence.CanGuard,"switch cannot clear exhaustion");
+defence.Tick(.25f,false);
+Check(defence.CanGuard && defence.blocked==0,"recovered");
+defence.flank=true;
+Check(!defence.TryBlock(true,true),"exclusive");
+defence.flank=false;
+defence.TryBlock(true,true);
+defence.Tick(2.5f,false);
+Check(defence.blocked==0,"partial recovery");
 var slots=new Dictionary<Spell,int>();
 var gear=new ArmourBook();
 foreach(var (spell,icon,title,time) in new[]{(Spell.Iron,4,"Железная чешуя",19),(Spell.Fire,5,"Пламя",12),(Spell.Wind,6,"Порыв",10)})

@@ -1243,7 +1243,7 @@ namespace AsciiHero
         }
         BossMind mind = new BossMind();
         // ---- thrown knives ----
-        class Knife { public GameObject go; public Vector3 p, v; public float life; public StoryLocation L; public bool stuck; }
+        class Knife { public GameObject go; public Vector3 p, v; public float life; public StoryLocation L; public bool stuck,reflected; }
         readonly List<Knife> knives = new List<Knife>();
         void ThrowKnife(Foe f, BossMind M)
         {
@@ -1269,10 +1269,10 @@ namespace AsciiHero
                 kn.v += Vector3.down * 3f * dt; kn.p += kn.v * dt;
                 kn.go.transform.position = kn.p; kn.go.transform.rotation = Quaternion.LookRotation(kn.v) * Quaternion.Euler(90, 0, 0) * Quaternion.Euler(0, kn.life * 1400f, 0);
                 var d = new Vector2(kn.p.x - pos.x, kn.p.z - pos.z);
-                if (d.magnitude < 0.45f && hp > 0 && respawnT <= 0)
+                if (!kn.reflected && d.magnitude < 0.45f && hp > 0 && respawnT <= 0)
                 {
                     if (dashT < DASH_T + 0.15f) { }                                                     // (under the dash)
-                    else if (player.guardHeld && player.CoversGuard(d.normalized)) { Sound("block_clash", 0.7f, kn.p); kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
+                    else if (BlockHit(d.normalized)) { Sound("block_clash", 0.7f, kn.p); kn.reflected=true; kn.v = -kn.v * 0.3f; kn.life = 5.5f; continue; }
                     else { Sound("hit_flesh", 0.6f, kn.p); Damage(6,kn.p); Destroy(kn.go); knives.RemoveAt(i); continue; }
                 }
                 if (kn.p.y < 0.05f || !L.Walk(L.ToMap(kn.p))) { kn.stuck = true; kn.life = Mathf.Max(kn.life, 3.5f); Sound("hit_stone", 0.4f, kn.p); }
@@ -1508,7 +1508,7 @@ namespace AsciiHero
                 return;
             }
             if (dist > 1.2f || hp <= 0 || respawnT > 0 || dashT < DASH_T + 0.15f) return;
-            if (player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f))) { Sound("block_clash", 0.5f, f.p); f.stagger = 0.4f; return; }
+            if (BlockHit(-toH/Mathf.Max(dist,.01f))) { Sound("block_clash", 0.5f, f.p); f.stagger = 0.4f; return; }
             Sound("hit_flesh", 0.6f, f.p); Damage(f.Boss ? 7 : 5,f.p,f.Boss);
         }
         /// his blow reaches the hero: a guard facing it turns it (the chief's second blow of a combination breaks through),
@@ -1522,7 +1522,7 @@ namespace AsciiHero
             f.swingHit = true;
             if (remote!=null) { LanEnemyStrike(f,remote,f.kind=="zombie" ? 10 : 8); return; }
             if (dashT < DASH_T + 0.15f) return;           // under the dash
-            bool blocked = player.guardHeld && player.CoversGuard(-toH/Mathf.Max(dist,.01f));
+            bool blocked = BlockHit(-toH/Mathf.Max(dist,.01f));
             int dmg = f.kind == "zombie" ? 10 : 8;
             if (blocked)
             {

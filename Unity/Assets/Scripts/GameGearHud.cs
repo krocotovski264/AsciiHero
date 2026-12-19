@@ -50,6 +50,15 @@ namespace AsciiHero
         void GearHud()
         {
             if(hp<=0 || StoryLock()) return;
+            if(player.guardHeld || kit.defence.blocked>0)
+            {
+                var defence=kit.defence;
+                var bar=new Rect(safe.center.x-59*k,safe.yMax-(magicBanner!=null && !OriginalTest?69:36)*k,118*k,26*k);
+                Fill(bar,Ink);
+                string timer=defence.remaining>0 ? "   "+(Mathf.CeilToInt(defence.remaining*10)*.1f).ToString("0.0").Replace('.',',')+" с" : "";
+                GearLabel(bar,"Блок  "+defence.blocked+"/"+Defence.Limit+timer,12,defence.blocked==Defence.Limit?new Color(1,.52f,.38f):Brass);
+                if(defence.blocked>0) Fill(new Rect(bar.x,bar.yMax-2*k,bar.width*(1-defence.remaining/Defence.Recovery),2*k),Brass);
+            }
             var centre=StickOrigin;
             Rune(Centred(centre,StickRadius*2),38,new Color(.045f,.035f,.064f,.42f));
             Rune(Centred(centre,StickRadius*2),37,new Color(.87f,.82f,.91f,.56f));

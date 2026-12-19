@@ -799,8 +799,21 @@ namespace AsciiHero
                     var prize=ReadLanJson<Packet>(p.text);
                     if (prize!=null && prize.region==p.region && IsLanOwner(p.region,m.id)) LanForwardReward(prize);
                     break;
+                case "rat_block":
+                    if(ratMaze!=null && p.number>0 && p.number<=ratMaze.state.hunters.Length)
+                    {
+                        var hunter=ratMaze.state.hunters[p.number-1];
+                        if(hunter!=null && hunter.pendingDefender==m.id && hunter.attack==p.pace && hunter.attack>=0)
+                        {
+                            hunter.pendingDefender=null;
+                            hunter.Interrupt(ratMaze.state.clock);
+                            RatSound(hunter.at,"block_clash",.65f,.85f);
+                            ratMaze.sendIn=0;
+                        }
+                    }
+                    break;
                 case "enemy_damage":
-                    if (IsLanOwner(p.region,m.id)) LanSendDamage(p.text,p.region,p.number,false);
+                    if (IsLanOwner(p.region,m.id)) LanSendDamage(p.text,p.region,p.number,false,new Vector2(p.x,p.z));
                     break;
             }
         }
@@ -877,7 +890,7 @@ namespace AsciiHero
                 case "pulse": RemotePulse(p); break;
                 case "reward": LanReward(p,true); break;
                 case "ack_reward": if (p.receipts!=null) lanReceipts.ExceptWith(p.receipts); break;
-                case "damage": if ((!p.flag || lanPvp) && p.region==LanRegion && p.number>0 && hp>0 && respawnT<=0) Damage(Mathf.Min(12,p.number)); break;
+                case "damage": if ((!p.flag || lanPvp) && p.region==LanRegion && p.number>0 && hp>0 && respawnT<=0) LanReceiveHit(Mathf.Min(12,p.number),new Vector2(p.x,p.z),p.activity,p.pace); break;
             }
         }
     }

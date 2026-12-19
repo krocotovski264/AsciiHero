@@ -389,7 +389,7 @@ namespace AsciiHero
                 if (Time.unscaledTime-attacker.hitAt<.3f) return;
                 attacker.hitAt=Time.unscaledTime;
             }
-            LanSendDamage(b.id,b.region,8,true);
+            LanSendDamage(b.id,b.region,8,true,new Vector2(a.x-b.x,a.z-b.z).normalized);
         }
 
         Packet LanNearestEnemyTarget(Vector3 from)
@@ -409,22 +409,33 @@ namespace AsciiHero
 
         void LanEnemyStrike(Foe f,Packet target,int damage)
         {
-            if (target.dash || (target.guard &&
-                Vector2.Dot(new Vector2(Mathf.Sin(target.heading),Mathf.Cos(target.heading)),
-                    new Vector2(f.p.x-target.x,f.p.z-target.z).normalized)>.25f)) return;
-            if (lanHost) LanSendDamage(target.id,target.region,damage,false);
-            else lan.Send(1,new Packet { kind="enemy_damage",region=target.region,text=target.id,number=damage });
+            if (target.dash) return;
+            var toward=new Vector2(f.p.x-target.x,f.p.z-target.z).normalized;
+            if (lanHost) LanSendDamage(target.id,target.region,damage,false,toward);
+            else lan.Send(1,new Packet { kind="enemy_damage",region=target.region,text=target.id,number=damage,x=toward.x,z=toward.y });
         }
 
-        void LanSendDamage(string id,string region,int damage,bool pvp)
+        // Resolve successive contacts on the defending device, even within one pose update.
+        void LanReceiveHit(int damage,Vector2 toward,int hunter=0,float swing=0)
+        {
+            if(hp<=0 || respawnT>0 || dashT<DASH_T+.15f) return;
+            if(BlockHit(toward))
+            {
+                Sound("block_clash",.7f,pos);
+                if(hunter>0 && !lanHost) lan.Send(1,new Packet {kind="rat_block",number=hunter,pace=swing});
+            }
+            else Damage(damage);
+        }
+
+        void LanSendDamage(string id,string region,int damage,bool pvp,Vector2 toward,int hunter=0,float swing=0)
         {
             if (string.IsNullOrEmpty(id) || damage<1 || damage>12 || !lanPoses.TryGetValue(id,out var target) ||
                 target.region!=region || target.number<=0 || target.dash) return;
-            if (id==lanId) { if (hp>0 && respawnT<=0) Damage(damage); }
+            if (id==lanId) { LanReceiveHit(damage,toward); }
             else
             {
                 var receiver=lanMembers.Values.FirstOrDefault(m=>m.id==id);
-                if (receiver!=null) lan.Send(receiver.peer,new Packet { kind="damage",region=region,number=damage,flag=pvp });
+                if (receiver!=null) lan.Send(receiver.peer,new Packet { kind="damage",region=region,number=damage,flag=pvp,x=toward.x,z=toward.y,activity=hunter,pace=swing });
             }
         }
 

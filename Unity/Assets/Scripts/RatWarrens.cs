@@ -14,6 +14,7 @@ namespace AsciiHero
             public SpellAffliction effects;
             public float yaw,born=-10,attack=-10,hurt=-10;
             public int life,id;
+            [System.NonSerialized] internal string pendingDefender;
             public bool veteran;
             public bool right;
             internal bool Live(float now)=>life>0 && born>=0 && now-born>.39f;
@@ -296,13 +297,17 @@ namespace AsciiHero
                     if(!seen || range>1.31f || Vector2.Dot(heading,(target-h.at).normalized)<.32f) return;
                     var toward=new Vector2(target.x-h.at.x,h.at.y-target.y).normalized;
                     if(remote!=null?remote.dash:dashT<DASH_T+.15f) return;
-                    bool block=remote!=null?remote.guard && Vector2.Dot(toward,new Vector2(Mathf.Sin(remote.heading),Mathf.Cos(remote.heading)))>.25f
-                        :player.guardHeld && player.CoversGuard(toward);
+                    h.pendingDefender=remote?.id;
+                    if(remote!=null)
+                    {
+                        LanSendDamage(remote.id,RatMaze.Id,guard?7:2,false,toward,h.id+1,h.attack);
+                        return;
+                    }
+                    bool block=BlockHit(toward);
                     if(block)
                     {
                         RatSound(h.at,"block_clash",.65f,.85f);h.Interrupt(now);maze.sendIn=0;
                     }
-                    else if(remote!=null) LanSendDamage(remote.id,RatMaze.Id,guard?7:2,false);
                     else Damage(guard?7:2);
                 }
                 return;

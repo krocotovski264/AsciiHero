@@ -6,7 +6,7 @@ namespace AsciiHero
     {
         struct GearHit { internal Rect rect;internal int from;internal Relic part; }
         readonly List<GearHit> gearHits=new List<GearHit>();
-        static readonly string[] pages={"Герой","Инвентарь","Карта","Записки и книги"};
+        static readonly string[] pages={"Герой","Инвентарь","Карта","Записки и книги","Навыки"};
         Rect nearPanel,pagePanel,heroDrop,bagPanel;
         GearHit dragHit;
         int gearFinger=int.MinValue;
@@ -29,7 +29,7 @@ namespace AsciiHero
         }
         void TurnPage(int target)
         {
-            target=Mathf.Clamp(target,0,3);
+            target=Mathf.Clamp(target,0,pages.Length-1);
             if(target==pocketPage) return;
             if(ViewingGear) ClearGearDetail();
             pocketSlideFrom=target>pocketPage?1:-1;
@@ -243,6 +243,38 @@ namespace AsciiHero
             Cloud(nearPanel);
             if(merge<1) Cloud(pagePanel);
         }
+        void DefenceTree(Rect box,bool live)
+        {
+            float cx=box.center.x,top=box.y+box.height*.23f,branch=box.y+box.height*.31f;
+            float offset=box.width*.25f;
+            GearLabel(new Rect(box.x,box.y,box.width,top-box.y),"Защита",16,Brass);
+            Fill(new Rect(cx-k,top,2*k,branch-top),Brass);
+            for(int i=0;i<2;i++)
+            {
+                bool flank=i==1;
+                float x=cx+(flank?offset:-offset);
+                var card=new Rect(x-offset+4*k,box.y+box.height*.4f,2*offset-8*k,box.height*.58f);
+                if(live && Tapped(card))
+                {
+                    kit.defence.flank=flank;
+                    player.guardHeld=false;
+                }
+                bool picked=kit.defence.flank==flank;
+                Color tone=picked?Brass:Rule;
+                Fill(new Rect(Mathf.Min(x,cx),branch,offset,2*k),tone);
+                Fill(new Rect(x-k,branch,2*k,card.y-branch),tone);
+                Fill(card,Ink);Frame(card,tone);
+                float h=card.height;
+                GearLabel(new Rect(card.x,card.y,card.width,h*.29f),flank?"Фланкировка":"Блок",14,picked?Brass:Paper);
+                string help=flank?"Удерживай справа и веди вбок, чтобы обойти врага.":
+                    "Удерживай справа. До 3 ударов, затем 2,5 с без блока.";
+                GearLabel(new Rect(card.x+6*k,card.y+h*.29f,card.width-12*k,h*.44f),help,11,Ash);
+                var footer=new Rect(card.x,card.y+h*.75f,card.width,h*.25f);
+                if(picked) Fill(footer,Brass);
+                GearLabel(footer,picked?"Выбрано":"Выбрать",11,picked?Ink:Paper);
+            }
+        }
+
         void DrawWardrobe(float alpha,bool live)
         {
             gearHits.Clear();heroDrop=bagPanel=Rect.zero;
@@ -250,11 +282,11 @@ namespace AsciiHero
             if(gearOrigin==Ground && !sourcePile.ContainsKey(selectedGear)) ClearGearDetail();
             if(!smokeReady) { Fill(nearPanel,Ink);Fill(pagePanel,Ink); }
             ArmourList(nearPanel);
-            float tabWidth=(pagePanel.width-42*k)/4;
-            for(int i=0;i<4;i++)
+            float tabWidth=(pagePanel.width-42*k)/pages.Length;
+            for(int i=0;i<pages.Length;i++)
             {
                 var r=new Rect(pagePanel.x+5*k+i*tabWidth,pagePanel.y,tabWidth,36*k);
-                GearLabel(r,pages[i],11.5f,i==pocketPage?Brass:Ash);
+                GearLabel(r,pages[i],Mathf.Min(11.5f,tabWidth/(7*k)),i==pocketPage?Brass:Ash);
                 if(i==pocketPage) Fill(new Rect(r.x+4*k,r.yMax-2*k,r.width-8*k,2*k),Brass);
                 if(live && Tapped(r)) { if(ViewingGear) ClearGearDetail();TurnPage(i); }
             }
@@ -296,7 +328,8 @@ namespace AsciiHero
                 DrawMap(box,false,live);
                 if(Tapped(box)) {pocketBig=1;mapFitPending=story;mapMpp=.09f;}
             }
-            else DrawNoteList(box,live);
+            else if(pocketPage==3) DrawNoteList(box,live);
+            else DefenceTree(box,live && slide<.15f);
             if(dragging && dragHit.part!=null)
             {
                 Rune(Centred(gearPoint,58*k),38,Ink);
