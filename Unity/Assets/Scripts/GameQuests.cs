@@ -59,6 +59,8 @@ namespace AsciiHero
             return sDone.Contains("boss_dead") || QuestDead(AwakeningBoss) ? 4 : 3;
         }
 
+        static readonly float[] AwakeningCallPositions = { 12f, 18f, 32f, 51f };
+
         void UpdateAwakening()
         {
             if (!AwakeningCave || LanGuestOnly || hp <= 0 || sDir != null || QuestModal || sHasSkull) return;
@@ -79,7 +81,17 @@ namespace AsciiHero
                 if (!sDone.Contains("boss_intro")) Play("yorick_terms");
                 return;
             }
-            if (AwakeningStage() == 4 && NearSkull()) TakeSkull();
+            if (!sFlags.Contains("q001_guards"))
+            {
+                float progress = ((StoryLocation)loc).ToMap(pos).x;
+                for (int i = AwakeningCallPositions.Length - 1; i >= 0; i--)
+                {
+                    if (progress < AwakeningCallPositions[i]) continue;
+                    Play("yorick_hint_" + i);
+                    break;
+                }
+            }
+            else if (AwakeningStage() == 4 && NearSkull()) TakeSkull();
         }
 
         void ApproachYorick(ref Vector2? direction, ref float speed)
@@ -363,7 +375,8 @@ namespace AsciiHero
             var r=QuestPanel(W,H);
             GUI.Label(new Rect(r.x+12*k,r.y+8*k,r.width-95*k,28*k),"Журнал квестов",sTitle);
             if (Button(new Rect(r.xMax-83*k,r.y+6*k,73*k,27*k),"ЗАКРЫТЬ",false,sSmallBtn())) { QuestClose(); return; }
-            var entries = questCatalog.quests.Where(q => QuestStage(q) >= 0 || QuestAvailable(q))
+            var entries = questCatalog.quests
+                .Where(q => AwakeningCave ? q.id == "Q-001" : QuestStage(q) >= 0 || QuestAvailable(q))
                 .OrderBy(q => QuestStage(q) > q.steps.Length ? 2 : QuestStage(q) < 0 ? 1 : 0).ToArray();
             int last = Mathf.Max(0,(entries.Length-1)/QuestPageSize);
             questPage = Mathf.Clamp(questPage,0,last);

@@ -340,6 +340,7 @@ namespace AsciiHero
             if ((!replay && p.region!=LanRegion) || LanRegion==null || string.IsNullOrEmpty(p.text)) return;
             if (p.token!=null && !lanReceipts.Add(p.token)) return;
             if (p.text=="@restore") RestoreBody();
+            else if (p.text=="@sword") ReceiveCaveSword();
             else if(p.text=="@drain") { if(p.region==LanRegion) Repair(Mathf.Clamp(p.number,0,100)); }
             else if(p.text.StartsWith("@gear:",System.StringComparison.Ordinal))
             {
@@ -357,7 +358,6 @@ namespace AsciiHero
             }
             else
             {
-                if (p.text=="Записка о Большой Крысе" && cfg.weapon=="none") SetWeapon("sword");
                 inventory.Add(p.text);
                 ShowToast("Подобрано: "+p.text);
             }

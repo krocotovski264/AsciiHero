@@ -176,7 +176,11 @@ namespace AsciiHero
             bool first = !sDone.Contains("wake");
             if (first && newCharacter) RestoreBody();
             StoryGo(location, location.SpawnW, Mathf.PI * 0.5f);
-            if (first) { player.PlayCut("wake", true); Play("wake"); }
+            if (first)
+            {
+                sDone.Add("wake");
+                Play("letter");
+            }
         }
 
         StoryLocation sLast; Vector3 sLastPos; float sLastHeading; float visT;
@@ -552,7 +556,7 @@ namespace AsciiHero
             public string id, name, kind; public Character ch; public MotionActor act; public StoryLocation L;
             public Vector3 p, home, goal; public int hp, maxHp; public float scale = 1;
             public int state; public float t, cd, seenT, lostT, dodgeCd, parryCd, leapT, stagger, deadT, barkCd, guardT, strafe = 1, dmgK = 1, think, biteT = -1, biteCd = 2; public bool fortitudeUsed;
-            public Vector2 leapV, step; public float stepT; public bool noticed, hurtBark, swingHit, raged; public int combo; public Vector3 lastSeen;
+            public Vector2 leapV, step; public float stepT; public bool noticed, swingHit, raged; public int combo; public Vector3 lastSeen;
             public BoneArm bones; public bool gone, sleeping; public Vector3 dFrom, dTo, triB; public float dropY; public Vector2 runDir; public float dDur, dT, trailT, seqT, triCd, summonCd = 8; public int seq; public bool grabber; public Foe grabbed; public float fourK, fourPh, retreatT, throwCd = 3, windT = -1; public bool parryRiposte; public Quaternion[] hunchRest, hunchPre, hunchSet; public bool hunchOn;
             // the rat's body language: crouch, paws, the nervous head, the tail (a sprung chain of bones)
             public float crouch, pawK, washK, curlK, jerk, lookY, lookT, fidT, lastStag; public int fid; public Vector3[] feetA = new Vector3[2];
@@ -591,6 +595,8 @@ namespace AsciiHero
                     else if (e.type == "npc" && e.name.Contains("Череп"))
                     {
                         skullL = L; skullGo = MeshGen.Obj(Cave.CaveMesh("skull", Vector3.one * 1.05f), mats["BONE"], L.root.transform, w - L.origin + Vector3.up * (e.height - .015f), Quaternion.identity, true, "Yorick");
+                        MeshGen.Obj(MeshGen.Sphere(.023f), actorMats.Tint("STEEL", 0x59dce8u, 0x2cabccu),
+                            skullGo.transform, new Vector3(.045f, .14f, .139f), Quaternion.identity, false, "Waystone");
                         GlyphLayer.Build(skullGo);
                         // turned away from where the hero wakes
                         Vector3 heroAt = L.SpawnW;
@@ -926,7 +932,6 @@ namespace AsciiHero
                 else if (f.kind == "drunk")
                 {   // they sway, mutter, turn to the hero when he stands near; never fight
                     if (dist < 3.5f) { f.act.heading = Mathf.LerpAngle(f.act.heading * Mathf.Rad2Deg, Mathf.Atan2(toH.x, toH.y) * Mathf.Rad2Deg, dt * 2) * Mathf.Deg2Rad; }
-                    if (dist < 4f && !sDone.Contains("drunk_rats")) Play("drunk_rats");
                     if (dist < 4f) BestMark("drunk", false);
                 }
                 else
@@ -990,8 +995,21 @@ namespace AsciiHero
                 sFlags.Add("q001_fighting");
             BestMark(f.kind, false);
             f.noticed = true; f.cd = Mathf.Max(f.cd, 0.25f);
-            if (f.Boss) { mind = new BossMind(); if (!sDone.Contains("boss_intro")) { AutoSave(); Play("boss_intro"); } }
-            else if (f.barkCd <= 0) { Bark(f.ch.go.transform, f.kind == "zombie" ? "zombie_moan" : Random.value < 0.5f ? "rat_notice" : "rat_notice2"); f.barkCd = 8; }
+            if (f.Boss)
+            {
+                mind = new BossMind();
+                if (f.id == AwakeningBoss)
+                {
+                    Bark(f.ch.go.transform, "boss_shout_" + Random.Range(0, 3));
+                    Play("boss_intro");
+                }
+            }
+            else if (f.barkCd <= 0)
+            {
+                Bark(f.ch.go.transform, f.kind == "zombie" ? "zombie_moan" : Random.value < .5f ? "rat_notice" : "rat_notice2");
+                f.barkCd = 8;
+                if (AwakeningCave && f.kind == "rat") Play("yorick_hint_4");
+            }
             Sound("draw", 0.35f, f.p);
         }
         /// not after the hero: walk somewhere near home, stop, look about, rummage, go on
@@ -1062,7 +1080,6 @@ namespace AsciiHero
             // who swings a lot meets parries and a riposte, one who dashes to a side finds him there, one who keeps away
             // gets a knife thrown at where he is going. His blows are hard to read: a short, quiet wind-up. ----
             var M = mind;
-            if (!f.raged && f.hp <= f.maxHp * 0.5f) { f.raged = true; Play("boss_rage"); f.parryCd = 0; }
             float tempo = f.raged ? 0.7f : 1f;
             M.Observe(this, f, dist, dt);
             f.triCd -= dt; f.summonCd -= dt;
@@ -1612,7 +1629,6 @@ namespace AsciiHero
             if (!f.noticed) Notice(f);
             if (f.Boss) mind.Hit();
             f.lastSeen = attacker; f.seenT = 0;
-            if (!f.Boss && !f.hurtBark && f.kind == "rat" && Random.value < 0.6f) { f.hurtBark = true; Bark(f.ch.go.transform, "rat_hurt"); }
             CheckFoeDeath(f);
         }
         // Periodic damage bypasses guard and never replays a hit or starts a
@@ -1624,6 +1640,12 @@ namespace AsciiHero
                 f.fortitudeUsed = true; f.hp = 1; f.stagger = 1.2f; Bark(f.ch.go.transform, "zombie_moan"); return;
             }
             if (f.Dead) Die(f);
+            if (f.Boss && !f.Dead && !f.raged && f.hp <= f.maxHp * 0.5f)
+            {
+                f.raged = true;
+                f.parryCd = 0;
+                if (f.id == AwakeningBoss) Play("boss_rage");
+            }
         }
         void Die(Foe f)
         {
@@ -1744,7 +1766,7 @@ namespace AsciiHero
             else
             {
                 Sound("door_open",.5f,c.p);
-                if (c.name.Contains("оружием")) { Play("weapon_chest"); item="Записка о Большой Крысе"; }
+                if (c.name.Contains("оружием")) item="@sword";
                 else if (c.name.Contains("Зелья")) item="@restore";
                 else if (c.name.Contains("шлемом")) item="Шлем крысолюдов";
                 else if (c.name.Contains("драгоценност")) item="Драгоценности";
@@ -1755,15 +1777,24 @@ namespace AsciiHero
             {
                 if (lan!=null) LanReward(new LanTransport.Message { region=LanRegion,text=item });
                 else if (item=="@restore") { RestoreBody(); ShowToast("Зелья: доспех цел, целостность 100%"); }
+                else if (item=="@sword") ReceiveCaveSword();
                 else
                 {
-                    if (item=="Записка о Большой Крысе" && cfg.weapon=="none") SetWeapon("sword");
                     inventory.Add(item);
                     ShowToast("Подобрано: "+item);
                 }
             }
             return item;
         }
+        void ReceiveCaveSword()
+        {
+            if (cfg.weapon == "none") SetWeapon("sword");
+            else inventory.Add("Меч");
+            ShowToast("Подобрано: Меч");
+        }
+
+        float awakeningFlashUntil;
+
         void UpdateSkull(float dt)
         {
             if (skullGo == null || !skullGo.activeSelf) return;
@@ -1774,7 +1805,6 @@ namespace AsciiHero
         void TakeSkull()
         {
             if (sHasSkull) return;
-            sHasSkull = true; if (skullGo != null) skullGo.SetActive(false);
             inventory.Add("Череп Ёрика");
             ShowToast("Череп Ёрика теперь с тобой");
             Sound("cloth", 0.5f, pos);
@@ -1795,6 +1825,7 @@ namespace AsciiHero
                 sFlags.Remove(YorickTravelPending);
                 player.StopCut();
                 Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
+                awakeningFlashUntil = Time.unscaledTime + .45f;
                 sFlags.Remove("q001_activate");
                 if (sFlags.Add("q001_complete"))
                 {
@@ -1825,12 +1856,8 @@ namespace AsciiHero
             {
                 if (e.type != "trigger" || e.location != L.region) continue;
                 var tw = L.ToWorld(e.p); if ((new Vector2(tw.x - pos.x, tw.z - pos.z)).magnitude > (L.inn != null ? 2.5f : 4.5f)) continue;
-                string s = e.name.Contains("черепом") ? "skull" : e.name.Contains("выбор") ? "choice" : e.name.Contains("трактире") ? "tavern_argument" : null;
-                if (s != null && s != "skull" && !sDone.Contains(s)) Play(s);
+                if (e.name.Contains("трактире")) Play("tavern_argument");
             }
-            // the corpses: a hint the first time he is near one and has a piece missing
-            if (!sDone.Contains("corpse_hint") && LimbCount() < 5)
-                foreach (var p in L.piles) if (p.Count > 0 && (new Vector2(pos.x - p.pos.x - L.origin.x, pos.z - p.pos.z - L.origin.z)).magnitude < 3.5f) { Bark(hero.go.transform, "corpse_hint"); break; }
             // the arena: the chief sees the hero come in
             foreach (var c in L.Arenas) if ((m - c.c).magnitude < c.r - 1.5f) foreach (var f in foes) if (f.Boss && !f.Dead && !f.noticed && f.L == L) Notice(f);
         }
@@ -1883,7 +1910,6 @@ namespace AsciiHero
         {
             DScene s; if (!scenes.TryGetValue(id, out s)) return;
             foreach (var l in s.lines) if (l.text != null) { barks.Add(new BarkLine { at = at, who = l.who, text = l.text, dur = 1.6f + 0.05f * l.text.Length }); PlayVoice(l.who, l.text); break; }
-            if (id == "corpse_hint") sDone.Add(id);
         }
         void Next()
         {
@@ -1908,7 +1934,6 @@ namespace AsciiHero
         void End()
         {
             string id = sDir.s.id; sDir = null; autoAfterScene = true;
-            if (id == "wake") { letter = Mathf.Min(letter, 1); Play("letter"); }
             if (id == "letter")
             {
                 sFlags.Add("q001_letter");
@@ -1925,7 +1950,6 @@ namespace AsciiHero
                 case "letterbox": letterOn = p.Length > 1 && p[1] == "on"; break;
                 case "cut": if (p.Length > 1) player.PlayCut(p[1], p.Length > 2 && p[2] == "hold"); break;
                 case "damage": { int n; if (p.Length > 1 && int.TryParse(p[1], out n)) Damage(n); break; }
-                case "take": if (p.Length > 1 && p[1] == "skull") TakeSkull(); break;
                 case "face":
                     if (sDir != null && sDir.s.id == "skull" && skullGo != null) { var d = pos - skullGo.transform.position; skullYawT = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; }
                     else foreach (var f in folk) if (f.L == loc) f.faceT = 30;
@@ -1991,6 +2015,8 @@ namespace AsciiHero
         void StoryGUI(float W, float H)
         {
             if (!story) return;
+            float flash = (awakeningFlashUntil - Time.unscaledTime) / .45f;
+            if (flash > 0) Fill(new Rect(0, 0, W, H), new Color(1f, 1f, 1f, flash));
             if (sSub == null || sSub.fontSize != Mathf.RoundToInt(15 * k))
             {
                 sSub = new GUIStyle(sSmall) { fontSize = Mathf.RoundToInt(15 * k), wordWrap = true, alignment = TextAnchor.UpperCenter, richText = false }; sSub.normal.textColor = new Color(0.92f, 0.9f, 0.86f);
@@ -2288,7 +2314,13 @@ namespace AsciiHero
                 KKObj("yjaw", skullJaw, -hinge, 0.22f, Quaternion.identity);
                 // black in the eye sockets and inside the mouth
                 foreach (float ex in new[] { -0.17f, 0.17f })
-                { var e = MeshGen.Obj(MeshGen.Sphere(0.085f * 0.22f, 10, 8), actorMats["DARK"], skullHead, new Vector3(ex, 0.07f, 0.62f) * 0.22f, Quaternion.identity, false, "Eye"); e.transform.localScale = new Vector3(1, 0.85f, 0.7f); }
+                {
+                    bool stone = ex > 0;
+                    var material = stone ? actorMats.Tint("STEEL", 0x59dce8u) : actorMats["DARK"];
+                    var eye = MeshGen.Obj(MeshGen.Sphere(.085f * .22f, 10, 8), material, skullHead,
+                        new Vector3(ex, .07f, .62f) * .22f, Quaternion.identity, false, stone ? "Waystone" : "Eye");
+                    eye.transform.localScale = new Vector3(1, .85f, .7f);
+                }
                 { var mo = MeshGen.Obj(MeshGen.Sphere(0.16f * 0.22f, 10, 8), actorMats["DARK"], skullHead, new Vector3(0, -0.25f, 0.58f) * 0.22f, Quaternion.identity, false, "Mouth"); mo.transform.localScale = new Vector3(1.3f, 0.45f, 0.9f); }
                 // and dark all through inside: only the outer shell carries characters
                 { var cav = MeshGen.Obj(MeshGen.Sphere(0.5f * 0.22f, 14, 10), actorMats["DARK"], skullHead, new Vector3(0, 0.08f, -0.12f) * 0.22f, Quaternion.identity, false, "Inside"); cav.transform.localScale = new Vector3(0.86f, 0.92f, 1.32f); }
@@ -2378,7 +2410,7 @@ namespace AsciiHero
         /// a line of Yorick's: over the hero's head (he is in the pocket), voiced when there is a voice for it
         void YorickSay(string text)
         {
-            if (!sHasSkull || !story || string.IsNullOrEmpty(text)) return;
+            if (AwakeningCave || !sHasSkull || !story || string.IsNullOrEmpty(text)) return;
             barks.Add(new BarkLine { at = hero.go.transform, who = "Череп", text = text, dur = 2.2f + 0.055f * text.Length });
             yorickTalkT = 1.2f + 0.06f * text.Length; yorickCd = 8;
             PlayVoice("Череп", text);
