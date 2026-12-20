@@ -14,13 +14,13 @@ namespace AsciiHero.Editor
         const string ScenePath = "Assets/Scenes/Main.unity";
 
         [MenuItem("Tools/Build Android APK")]
-        public static void BuildAndroidMenu() { Build(Path.GetFullPath("Builds/Android/AsciiHero.apk"), false); }
+        public static void BuildAndroidMenu() { Build(Path.GetFullPath($"Builds/Android/AsciiHero-{Game.VERSION}.apk"), false); }
 
         public static void BuildAndroid()
         {
             string path = Arg("-customBuildPath");
-            if (string.IsNullOrEmpty(path)) path = "Builds/Android/AsciiHero.apk";
-            if (!path.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) path = Path.Combine(path, "AsciiHero.apk");
+            if (string.IsNullOrEmpty(path)) path = "Builds/Android";
+            if (!path.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) path = Path.Combine(path, $"AsciiHero-{Game.VERSION}.apk");
             Build(path, true);
         }
 
@@ -70,6 +70,7 @@ namespace AsciiHero.Editor
                     EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
                     scenes = new[] { ScenePath };
                 }
+                PlayerSettings.bundleVersion = Game.VERSION;
                 string version = Arg("-androidVersionCode");
                 int vc;
                 if (!string.IsNullOrEmpty(version) && int.TryParse(version, out vc) && vc > 0) PlayerSettings.Android.bundleVersionCode = vc;

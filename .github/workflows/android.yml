@@ -62,7 +62,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, re
           p = pathlib.Path("Unity/Assets/Scripts/Game.cs")
-          s, n = re.subn(r'(public const string VERSION = "beta )\d+\.\d+\.\d+( · Unity";)', lambda m: m[1]+os.environ["VERSION"]+m[2], p.read_text())
+          s, n = re.subn(r'(public const string VERSION = ")\d+\.\d+\.\d+(";)', lambda m: m[1]+os.environ["VERSION"]+m[2], p.read_text())
           assert n == 1
           p.write_text(s)
           PY
