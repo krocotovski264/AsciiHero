@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.70 · Unity";
+        public const string VERSION = "beta 0.1.98 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2120,6 +2120,7 @@ namespace AsciiHero
             }
             Vector2? dir = null;
             if (mag > 0) dir = ScreenToWorldDir(input);
+            ApproachYorick(ref dir, ref mag);
             // aim: in a fight (a cut, a block or a blow in the last few seconds) the hero faces the nearest creature
             // within 5 m; out of the fight or out of reach he moves freely
             Vector2? lockPos = null;

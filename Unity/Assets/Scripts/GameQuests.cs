@@ -40,16 +40,73 @@ namespace AsciiHero
         const int QuestPageSize = 5;
 
         bool QuestModal => questJournal || questPrompt != null;
+        // Q-001-MQ-KQ follows the story director. The journal only displays its state.
+        const string AwakeningBoss = "hf-173";
+        static readonly string[] AwakeningGuards = { "hf-164", "hf-180", "hf-161", "hf-162", "hf-163", "hf-172" };
+        bool AwakeningCave => story && loc is StoryLocation area && area.region == "rat_cave";
+
+        bool AwakeningBossLocked(Foe foe) => foe.id == AwakeningBoss &&
+            !sFlags.Contains("q001_guards") && !sDone.Contains("boss_intro");
+
+        int AwakeningStage()
+        {
+            if (sFlags.Contains("q001_complete") || (sHasSkull && !AwakeningCave)) return 7;
+            if (!AwakeningCave) return -1;
+            if (sHasSkull) return 5;
+            if (!sFlags.Contains("q001_letter") && !sDone.Contains("letter")) return 0;
+            if (!sFlags.Contains("q001_guards") && !sDone.Contains("boss_intro") && !sDone.Contains("boss_dead"))
+                return sFlags.Contains("q001_fighting") ? 2 : 1;
+            return sDone.Contains("boss_dead") || QuestDead(AwakeningBoss) ? 4 : 3;
+        }
+
+        void UpdateAwakening()
+        {
+            if (!AwakeningCave || LanGuestOnly || hp <= 0 || sDir != null || QuestModal || sHasSkull) return;
+            if (!sFlags.Contains("q001_letter"))
+            {
+                // A save made at the start of the letter scene may precede the choice.
+                if (!sDone.Contains("boss_intro") && !sDone.Contains("yorick_call") && !sFlags.Contains("letter_read"))
+                {
+                    sDone.Remove("letter");
+                    Play("letter");
+                    return;
+                }
+                sFlags.Add("q001_letter");
+            }
+            if (!sFlags.Contains("q001_guards") && (sDone.Contains("boss_intro") || AwakeningGuards.All(QuestDead)))
+            {
+                sFlags.Add("q001_guards");
+                if (!sDone.Contains("boss_intro")) Play("yorick_terms");
+                return;
+            }
+            if (AwakeningStage() == 4 && NearSkull()) TakeSkull();
+        }
+
+        void ApproachYorick(ref Vector2? direction, ref float speed)
+        {
+            if (!AwakeningCave || LanGuestOnly || sDir != null || hp <= 0 || QuestModal ||
+                skullGo == null || loc != skullL || sHasSkull || !sDone.Contains("boss_dead") ||
+                !sFlags.Contains("q001_guards") || NearSkull()) return;
+            var target = skullGo.transform.position;
+            if (!skullL.SightW(pos, target))
+                target = skullL.ToWorld(skullL.NextStep(skullL.ToMap(pos), skullL.ToMap(target)));
+            var delta = new Vector2(target.x - pos.x, target.z - pos.z);
+            if (delta.sqrMagnitude < .001f) return;
+            direction = delta.normalized;
+            speed = 1f;
+        }
+
         static string QuestFlag(QuestCatalog.Quest quest, int step) => "quest:" + quest.id + ":" + step;
         int QuestStage(QuestCatalog.Quest quest)
         {
+            if (quest.id == "Q-001") return AwakeningStage();
             for (int i = 0; i <= quest.steps.Length + 2; i++)
                 if (sFlags.Contains(QuestFlag(quest, i))) return i;
             return -1;
         }
 
-        bool QuestAvailable(QuestCatalog.Quest quest) => quest.requires == null ||
-            quest.requires.All(id => questCatalog.quests.Any(other => other.id == id && QuestStage(other) == other.steps.Length + 1));
+        bool QuestAvailable(QuestCatalog.Quest quest) => quest.id != "Q-001" && (quest.requires == null ||
+            quest.requires.All(id => questCatalog.quests.Any(other => other.id == id && QuestStage(other) == other.steps.Length + 1)));
 
         void LoadQuests()
         {

@@ -1,6 +1,20 @@
 {
   "quests": [
     {
+      "id": "Q-001",
+      "title": "Пробуждение",
+      "giver": "Ёрик",
+      "anchor": { "area": "rat_cave", "x": 8, "z": 10 },
+      "steps": [
+        { "area": "rat_cave", "mode": "story", "title": "Решить, читать ли записку" },
+        { "area": "rat_cave", "mode": "story", "title": "Идти на голос Ёрика" },
+        { "area": "rat_cave", "mode": "story", "title": "Победить стражей прохода" },
+        { "area": "rat_cave", "mode": "story", "title": "Победить Большую Крысу" },
+        { "area": "rat_cave", "mode": "story", "title": "Подобрать Ёрика" },
+        { "area": "rat_cave", "mode": "story", "title": "Активировать камень в глазнице" }
+      ]
+    },
+    {
       "id": "Q-002",
       "title": "Старые подчинённые",
       "giver": "Белен",

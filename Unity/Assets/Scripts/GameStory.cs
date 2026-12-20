@@ -726,8 +726,8 @@ namespace AsciiHero
             {
                 sex = 'm', build = boss ? 3 : zombie ? 1 : 0, height = boss ? 186 : zombie ? 176 : 155,
                 armor = zombie ? "plate" : "cloth",
-                weapon = kind == "drunk" ? "none" : boss ? "axe" : "sword",
-                blade = boss ? "sabre" : rat ? "dagger" : null          // the rats: daggers; the chief: two sabres
+                weapon = kind == "drunk" ? "none" : id == AwakeningBoss ? "shield" : boss ? "axe" : "sword",
+                blade = id == AwakeningBoss ? null : boss ? "sabre" : rat ? "dagger" : null
             };
             var skinAsset = CampaignModels.Load(model, actorMats, CampaignModels.Form.Person);
             if (skinAsset != null) cfgF.height = skinAsset.height * 100f;
@@ -887,6 +887,7 @@ namespace AsciiHero
             {
                 var f = foes[i]; if (f.L != L || f.gone) continue;
                 if (f.grabber) { UpdateGrabber(f, dt); continue; }
+                if (AwakeningBossLocked(f)) continue;
                 if(!f.Dead && f.effects.Active)
                 {
                     int tick=f.effects.Tick(dt);
@@ -984,6 +985,9 @@ namespace AsciiHero
         }
         void Notice(Foe f)
         {
+            if (AwakeningBossLocked(f)) return;
+            if (AwakeningCave && System.Array.IndexOf(AwakeningGuards, f.id) >= 0)
+                sFlags.Add("q001_fighting");
             BestMark(f.kind, false);
             f.noticed = true; f.cd = Mathf.Max(f.cd, 0.25f);
             if (f.Boss) { mind = new BossMind(); if (!sDone.Contains("boss_intro")) { AutoSave(); Play("boss_intro"); } }
@@ -1058,7 +1062,7 @@ namespace AsciiHero
             // who swings a lot meets parries and a riposte, one who dashes to a side finds him there, one who keeps away
             // gets a knife thrown at where he is going. His blows are hard to read: a short, quiet wind-up. ----
             var M = mind;
-            if (!f.raged && f.hp < f.maxHp * 0.5f) { f.raged = true; Play("boss_rage"); f.parryCd = 0; }
+            if (!f.raged && f.hp <= f.maxHp * 0.5f) { f.raged = true; Play("boss_rage"); f.parryCd = 0; }
             float tempo = f.raged ? 0.7f : 1f;
             M.Observe(this, f, dist, dt);
             f.triCd -= dt; f.summonCd -= dt;
@@ -1582,6 +1586,11 @@ namespace AsciiHero
         {
             var d=new Vector2(f.p.x-attacker.x,f.p.z-attacker.z);
             float dist=d.magnitude;
+            if (AwakeningBossLocked(f))
+            {
+                QuestAnnounce("Сначала победите стражей прохода.");
+                return;
+            }
             if (f.leapT > 0.1f) return;                // he is out of the way
             if (f.kind == "drunk")
             {
@@ -1772,18 +1781,28 @@ namespace AsciiHero
             if (string.IsNullOrEmpty(storyCampaign.yorickArrival)) return;
             if (sDir == null) player.PlayCut("pickup");
             sFlags.Add(YorickTravelPending);
+            Play("skull");
+            AutoSave(true);
         }
 
         void TravelWithYorick()
         {
             if (loadBusy || passCd > 0 || !sFlags.Contains(YorickTravelPending) ||
-                (!player.CutHeld && player.CutProgress < .97f)) return;
+                !sFlags.Contains("q001_activate") || hp <= 0) return;
             passCd = 1.5f;
             WithStoryLocation(storyCampaign.yorickArrival, meadow =>
             {
                 sFlags.Remove(YorickTravelPending);
                 player.StopCut();
                 Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
+                sFlags.Remove("q001_activate");
+                if (sFlags.Add("q001_complete"))
+                {
+                    inventory.Add("Разряженный камень телепортации");
+                    inventory.Add("Разряженный камень телепортации");
+                    Play("yorick_arrival");
+                    QuestAnnounce("Q-001 · Пробуждение выполнено");
+                }
                 autoT = 0;
                 AutoSave(true);
             });
@@ -1807,7 +1826,7 @@ namespace AsciiHero
                 if (e.type != "trigger" || e.location != L.region) continue;
                 var tw = L.ToWorld(e.p); if ((new Vector2(tw.x - pos.x, tw.z - pos.z)).magnitude > (L.inn != null ? 2.5f : 4.5f)) continue;
                 string s = e.name.Contains("черепом") ? "skull" : e.name.Contains("выбор") ? "choice" : e.name.Contains("трактире") ? "tavern_argument" : null;
-                if (s != null && !sDone.Contains(s) && (s != "skull" || !LivingBoss(L))) Play(s);
+                if (s != null && s != "skull" && !sDone.Contains(s)) Play(s);
             }
             // the corpses: a hint the first time he is near one and has a piece missing
             if (!sDone.Contains("corpse_hint") && LimbCount() < 5)
@@ -1890,6 +1909,12 @@ namespace AsciiHero
         {
             string id = sDir.s.id; sDir = null; autoAfterScene = true;
             if (id == "wake") { letter = Mathf.Min(letter, 1); Play("letter"); }
+            if (id == "letter")
+            {
+                sFlags.Add("q001_letter");
+                inventory.Add("Записка из Крысиной пещеры");
+                Play("yorick_call");
+            }
             if (queue.Count > 0) { var n = queue.Dequeue(); sDone.Remove(n); Play(n); }
         }
         void Act(string a)
@@ -1912,6 +1937,7 @@ namespace AsciiHero
         void SkipScene()
         {
             if (sDir == null) return;
+            if (sDir.s.id == "letter" && sDir.chosen == 0) return;
             // the rest of the scene happens at once (its damage, its flags), without the words
             for (int i = sDir.ix + 1; i < sDir.s.lines.Count; i++) { var l = sDir.s.lines[i]; if (l.act != null && (l.branch == 0 || l.branch == sDir.chosen) && !l.act.StartsWith("cut")) Act(l.act); }
             player.StopCut(); letterOn = false; End();
@@ -1923,7 +1949,7 @@ namespace AsciiHero
             if (sDir == null) return;
             sDir.lineT += dt;
             if (sDir.waitCut) { if (!player.InCut || player.CutProgress >= 0.97f) { sDir.waitCut = false; Next(); } return; }
-            if (sDir.choosing) { if (sDir.lineT > sDir.dur) Choose(1); return; }
+            if (sDir.choosing) { if (sDir.s.id != "letter" && sDir.lineT > sDir.dur) Choose(1); return; }
             if (sDir.lineT > sDir.dur) Next();
         }
         void Choose(int n) { if (sDir == null || !sDir.choosing) return; sDir.chosen = n; sDir.choosing = false; Next(); }
@@ -1944,6 +1970,7 @@ namespace AsciiHero
                 else Shader.SetGlobalFloat("_VisOn", 0);
             }
             if (armorTest != null) { StoryPassages(dt); return; }
+            UpdateAwakening();
             UpdateQuests();
             autoT += dt; if (autoT > 300f) { autoT = 0; AutoSave(); }          // every five minutes
             if (autoAfterScene && sDir == null) { autoAfterScene = false; AutoSave(); }
@@ -1982,9 +2009,10 @@ namespace AsciiHero
                 var r = new Rect(vr.x + v.x * vr.width - 130 * k, vr.y + (1 - v.y) * vr.height - 54 * k, 260 * k, 50 * k);
                 var old = GUI.color; GUI.color = new Color(1, 1, 1, a); GUI.Label(r, b.text, sBark); GUI.color = old;
             }
-            // the skull lies near: take it
-            if (!LanGuestOnly && !sHasSkull && NearSkull() && (sDir == null || sDir.s.id != "skull"))
-                if (Button(new Rect(W / 2 - 80 * k, H * 0.62f, 160 * k, 34 * k), "ВЗЯТЬ ЧЕРЕП")) TakeSkull();
+            if (!LanGuestOnly && sDir == null && !QuestModal && hp > 0 && !loadBusy &&
+                sFlags.Contains(YorickTravelPending) && !sFlags.Contains("q001_activate") &&
+                Button(new Rect(W / 2 - 115 * k, H * .62f, 230 * k, 34 * k), "АКТИВИРОВАТЬ КАМЕНЬ"))
+                sFlags.Add("q001_activate");
             if (sDir == null && (campaignMount != null || NearbyCampaignMount() != null) &&
                 Button(new Rect(W/2-91*k, H*.72f, 182*k, 34*k), campaignMount != null ? "СПЕШИТЬСЯ" : "СЕСТЬ ВЕРХОМ"))
                 ToggleCampaignMount();
@@ -2012,9 +2040,10 @@ namespace AsciiHero
                 GUI.Label(new Rect(box.x, box.y - 6 * k, box.width, 20 * k), q[0], sWho);
                 for (int i = 1; i <= n; i++)
                     if (Button(new Rect(W / 2 - (n * (bw + 10 * k)) / 2 + (i - 1) * (bw + 10 * k), box.y + 18 * k, bw, 38 * k), q[i], i == 1)) { Choose(i); return; }
+                if (sDir.s.id == "letter") return;
                 float left = 1 - sDir.lineT / sDir.dur; Fill(new Rect(W / 2 - 120 * k, box.y + 62 * k, 240 * k * left, 3 * k), new Color(0.78f, 0.55f, 1f, 0.8f));
             }
-            if (sDir != null && sDir.tier >= 3 && Button(new Rect(W - safe.x - 150 * k, safe.y + 10 * k, 136 * k, 28 * k), "ПРОПУСТИТЬ", false, sSmallBtn())) SkipScene();
+            if (sDir != null && sDir.tier >= 3 && (sDir.s.id != "letter" || sDir.chosen != 0) && Button(new Rect(W - safe.x - 150 * k, safe.y + 10 * k, 136 * k, 28 * k), "ПРОПУСТИТЬ", false, sSmallBtn())) SkipScene();
         }
         // the skull in the pocket: a little cloud of its own by the hero, the skull's own render on it
         void PocketSkull(Rect lp, float alpha)
