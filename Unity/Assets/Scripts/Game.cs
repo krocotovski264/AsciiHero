@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "beta 0.1.98 · Unity";
+        public const string VERSION = "beta 0.1.99 · Unity";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1578,6 +1578,8 @@ namespace AsciiHero
             LanResetUpdate();
             lan?.Dispose();
             if (ascii != null) ascii.Dispose();
+            skullAscii?.Dispose();
+            ratAscii?.Dispose();
             if (mapTex != null) Destroy(mapTex);
             if (mapMat != null) Destroy(mapMat);
             if (magicInk != null) Destroy(magicInk);
@@ -2485,8 +2487,8 @@ namespace AsciiHero
                     projAscii.SetSize(pw, ph, cell * dp);
                     projAscii.SelfCheck();
                 }
-                SkullCam(on, cell * dp);
             }
+            SkullCam(world && invOpen && projHero != null, cell * dp);
             if (!world)
             {
                 float cp = Mathf.Cos(cam.pitch), spch = Mathf.Sin(cam.pitch);

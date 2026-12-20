@@ -2012,6 +2012,86 @@ namespace AsciiHero
 
         // ---- on the screen ----
         GUIStyle sSub, sWho, sBark;
+        bool GuestLine => LanGuestOnly && LanRegion == lanCaptionRoom && !string.IsNullOrEmpty(lanCaption);
+        void Overhead(Rect view, Transform at, string text, float alpha)
+        {
+            if (at == null || !at.gameObject.activeInHierarchy || string.IsNullOrEmpty(text)) return;
+            var v = sceneCam.WorldToViewportPoint(at.position + Vector3.up * 2.15f);
+            if (v.z <= 0 || v.x < 0 || v.x > 1 || v.y < 0 || v.y > 1) return;
+            float w = Mathf.Min(260*k, safe.width);
+            float h = sBark.CalcHeight(new GUIContent(text), w);
+            float x = Mathf.Clamp(view.x + v.x*view.width - w/2, safe.x, safe.xMax-w);
+            float y = Mathf.Max(safe.y, view.y + (1-v.y)*view.height - h - 4*k);
+            var old = GUI.color;
+            GUI.color = new Color(1,1,1,alpha);
+            GUI.Label(new Rect(x,y,w,h),text,sBark);
+            GUI.color = old;
+        }
+
+        void EchoDialogue(Rect view, string who, string text)
+        {
+            if (string.IsNullOrEmpty(who) || who == "Череп" || who == "Ёрик" || who == "Игрок" || who == "Герой" || who == "Письмо") return;
+            foreach (var f in folk)
+                if (f.L == loc && f.name == who) { Overhead(view, f.ch.go.transform, text, 1); return; }
+            foreach (var f in foes)
+                if (f.L == loc && !f.gone && (f.name == who || (who == "Босс" && f.Boss)))
+                { Overhead(view, f.ch.go.transform, text, 1); return; }
+        }
+
+        string Speaker()
+        {
+            if (!GuestLine) return sDir == null ? null : sDir.choosing ? "Игрок" : sDir.line?.who;
+            int split = lanCaption.IndexOf(": ", System.StringComparison.Ordinal);
+            return split > 0 ? lanCaption.Substring(0, split) : null;
+        }
+
+        void DrawFace(Rect face, AsciiRenderer source)
+        {
+            if (source?.final == null || Event.current.type != EventType.Repaint) return;
+            if (keyMat == null)
+            {
+                var shader = Shader.Find("Hidden/AsciiHero/Key");
+                if (shader != null) keyMat = new Material(shader);
+            }
+            if (keyMat != null) { keyMat.SetFloat("_KeyAlpha",1); Graphics.DrawTexture(face,source.final,keyMat); }
+            else GUI.DrawTexture(face,source.final,ScaleMode.ScaleToFit,true);
+        }
+
+        Rect DialogueBox(string who, string message, int shown, bool choice = false)
+        {
+            bool named = !string.IsNullOrEmpty(who);
+            float width = Mathf.Min(440*k, safe.width - 410*k);
+            bool raised = width < 300*k;
+            if (raised) width = Mathf.Min(440*k, safe.width - 24*k);
+            float bottom = safe.yMax - (raised ? 182 : magicBanner != null ? 76 : 54)*k;
+            if (choice) bottom = safe.yMax - 235*k;
+            float column = named ? 84*k : 0;
+            float tw = width - column - 24*k;
+            float th = sSub.CalcHeight(new GUIContent(message), tw);
+            float nh = named ? sWho.CalcHeight(new GUIContent(who), column - 6*k) : 0;
+            float height = Mathf.Max(70*k, th + 16*k, nh + 54*k);
+            var box = new Rect(safe.center.x - width/2, bottom-height, width, height);
+            uiRects.Add(box);
+            Smoke(box, false, 0, 0.85f);
+            if (named)
+            {
+                float mid = box.x + column/2, top = box.center.y - (48*k+nh)/2;
+                var face = new Rect(mid-24*k, top, 48*k, 48*k);
+                if (who == "Письмо")
+                {
+                    var gold = new Color(.90f,.69f,.35f,.86f);
+                    Frame(new Rect(mid-13*k, top+6*k, 26*k, 35*k),gold,k);
+                    for (int i=0; i<4; i++) Fill(new Rect(mid-9*k,top+(14+i*5)*k,(i==3?10:18)*k,k),gold);
+                }
+                else if (who == ratWho) DrawFace(face, ratAscii);
+                else if (portraitWho == who) DrawFace(face, skullAscii);
+                GUI.Label(new Rect(box.x+3*k, top+48*k, column-6*k, nh), who, sWho);
+            }
+            string visible = shown >= message.Length ? message : message.Substring(0,shown);
+            GUI.Label(new Rect(box.x+column+12*k, box.center.y-th/2, tw, th+2*k), visible, sSub);
+            if (!choice) EchoDialogue(ViewRect(), who, visible);
+            return box;
+        }
         void StoryGUI(float W, float H)
         {
             if (!story) return;
@@ -2019,22 +2099,16 @@ namespace AsciiHero
             if (flash > 0) Fill(new Rect(0, 0, W, H), new Color(1f, 1f, 1f, flash));
             if (sSub == null || sSub.fontSize != Mathf.RoundToInt(15 * k))
             {
-                sSub = new GUIStyle(sSmall) { fontSize = Mathf.RoundToInt(15 * k), wordWrap = true, alignment = TextAnchor.UpperCenter, richText = false }; sSub.normal.textColor = new Color(0.92f, 0.9f, 0.86f);
-                sWho = new GUIStyle(sSub) { fontSize = Mathf.RoundToInt(12 * k) }; sWho.normal.textColor = new Color(0.78f, 0.55f, 1f);
+                sSub = new GUIStyle(sSmall) { fontSize = Mathf.RoundToInt(15 * k), wordWrap = true, alignment = TextAnchor.UpperLeft, richText = false }; sSub.normal.textColor = new Color(0.92f, 0.9f, 0.86f);
+                sWho = new GUIStyle(sSub) { fontSize = Mathf.RoundToInt(12 * k), alignment = TextAnchor.UpperCenter }; sWho.normal.textColor = new Color(0.78f, 0.55f, 1f);
                 sBark = new GUIStyle(sSub) { fontSize = Mathf.RoundToInt(12 * k), alignment = TextAnchor.LowerCenter }; sBark.normal.textColor = new Color(1f, 0.92f, 0.7f);
             }
             var vr = ViewRect();
             // the black bars
             if (letter > 0) { float bh = H * 0.11f * Mathf.SmoothStep(0, 1, letter); Fill(new Rect(0, 0, W, bh), Color.black); Fill(new Rect(0, H - bh, W, bh), Color.black); }
-            // lines over heads
+            // T0 calls belong only to their source, even during another dialogue.
             foreach (var b in barks)
-            {
-                if (b.at == null || !b.at.gameObject.activeInHierarchy) continue;
-                var v = sceneCam.WorldToViewportPoint(b.at.position + Vector3.up * 2.15f); if (v.z < 0) continue;
-                float a = Mathf.Clamp01(b.t / 0.2f) * Mathf.Clamp01((b.dur - b.t) / 0.4f);
-                var r = new Rect(vr.x + v.x * vr.width - 130 * k, vr.y + (1 - v.y) * vr.height - 54 * k, 260 * k, 50 * k);
-                var old = GUI.color; GUI.color = new Color(1, 1, 1, a); GUI.Label(r, b.text, sBark); GUI.color = old;
-            }
+                Overhead(vr, b.at, b.text, Mathf.Clamp01(b.t / .2f) * Mathf.Clamp01((b.dur - b.t) / .4f));
             if (!LanGuestOnly && sDir == null && !QuestModal && hp > 0 && !loadBusy &&
                 sFlags.Contains(YorickTravelPending) && !sFlags.Contains("q001_activate") &&
                 Button(new Rect(W / 2 - 115 * k, H * .62f, 230 * k, 34 * k), "АКТИВИРОВАТЬ КАМЕНЬ"))
@@ -2042,32 +2116,28 @@ namespace AsciiHero
             if (sDir == null && (campaignMount != null || NearbyCampaignMount() != null) &&
                 Button(new Rect(W/2-91*k, H*.72f, 182*k, 34*k), campaignMount != null ? "СПЕШИТЬСЯ" : "СЕСТЬ ВЕРХОМ"))
                 ToggleCampaignMount();
-            if (LanGuestOnly && LanRegion==lanCaptionRoom && !string.IsNullOrEmpty(lanCaption))
+            if (GuestLine)
             {
-                var subtitle=new Rect(W*.20f,H-78*k,W*.60f,54*k);
-                Smoke(subtitle,false,0,.85f);
-                GUI.Label(subtitle,lanCaption,sSub);
+                string name = Speaker();
+                DialogueBox(name, name == null ? lanCaption : lanCaption.Substring(name.Length+2), int.MaxValue);
+                return;
             }
             if (sDir == null || sDir.line == null) return;
-            // subtitles: who, what; a tap moves on (in the guided and full scenes)
-            var L2 = sDir.line; float y = H - (letter > 0.5f ? H * 0.11f : 0) - 92 * k;
-            var box = new Rect(W / 2 - 300 * k, y, 600 * k, 78 * k);
+            var L2 = sDir.line;
             if (!sDir.choosing)
             {
-                Smoke(box, false, 0, 0.85f);
-                if (!string.IsNullOrEmpty(L2.who)) GUI.Label(new Rect(box.x, box.y + 2 * k, box.width, 18 * k), L2.who, sWho);
                 int shown = Mathf.Min(L2.text.Length, Mathf.FloorToInt(sDir.lineT * 45));
-                GUI.Label(new Rect(box.x + 10 * k, box.y + 20 * k, box.width - 20 * k, box.height - 20 * k), L2.text.Substring(0, shown), sSub);
-                if (sDir.tier >= 2 && Tapped(new Rect(0, 0, W, H))) { if (shown < L2.text.Length) sDir.lineT = L2.text.Length / 45f; else Next(); }
+                var panel = DialogueBox(L2.who, L2.text, shown);
+                if (sDir.tier >= 2 && Tapped(panel)) { if (shown < L2.text.Length) sDir.lineT = L2.text.Length / 45f; else Next(); }
             }
             else
-            {   // a choice: the question, the answers; the time runs out to the first one
-                var q = L2.choice; int n = q.Length - 1; float bw = Mathf.Min(260 * k, (W - 60 * k) / Mathf.Max(1, n) - 10 * k);
-                GUI.Label(new Rect(box.x, box.y - 6 * k, box.width, 20 * k), q[0], sWho);
+            {
+                var q = L2.choice; int n = q.Length - 1; float bw = Mathf.Min(260 * k, (safe.width - 60*k) / Mathf.Max(1, n) - 10 * k);
+                var box = DialogueBox("Игрок", q[0], int.MaxValue, true);
                 for (int i = 1; i <= n; i++)
-                    if (Button(new Rect(W / 2 - (n * (bw + 10 * k)) / 2 + (i - 1) * (bw + 10 * k), box.y + 18 * k, bw, 38 * k), q[i], i == 1)) { Choose(i); return; }
+                    if (Button(new Rect(safe.center.x - (n * (bw + 10 * k)) / 2 + (i - 1) * (bw + 10 * k), box.yMax + 6 * k, bw, 38 * k), q[i], i == 1)) { Choose(i); return; }
                 if (sDir.s.id == "letter") return;
-                float left = 1 - sDir.lineT / sDir.dur; Fill(new Rect(W / 2 - 120 * k, box.y + 62 * k, 240 * k * left, 3 * k), new Color(0.78f, 0.55f, 1f, 0.8f));
+                float left = 1 - sDir.lineT / sDir.dur; Fill(new Rect(safe.center.x - 120 * k, box.yMax + 50 * k, 240 * k * left, 3 * k), new Color(0.78f, 0.55f, 1f, 0.8f));
             }
             if (sDir != null && sDir.tier >= 3 && (sDir.s.id != "letter" || sDir.chosen != 0) && Button(new Rect(W - safe.x - 150 * k, safe.y + 10 * k, 136 * k, 28 * k), "ПРОПУСТИТЬ", false, sSmallBtn())) SkipScene();
         }
@@ -2300,9 +2370,77 @@ namespace AsciiHero
         // ---- Yorick in the pocket: the skull (KayKit, CC0) with a jaw of its own, filmed in a corner of the studio ----
         GameObject skullRig; Transform skullJaw, skullHead; Camera skullCam; AsciiRenderer skullAscii;
         static readonly Vector3 SKULL_AT = STUDIO + new Vector3(40, 0, 0);
+        // Use the renderer's screen grid for portraits only. Surface glyphs are sized in world units.
+        const int PortraitPixels = 240;
+        const float PortraitCell = 4f; // 60 columns, 36 rows
+        void SizePortrait(AsciiRenderer renderer)
+        {
+            renderer.surfaceGlyphs = false;
+            renderer.SetSize(PortraitPixels, PortraitPixels, PortraitCell);
+            if (renderer.final != null) renderer.final.filterMode = FilterMode.Bilinear;
+        }
+        GameObject ratStudio, guardPortrait, bossPortrait;
+        string ratWho;
+        AsciiRenderer ratAscii;
+        void RatCamera(string who)
+        {
+            ratWho = who;
+            if (who == null)
+            {
+                ratAscii?.SetEnabled(false);
+                if (ratStudio != null && ratStudio.activeSelf) ratStudio.SetActive(false);
+                return;
+            }
+            if (ratStudio == null)
+            {
+                ratStudio = new GameObject("RatPortrait");
+                ratStudio.transform.position = SKULL_AT + Vector3.right*12;
+                var light = new GameObject("RatKey").AddComponent<Light>();
+                light.transform.SetParent(ratStudio.transform,false);
+                light.transform.localPosition = new Vector3(.5f,.6f,.9f);
+                light.type = LightType.Point; light.range = 4; light.intensity = 2.2f; light.color = Mats.Hex(0xffe6c8);
+                var view = new GameObject("RatCamera").AddComponent<Camera>();
+                view.transform.SetParent(ratStudio.transform,false);
+                view.transform.localPosition = new Vector3(0,.02f,.94f);
+                view.transform.LookAt(ratStudio.transform.position);
+                view.nearClipPlane = .05f; view.farClipPlane = 3; view.fieldOfView = 30;
+                view.allowMSAA = false; view.allowHDR = false; view.aspect = 1;
+                ratAscii = new AsciiRenderer(view) { surfaceGlyphs = true, actorBoost = 1, depthRef = .94f };
+            }
+            ratStudio.SetActive(true);
+            bool boss = who == "Босс";
+            var model = boss ? bossPortrait : guardPortrait;
+            if (model == null)
+            {
+                model = RatHeadObj(boss, ratStudio.transform);
+                if (boss) { bossPortrait = model; KKObj("bosshelm",model.transform,new Vector3(0,0,.08f),.27f,Quaternion.identity); }
+                else { guardPortrait = model; KKObj("rathood",model.transform,new Vector3(0,-.08f,.06f),.22f,Quaternion.identity); }
+                GlyphLayer.Build(model);
+            }
+            if (guardPortrait != null) guardPortrait.SetActive(!boss);
+            if (bossPortrait != null) bossPortrait.SetActive(boss);
+            model.transform.localRotation = Quaternion.Euler(0,14+6*Mathf.Sin(Time.unscaledTime),0);
+            ratAscii.SetEnabled(true);
+            ratAscii.exposure = ascii.exposure; ratAscii.bloom = ascii.bloom;
+            ratAscii.outline = ascii.outline; ratAscii.litDiv = ascii.litDiv;
+            SizePortrait(ratAscii);
+        }
+        string portraitWho;
         void SkullCam(bool on, float cellPx)
         {
-            if (!on || !sHasSkull) { if (skullAscii != null) skullAscii.SetEnabled(false); if (skullRig != null && skullRig.activeSelf) skullRig.SetActive(false); return; }
+            string who = world && story && !invOpen ? Speaker() : null;
+            bool rat = who == "Босс" || who == "Крысолюд", yorick = who == "Ёрик" || who == "Череп";
+            RatCamera(rat ? who : null);
+            // Follow the equipped mesh itself, including helmet changes while a line is open.
+            bool playerLine = who == "Игрок" || who == "Герой";
+            Character actor = playerLine ? hero : null;
+            if (!string.IsNullOrEmpty(who) && !playerLine && !rat && !yorick && who != "Письмо")
+                foreach (var f in folk)
+                    if (f.L == loc && (f.name == who || f.name.Contains(who.Split(' ')[0]))) { actor = f.ch; break; }
+            var head = actor?.human?.Bone("head");
+            bool speaking = yorick || head != null;
+            portraitWho = speaking ? who : null;
+            if (!speaking && (!on || !sHasSkull)) { if (skullAscii != null) skullAscii.SetEnabled(false); if (skullRig != null && skullRig.activeSelf) skullRig.SetActive(false); return; }
             if (skullRig == null)
             {
                 skullRig = new GameObject("YorickRig"); skullRig.transform.position = SKULL_AT;
@@ -2337,15 +2475,27 @@ namespace AsciiHero
             // it looks about; the jaw clacks when Yorick speaks, and now and then on its own
             float t = Time.unscaledTime;
             skullHead.localRotation = Quaternion.Euler(6 * Mathf.Sin(t * 0.7f), 28 * Mathf.Sin(t * 0.45f), 4 * Mathf.Sin(t * 0.9f));
-            bool talking = (sDir != null && sDir.line != null && sDir.line.who == "Череп") || yorickTalkT > 0;
+            bool talking = yorick || yorickTalkT > 0;
             float open = talking ? (0.5f + 0.5f * Mathf.Sin(t * 13f)) * 16f : (Mathf.PerlinNoise(t * 0.8f, 3.3f) > 0.72f ? (0.5f + 0.5f * Mathf.Sin(t * 11f)) * 9f : 0);
             skullJaw.localRotation = Quaternion.Euler(open, 0, 0);
-            var r = SkullRect(PocketProjRect(Screen.width, Screen.height));
+            skullHead.gameObject.SetActive(head == null);
+            Vector3 target = head != null ? head.position + Vector3.up*.065f : SKULL_AT;
+            float distance = playerLine ? .95f * cfg.height / 180f : head != null ? .83f : .62f;
+            skullCam.transform.position = target + Vector3.up*.02f + (head != null ? actor.go.transform.forward : Vector3.forward)*distance;
+            skullCam.transform.LookAt(target);
+            skullCam.nearClipPlane = playerLine ? Mathf.Max(.05f, distance-.29f) : .05f;
+            skullCam.farClipPlane = head != null ? distance+.22f : 6;
             skullCam.aspect = 1;
-            skullAscii.exposure = ascii.exposure; skullAscii.bloom = ascii.bloom; skullAscii.outline = ascii.outline; skullAscii.litDiv = ascii.litDiv; skullAscii.depthRef = 0.75f;
-            skullAscii.depthRef = 0.62f;
-            skullAscii.SetSize(Mathf.Max(16, Mathf.RoundToInt(r.width)), Mathf.Max(16, Mathf.RoundToInt(r.height)), cellPx * 0.7f);       // (finer characters: a sharper skull)
-            skullAscii.SelfCheck();
+            skullAscii.exposure = ascii.exposure; skullAscii.bloom = ascii.bloom; skullAscii.outline = ascii.outline; skullAscii.litDiv = ascii.litDiv;
+            skullAscii.depthRef = distance;
+            if (speaking) SizePortrait(skullAscii);
+            else
+            {
+                var r = SkullRect(PocketProjRect(Screen.width, Screen.height));
+                skullAscii.surfaceGlyphs = true;
+                skullAscii.SetSize(Mathf.Max(16, Mathf.RoundToInt(r.width)), Mathf.Max(16, Mathf.RoundToInt(r.height)), cellPx * .7f);
+                skullAscii.SelfCheck();
+            }
         }
         Rect SkullRect(Rect lp) { float r = lp.width * 0.27f * 1.2f; return new Rect(Mathf.Max(safe.x + 4 * k, lp.x - r * 1.55f), Screen.height * 0.10f, 2 * r, 2 * r); }      // (10 % from the top)
         // ================= saving =================
