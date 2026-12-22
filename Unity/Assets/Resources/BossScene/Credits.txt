@@ -1,0 +1,9 @@
+Q-001 / boss_dead
+Wilhelm.wav — Craig Smith, S38-01 Man eaten by alligator; screams [Wilhelm screams].
+Sunset Editorial collection. https://freesound.org/people/craigsmith/sounds/675810/ (CC0)
+Mirror: https://library.hrmtc.com/wp-content/uploads/2023/04/675810__craigsmith__s38-01-man-eaten-by-alligator-screams-wilhelm-screams.wav
+Excerpt 27.08–28.55 seconds, short fades, normalized mono PCM 48 kHz.
+Sting.wav — original synthesized brass and percussion cue for this scene. No samples.
+
+Yorick.wav — original nonsense syllables, synthesized with the Windows Pavel voice and processed for Yorick.
+Portal.wav — timed mix of AsciiHero stone footsteps, armour, swing, stone impact, bash and wind effects. See Sounds/CREDITS.txt.

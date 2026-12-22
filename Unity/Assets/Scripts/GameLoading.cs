@@ -92,6 +92,8 @@ namespace AsciiHero
         void RunLoading(string label, params System.Action[] steps) { if (!loadBusy) StartCoroutine(LoadingCo(label, steps)); }
         IEnumerator LoadingCo(string label, System.Action[] steps)
         {
+            // Portal travel covers loading with white. There is no progress bar to animate.
+            bool whiteTransition = portalTransit;
             ResetStick(); lastLeftTapT = -9;
             loadBusy = true; loadLabel = label; loadShown = 0; loadTarget = 0.06f; loadFade = 1; motes.Clear();
             yield return null; yield return null;            // (the dark and the bar are on the screen before the work begins)
@@ -124,7 +126,7 @@ namespace AsciiHero
                 yield return null;
             }
             int fr = 0; float tw = Time.realtimeSinceStartup;
-            while (loadShown < 0.999f && !Cine) { fr++; yield return null; }
+            while (!whiteTransition && loadShown < 0.999f && !Cine) { fr++; yield return null; }
             sw.Append(" полоса догоняла ").Append(fr).Append(" кадров, ").Append(fr > 0 ? ((Time.realtimeSinceStartup - tw) * 1000 / fr).ToString("0") : "0").Append(" мс на кадр; всего ").Append(((Time.realtimeSinceStartup - tAll) * 1000).ToString("0")).Append(" мс");
             Debug.Log(sw.ToString());
             if (ascii != null) ascii.SetEnabled(true);

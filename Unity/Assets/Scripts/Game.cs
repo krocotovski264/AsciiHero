@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.104";
+        public const string VERSION = "0.1.105";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1601,6 +1601,14 @@ namespace AsciiHero
             LanUpdateTick();
             LanGameTick(dt);
             if (loadBusy || LanHandoffBusy) { ResetCommands(); ResetMagicView(); return; }
+            if (PortalActive)
+            {
+                foreach (var touch in InputHub.ended)
+                    if (!touch.cancelled && (touch.pos-touch.start).magnitude < 40*k) taps.Add(touch.pos);
+                if (InputHub.Key("Back")) SkipPortal();
+                else TickPortal(dt);
+                return;
+            }
             if (armorTest != null) ArmorTestTick();
             KeyboardUpdate(); FrameTimes(); PerfUpdate();
             pocketItemTime = Mathf.MoveTowards(pocketItemTime, pocketItemOpen ? 1f : 0f, Time.unscaledDeltaTime / .26f);
@@ -2471,7 +2479,9 @@ namespace AsciiHero
             // (the editor: the picture fills the whole screen, shifted so the hero stands in the middle of the part left of the panel)
             ascii.shiftX = world ? 0 : (W0 - vr.width) / W0;
             var rr0 = world ? vr : new Rect(0, 0, W0, vr.height);
-            ascii.SetSize(Mathf.RoundToInt(rr0.width), Mathf.RoundToInt(rr0.height), cell * dp);
+            bool eyeDetail = runningToEye && RunFrame >= 44;
+            if (runningToEye) ascii.surfaceGlyphs = !eyeDetail && originalGlyphs;
+            ascii.SetSize(Mathf.RoundToInt(rr0.width), Mathf.RoundToInt(rr0.height), eyeDetail ? Mathf.Max(4f, rr0.height / 120f) : cell * dp);
             ascii.SetEnabled((!loadBusy || loadFade < 1f) && (!(inMenu && !world) || perfRun));         // (behind the main menu the landscape is drawn instead: the scene is not rendered at all)
             // the backpack's projection of the hero: its own small ASCII render of the figure in the studio
             if (projAscii != null)
@@ -2535,6 +2545,7 @@ namespace AsciiHero
             SmokeLayerPrepare();
             HideHeroBehindPocket(world && invOpen && pocketT > 0.3f && pocketClose < 0.3f);
             CineCamera();
+            if (PortalActive) PortalCamera();
             MagicWorld();
             ascii.UpdateReflection();
         }
@@ -2745,6 +2756,12 @@ namespace AsciiHero
                 RenderTexture.active = null;   // the interface always goes to the screen
                 if (ascii.final != null) GUI.DrawTexture(world ? vr : new Rect(0, 0, W, vr.height), ascii.final, ScaleMode.StretchToFill, false);
                 else GUI.Label(new Rect(vr.x + 20 * k, vr.center.y, vr.width - 40 * k, 30 * k), "Кадр ASCII ещё не готов", sSmall);
+            }
+            if (PortalActive)
+            {
+                PortalGui(W, H);
+                FinishGui();
+                return;
             }
             if (inMenu && !world) MenuLandscape(W, H);
             if (world && !loadBusy && !menuFromWorld && !LanHandoffBusy && !perfRun)

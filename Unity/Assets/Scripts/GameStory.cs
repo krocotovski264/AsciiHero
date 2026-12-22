@@ -25,6 +25,7 @@ namespace AsciiHero
 
         void PrepareStory()
         {
+            PrepareChiefAudio();
             if (storyCampaign != null) return;
             worldBuilt = true;
             if (worldLightsRoot == null) SetupWorldLights();
@@ -275,6 +276,7 @@ namespace AsciiHero
         }
         void StoryHide()
         {
+            CancelPortal();
             QuestClose();
             EndFishing();
             ReleaseCampaignMount();
@@ -1650,6 +1652,7 @@ namespace AsciiHero
             f.act.PlayCut("die", false, false, 1, true);
             SpawnPuff(f.p + Vector3.up * 0.8f, 0.06f, Vector3.up * 0.4f, 0.8f);
             Sound("plates", 0.6f, f.p);
+            if (f.id == AwakeningBoss && !LanGuestOnly && !sDone.Contains("boss_dead")) lastChief = f;
             if (f.Boss) { Play("boss_dead"); autoAfterScene = true; }
         }
         /// he falls (backwards, with a twist) and stays where he fell
@@ -1659,6 +1662,7 @@ namespace AsciiHero
             f.deadT += dt;
             f.act.Locomotion(dt, null, 0, null, new Vector2(f.p.x, f.p.z), null); f.act.Animate(tNow, dt);
             if (f.bones != null) f.bones.Follow();
+            LayDownGear(f);
             RatTail(f, dt);
         }
         Vector2? StoryNearest(Vector2? best, ref float bd)
@@ -1797,7 +1801,7 @@ namespace AsciiHero
         void TakeSkull()
         {
             if (sHasSkull) return;
-            inventory.Add("Череп Ёрика");
+            GiveYorick();
             ShowToast("Череп Ёрика теперь с тобой");
             Sound("cloth", 0.5f, pos);
             if (string.IsNullOrEmpty(storyCampaign.yorickArrival)) return;
@@ -1809,23 +1813,26 @@ namespace AsciiHero
 
         void TravelWithYorick()
         {
-            if (loadBusy || passCd > 0 || !sFlags.Contains(YorickTravelPending) ||
-                !sFlags.Contains("q001_activate") || hp <= 0) return;
+            // Includes saves made between picking up the skull and activating it in older builds.
+            if (loadBusy || passCd > 0 || !sFlags.Contains(YorickTravelPending) || hp <= 0 || sDir != null) return;
+            GiveYorick();
             passCd = 1.5f;
             WithStoryLocation(storyCampaign.yorickArrival, meadow =>
             {
                 sFlags.Remove(YorickTravelPending);
                 player.StopCut();
-                Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
+                if (portalTransit) StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f);
+                else Reprint(() => StoryGo(meadow, meadow.SpawnW, Mathf.PI * .5f));
                 awakeningFlashUntil = Time.unscaledTime + .45f;
                 sFlags.Remove("q001_activate");
                 if (sFlags.Add("q001_complete"))
                 {
                     inventory.Add("Разряженный камень телепортации");
                     inventory.Add("Разряженный камень телепортации");
-                    Play("yorick_arrival");
+                    if (!portalTransit || portalSkipped) Play("yorick_arrival");
                     QuestAnnounce("Q-001 · Пробуждение выполнено");
                 }
+                if (portalTransit) StartMeadowShot(meadow);
                 autoT = 0;
                 AutoSave(true);
             });
@@ -1896,7 +1903,7 @@ namespace AsciiHero
             sDone.Add(id);
             if (sDir != null) { queue.Enqueue(id); return; }
             AutoSave();                    // (at the start of a scene)
-            sDir = new Running { s = s, tier = s.tier }; Next();
+            sDir = new Running { s = s, tier = s.tier }; BeginChiefScene(); Next();
         }
         void Bark(Transform at, string id)
         {
@@ -1919,13 +1926,24 @@ namespace AsciiHero
                 sDir.line = l; sDir.lineT = 0;
                 if (l.choice != null) { sDir.choosing = true; sDir.choiceT = 0; sDir.dur = 6; return; }
                 sDir.dur = 1.4f + 0.055f * l.text.Length * (sDir.tier >= 2 ? 1.1f : 1);
-                PlayVoice(l.who, l.text);
+                if (sDir == chiefScene)
+                {
+                    if (sDir.ix == 0) sDir.dur = SkullShot;
+                    else
+                    {
+                        sDir.dur = SpeechDuration + RunDuration;
+                        if (elder) chiefAudio.PlayOneShot(elder);
+                    }
+                }
+                else PlayVoice(l.who, l.text);
                 return;
             }
         }
         void End()
         {
+            bool finishPortal = sDir == chiefScene;
             string id = sDir.s.id; sDir = null; autoAfterScene = true;
+            if (finishPortal) FinishPortal();
             if (id == "letter")
             {
                 sFlags.Add("q001_letter");
@@ -2052,11 +2070,12 @@ namespace AsciiHero
         Rect DialogueBox(string who, string message, int shown, bool choice = false)
         {
             bool named = !string.IsNullOrEmpty(who);
-            float width = Mathf.Min(440*k, safe.width - 410*k);
+            float width = PortalSpeaking ? Mathf.Min(550*k, safe.width - 32*k) : Mathf.Min(440*k, safe.width - 410*k);
             bool raised = width < 300*k;
             if (raised) width = Mathf.Min(440*k, safe.width - 24*k);
             float bottom = safe.yMax - (raised ? 182 : magicBanner != null ? 76 : 54)*k;
             if (choice) bottom = safe.yMax - 235*k;
+            if (PortalSpeaking) bottom = safe.yMax - 30*k;
             float column = named ? 84*k : 0;
             float tw = width - column - 24*k;
             float th = sSub.CalcHeight(new GUIContent(message), tw);
@@ -2101,10 +2120,6 @@ namespace AsciiHero
             // T0 calls belong only to their source, even during another dialogue.
             foreach (var b in barks)
                 Overhead(vr, b.at, b.text, Mathf.Clamp01(b.t / .2f) * Mathf.Clamp01((b.dur - b.t) / .4f));
-            if (!LanGuestOnly && sDir == null && !QuestModal && hp > 0 && !loadBusy &&
-                sFlags.Contains(YorickTravelPending) && !sFlags.Contains("q001_activate") &&
-                Button(new Rect(W / 2 - 115 * k, H * .62f, 230 * k, 34 * k), "АКТИВИРОВАТЬ КАМЕНЬ"))
-                sFlags.Add("q001_activate");
             if (sDir == null && (campaignMount != null || NearbyCampaignMount() != null) &&
                 Button(new Rect(W/2-91*k, H*.72f, 182*k, 34*k), campaignMount != null ? "СПЕШИТЬСЯ" : "СЕСТЬ ВЕРХОМ"))
                 ToggleCampaignMount();
@@ -2119,8 +2134,9 @@ namespace AsciiHero
             if (!sDir.choosing)
             {
                 int shown = Mathf.Min(L2.text.Length, Mathf.FloorToInt(sDir.lineT * 45));
+                if (PortalSpeaking) shown = sDir.lineT < 2.76f ? L2.text.IndexOf('.') + 1 : L2.text.Length;
                 var panel = DialogueBox(L2.who, L2.text, shown);
-                if (sDir.tier >= 2 && Tapped(panel)) { if (shown < L2.text.Length) sDir.lineT = L2.text.Length / 45f; else Next(); }
+                if (sDir != chiefScene && sDir.tier >= 2 && Tapped(panel)) { if (shown < L2.text.Length) sDir.lineT = L2.text.Length / 45f; else Next(); }
             }
             else
             {
@@ -2131,7 +2147,7 @@ namespace AsciiHero
                 if (sDir.s.id == "letter") return;
                 float left = 1 - sDir.lineT / sDir.dur; Fill(new Rect(safe.center.x - 120 * k, box.yMax + 50 * k, 240 * k * left, 3 * k), new Color(0.78f, 0.55f, 1f, 0.8f));
             }
-            if (sDir != null && sDir.tier >= 3 && (sDir.s.id != "letter" || sDir.chosen != 0) && Button(new Rect(W - safe.x - 150 * k, safe.y + 10 * k, 136 * k, 28 * k), "ПРОПУСТИТЬ", false, sSmallBtn())) SkipScene();
+            if (sDir != null && sDir != chiefScene && sDir.tier >= 3 && (sDir.s.id != "letter" || sDir.chosen != 0) && Button(new Rect(W - safe.x - 150 * k, safe.y + 10 * k, 136 * k, 28 * k), "ПРОПУСТИТЬ", false, sSmallBtn())) SkipScene();
         }
         // the skull in the pocket: a little cloud of its own by the hero, the skull's own render on it
         void PocketSkull(Rect lp, float alpha)
@@ -2477,10 +2493,12 @@ namespace AsciiHero
             skullCam.transform.LookAt(target);
             skullCam.nearClipPlane = playerLine ? Mathf.Max(.05f, distance-.29f) : .05f;
             skullCam.farClipPlane = head != null ? distance+.22f : 6;
+            skullCam.fieldOfView = 30;
             skullCam.aspect = 1;
             skullAscii.exposure = ascii.exposure; skullAscii.bloom = ascii.bloom; skullAscii.outline = ascii.outline; skullAscii.litDiv = ascii.litDiv;
             skullAscii.depthRef = distance;
-            if (speaking) SizePortrait(skullAscii);
+            if (PortalSpeaking) PoseYorick();
+            else if (speaking) SizePortrait(skullAscii);
             else
             {
                 var r = SkullRect(PocketProjRect(Screen.width, Screen.height));

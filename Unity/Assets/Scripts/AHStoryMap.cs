@@ -1438,6 +1438,15 @@ namespace AsciiHero
             const float E = 0.3f; var g = new Vector2(SdfAt(m.x + E, m.y) - SdfAt(m.x - E, m.y), SdfAt(m.x, m.y + E) - SdfAt(m.x, m.y - E));
             return g.sqrMagnitude < 1e-6f ? Vector2.zero : -g.normalized;
         }
+        public GameObject PortalBeam(Vector3 point)
+        {
+            var anchor = new GameObject("Portal beam");
+            anchor.transform.SetParent(root.transform, false);
+            anchor.transform.position = point;
+            Beam(anchor.transform, Vector3.zero, new Vector3(2.5f,7.5f,-1.7f), .78f, 160, new Color(1f,.91f,.76f), 4.3f, 24);
+            return anchor;
+        }
+
         void Beam(Transform T, Vector3 to, Vector3 from, float radius, int n, Color c, float intensity, float angle)
         {
             var lg = new GameObject("BeamLight"); lg.transform.SetParent(T, false); lg.transform.localPosition = from;
