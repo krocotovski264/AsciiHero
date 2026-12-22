@@ -171,8 +171,79 @@ namespace AsciiHero
             bool after=time>0 && Defence.Contact(time);
             if(after && !before) atkHits.Clear();
             if(heroActions && before!=after) Signal(after?HeroMarker.Hitbox_Start:HeroMarker.Hitbox_End);
+            if(time>0)
+            {
+                if(!Flourishing) flourishRoll=0;
+                flourishSample=time;
+            }
             flourishTime=time;
-            if(time>0) flourishSample=time;
+        }
+
+        // Meshy Swift 01a29b5d-a7e0-759b-9ca6-69bb65547b2e, shoulder space.
+        // Retime the active portion over 5 s, without the planted feet or root drift.
+        // Each 100 ms key holds torso (yaw, bank, pitch in mrad), sword wrist,
+        // elbow and off-hand offsets (mm). Interpolate without wrapping the take.
+        static readonly Vector3[] sabreTake={
+            V(78,-18,-9), V(-178,-133,275), V(-11,-201,99), V(-42,-401,148),
+            V(32,-41,-2), V(-208,-76,278), V(-41,-186,120), V(-37,-387,168),
+            V(-32,-68,4), V(-228,-29,279), V(-67,-169,135), V(-29,-372,188),
+            V(-117,-93,5), V(-236,4,280), V(-87,-154,143), V(-17,-356,207),
+            V(-219,-112,2), V(-231,24,285), V(-98,-146,145), V(1,-337,227),
+            V(-351,-114,-5), V(-208,24,296), V(-94,-150,144), V(31,-310,247),
+            V(-493,-91,-10), V(-166,2,310), V(-74,-165,138), V(72,-274,257),
+            V(-592,-60,-7), V(-121,-19,323), V(-54,-177,133), V(109,-243,251),
+            V(-639,-40,0), V(-96,-19,332), V(-49,-177,134), V(132,-228,236),
+            V(-652,-30,8), V(-92,-9,336), V(-55,-171,139), V(145,-223,223),
+            V(-654,-27,16), V(-99,2,339), V(-65,-163,143), V(154,-221,215),
+            V(-650,-26,22), V(-110,11,339), V(-75,-156,146), V(160,-221,209),
+            V(-645,-27,29), V(-122,19,339), V(-85,-150,147), V(165,-221,205),
+            V(-635,-31,34), V(-137,25,337), V(-95,-144,147), V(168,-221,204),
+            V(-624,-36,40), V(-153,32,334), V(-104,-139,147), V(170,-221,204),
+            V(-607,-43,46), V(-171,37,329), V(-113,-134,146), V(171,-220,205),
+            V(-585,-53,49), V(-186,41,322), V(-118,-132,144), V(169,-217,209),
+            V(-559,-61,46), V(-185,41,317), V(-115,-135,143), V(164,-207,215),
+            V(-539,-62,33), V(-155,35,317), V(-101,-146,143), V(154,-190,223),
+            V(-540,-53,14), V(-101,21,318), V(-81,-161,139), V(141,-168,232),
+            V(-566,-44,2), V(-63,9,316), V(-72,-171,133), V(128,-156,246),
+            V(-596,-42,1), V(-73,9,321), V(-81,-167,133), V(123,-163,259),
+            V(-612,-41,10), V(-119,19,332), V(-96,-151,141), V(133,-173,256),
+            V(-613,-32,18), V(-163,29,337), V(-100,-137,152), V(149,-174,243),
+            V(-602,-14,15), V(-171,26,344), V(-85,-135,162), V(158,-169,236),
+            V(-584,1,2), V(-138,8,354), V(-62,-146,163), V(152,-165,240),
+            V(-562,5,-14), V(-89,-20,359), V(-44,-163,152), V(133,-166,251),
+            V(-540,-5,-25), V(-55,-48,355), V(-42,-179,134), V(112,-170,265),
+            V(-520,-30,-27), V(-60,-59,348), V(-60,-182,122), V(99,-175,274),
+            V(-503,-61,-18), V(-107,-40,343), V(-89,-169,122), V(99,-183,268),
+            V(-490,-82,3), V(-173,1,334), V(-115,-144,132), V(108,-190,247),
+            V(-483,-85,28), V(-222,33,319), V(-126,-126,142), V(118,-193,223),
+            V(-479,-74,46), V(-234,43,309), V(-117,-124,151), V(126,-191,206),
+            V(-493,-57,51), V(-204,30,318), V(-96,-136,155), V(130,-189,197),
+            V(-537,-45,49), V(-141,2,336), V(-76,-156,147), V(130,-190,192),
+            V(-596,-42,47), V(-80,-33,347), V(-70,-172,133), V(121,-191,190),
+            V(-640,-41,47), V(-55,-51,349), V(-73,-177,125), V(110,-189,194),
+            V(-657,-28,44), V(-64,-46,354), V(-77,-172,129), V(107,-182,202),
+            V(-657,-5,37), V(-89,-32,360), V(-83,-162,138), V(114,-176,212),
+            V(-648,14,32), V(-132,-12,356), V(-94,-151,143), V(126,-171,222),
+            V(-631,27,29), V(-180,3,343), V(-100,-143,147), V(134,-165,229),
+            V(-607,32,20), V(-184,0,339), V(-87,-147,151), V(128,-162,234),
+            V(-585,27,8), V(-115,-21,349), V(-58,-164,146), V(107,-154,251),
+            V(-557,15,-7), V(-22,-60,347), V(-31,-187,125), V(69,-143,284),
+            V(-506,-2,-23), V(15,-98,328), V(-30,-204,97), V(37,-142,307),
+            V(-439,-14,-30), V(-29,-109,326), V(-43,-205,90), V(33,-162,306),
+            V(-387,-20,-24), V(-133,-76,329), V(-53,-187,118), V(52,-182,282),
+            V(-389,-25,-8), V(-223,-21,309), V(-65,-152,157), V(79,-180,247),
+            V(-431,-26,3), V(-238,8,307), V(-67,-132,174), V(98,-171,217),
+            V(-472,-21,-4), V(-172,-6,336), V(-50,-150,163), V(100,-161,207),
+            V(-507,0,-15), V(-72,-57,338), V(-15,-189,124), V(94,-140,230),
+        };
+        static Vector3 SabreTrack(float time,int channel)
+        {
+            int end=sabreTake.Length-4;
+            float sample=Mathf.Clamp(time*10,0,end/4);
+            int key=(int)sample*4;
+            return .001f*CR(sabreTake[Mathf.Max(0,key-4)+channel],sabreTake[key+channel],
+                sabreTake[Mathf.Min(end,key+4)+channel],sabreTake[Mathf.Min(end,key+8)+channel],
+                sample-(int)sample);
         }
 
         // Two sweeps per loop. Wrist offsets are relative to the moving sword shoulder.
@@ -184,10 +255,10 @@ namespace AsciiHero
             V(.27f,-.29f,.19f), V(.15f,-.22f,.39f), V(-.03f,-.15f,.45f), V(-.16f,-.06f,.38f)
         };
         static readonly Vector3[] edgeLoop={
-            V(.89f,.45f,.04f), V(.46f,.85f,.28f), V(.13f,.54f,.84f), V(.26f,-.19f,.95f),
+            V(.78f,.62f,.10f), V(.46f,.85f,.28f), V(.13f,.54f,.84f), V(.26f,-.19f,.95f),
             V(.46f,-.82f,.35f), V(.50f,-.74f,-.48f), V(.15f,-.25f,-.95f), V(-.71f,.05f,-.70f),
             V(-.92f,.38f,-.10f), V(-.46f,.77f,-.45f), V(.20f,.60f,-.77f), V(.72f,-.04f,-.69f),
-            V(.76f,-.62f,.19f), V(.09f,-.60f,.80f), V(-.64f,-.11f,.76f), V(-.33f,.71f,.61f)
+            V(.76f,-.62f,.19f), V(.09f,-.60f,.80f), V(-.64f,-.11f,.76f), V(.01f,.83f,.56f)
         };
         static Vector3 LoopSample(Vector3[] keys,float frame)
         {
@@ -204,19 +275,29 @@ namespace AsciiHero
             float phase=frame*Mathf.PI/8;
             float side=SwordInLeft?-1:1;
             var root=ch.go.transform;
-            float twist=-side*.48f*Mathf.Cos(phase-.50f);
+            var trunk=SabreTrack(flourishSample,0);
+            var hand=SabreTrack(flourishSample,1);
+            var elbow=SabreTrack(flourishSample,2);
+            var support=SabreTrack(flourishSample,3);
+            float twist=side*(.56f*(trunk.x+.48f)-.53f*Mathf.Cos(phase-.40f));
             TwistRight(twist*w);
             Rot("head",Vector3.up,-twist*.42f*w);
-            Rot("spine03",root.forward,side*.09f*Mathf.Sin(phase)*w);
-            Rot("spine05",root.right,.065f*Mathf.Sin(phase*2-.45f)*w);
+            Rot("spine03",root.forward,side*(trunk.y+.065f*Mathf.Sin(phase))*w);
+            Rot("spine05",root.right,(trunk.z+.055f*Mathf.Sin(phase*2-.45f))*w);
             var grip=LoopSample(handLoop,frame);
+            // Meshy supplies the cross-body catch. Ease into the authored clearance
+            // arc as the hilt travels behind the belt, beyond the captured reach.
+            float front=Sm(Mathf.InverseLerp(.12f,.38f,grip.z));
+            grip+=Vector3.Scale(hand-V(-.13f,0,.33f),V(.45f,.6f,.32f))*front;
+            grip=Vector3.ClampMagnitude(grip,.48f);
             var blade=LoopSample(edgeLoop,frame);
             grip.x*=side; blade.x*=side;
             float scale=H.height*ch.model.lossyScale.y/1.8f;
             var basis=Quaternion.AngleAxis(twist*Mathf.Rad2Deg,Vector3.up)*root.rotation;
             var shoulder=H.Bone("upperarm01."+SwordSide);
             // Keep the pole outside the hip when the wrist passes behind the back.
-            ArmIK(SwordSide,shoulder.position+basis*grip*scale,w,true,basis*V(side,-.5f,-1));
+            var pole=Vector3.Lerp(V(side,-.28f,-1),V(side*(.68f+elbow.x*3),elbow.y*5,-.68f),front);
+            ArmIK(SwordSide,shoulder.position+basis*grip*scale,w,true,basis*pole);
             // Turn the forearm with the grip before applying the final wrist alignment.
             var forearm=H.Bone("lowerarm01."+SwordSide);
             var wrist=H.Bone("wrist."+SwordSide);
@@ -224,14 +305,19 @@ namespace AsciiHero
             var desired=basis*blade.normalized;
             float roll=Vector3.SignedAngle(Vector3.ProjectOnPlane(ch.weapon.up,axis),
                 Vector3.ProjectOnPlane(desired,axis),axis);
-            flourishRoll=Mathf.MoveTowards(flourishRoll,Mathf.Clamp(roll,-70,70),dt*490);
+            // Avoid changing pronation by 140 degrees when SignedAngle wraps at 180.
+            float targetRoll=70f*Mathf.Sin(roll*Mathf.Deg2Rad);
+            flourishRoll=Mathf.MoveTowards(flourishRoll,targetRoll,dt*490);
             forearm.rotation=Quaternion.AngleAxis(flourishRoll*w,axis)*forearm.rotation;
             BladeW(desired,w);
             if(limbs[SwordInLeft?2:1])
             {
                 string free=SwordInLeft?"R":"L";
                 var other=H.Bone("upperarm01."+free);
-                ArmIK(free,other.position+basis*V(side*.10f,-.22f+.055f*Mathf.Cos(phase),.24f-.09f*Mathf.Sin(phase))*scale,w,true);
+                support.x=side*Mathf.Clamp(support.x,-.06f,.145f);
+                support.z=Mathf.Clamp(support.z,.16f,.28f)-.065f*front;
+                support.y+=.035f*Mathf.Sin(phase-.4f);
+                ArmIK(free,other.position+basis*support*scale,w,true,basis*V(-side*.6f,-1,-.45f));
             }
             if(playerControlled && Flourishing && Cutting)
             {
