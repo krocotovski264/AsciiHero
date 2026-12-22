@@ -116,7 +116,14 @@ Shader "Hidden/AsciiHero/Final"
                 {
                     float la = dot(a, float3(0.3, 0.5, 0.2));
                     a = lerp(la.xxx, a, _AsciiGrade.w) * _AsciiGrade.rgb;
-                    bg = lerp(bg, float3(0.05, 0.06, 0.08), _AsciiDayK * 0.6) + _AsciiPrecip.w * float3(0.12, 0.13, 0.16);
+                    bg = lerp(bg, float3(0.05, 0.06, 0.08), _AsciiDayK * 0.6);
+                    if (_AsciiPrecip.w > .001)
+                    {
+                        // Illuminate the side of the scene from which thunder will arrive.
+                        float x = .5 + .55 * _AsciiPrecip.z;
+                        float2 d = (i.uv-float2(x,1.05))*float2(1.65,1);
+                        bg += _AsciiPrecip.w * float3(.15,.18,.24) * (.31+exp(-dot(d,d)*2.8));
+                    }
                 }
                 float3 c = bg + a + b * _Bloom * 1.6;
                 // values are display-referred; in a Linear project convert so the sRGB output shows them unchanged

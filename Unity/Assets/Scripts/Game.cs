@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.99";
+        public const string VERSION = "0.1.100";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -858,7 +858,11 @@ namespace AsciiHero
         /// which location the hero is in, which ones are on, how the light blends across a seam
         void UpdateOutdoor(bool force = false)
         {
-            if (!outdoor.Contains(loc)) return;
+            if (!outdoor.Contains(loc))
+            {
+                if(!story && loc!=null && loc==tavern) WeatherFrame(Time.deltaTime,false);
+                return;
+            }
             var p2 = new Vector2(pos.x, pos.z);
             if (!Core(loc).Contains(p2))
                 foreach (var n in outdoor)
@@ -929,8 +933,15 @@ namespace AsciiHero
             {
                 sky /= wsum; eq /= wsum; gnd /= wsum; moon /= wsum; hl /= wsum; ex /= wsum;
                 // the time of day, the season and the weather over it (night, summer and a clear sky leave it as it was)
-                WeatherFrame(Time.deltaTime, loc != cave && !(loc is Mockup mu && mu.Underground));
-                skyS.Update(Time.deltaTime);
+                bool open=loc!=cave && !(loc is Mockup mu && mu.Underground);
+                WeatherFrame(Time.deltaTime,open);
+                if(!open)
+                {
+                    SetAmbient(sky,eq,gnd);
+                    if(moonLight!=null) moonLight.enabled=false;
+                    heroLight.intensity=hl; ascii.exposure=ex;
+                    return;
+                }
                 Color atn = skyS.ambTint * skyS.ambK;
                 SetAmbient(sky * atn, eq * atn, gnd * atn);
                 if (moonLight != null)
@@ -939,16 +950,7 @@ namespace AsciiHero
                     moonLight.color = skyS.sunCol; moonLight.transform.rotation = Quaternion.LookRotation(-skyS.sunDir);
                 }
                 heroLight.intensity = hl * skyS.heroK; ascii.exposure = ex * skyS.expK;
-                // rain and snow in the world (not in the cave: it has a roof)
-                {
-                    float roofless = loc == cave || loc is Mockup mu2 && mu2.Underground ? 0 : 1, amt = (skyS.Rain + skyS.Snow) * roofless;
-                    if (precipGo == null && amt > 0.01f) precipGo = GlyphLayer.MakePrecip(1200);
-                    if (precipGo != null)
-                    {
-                        if (precipGo.activeSelf != amt > 0.01f) precipGo.SetActive(amt > 0.01f);
-                        Shader.SetGlobalVector("_AsciiPrecipW", new Vector4(skyS.Rain * roofless, skyS.Snow * roofless, skyS.DayK, 0));
-                    }
-                }
+
             }
         }
         /// all the armour lies in new places every time the hero comes into the world (the places themselves stay)
@@ -1204,7 +1206,7 @@ namespace AsciiHero
             SetShadowDistance(14);
             EndArmorTest();
         }
-        void ApplyEditorAmbient() { Sky.Neutral(); SetAmbient(Mats.Hex(0xc8d4ff) * 0.3f, Mats.Hex(0x7c7c8c) * 0.3f, Mats.Hex(0x302418) * 0.3f); }
+        void ApplyEditorAmbient() { WeatherOff(); Sky.Neutral(); SetAmbient(Mats.Hex(0xc8d4ff) * 0.3f, Mats.Hex(0x7c7c8c) * 0.3f, Mats.Hex(0x302418) * 0.3f); }
         static void SetAmbient(Color sky, Color equator, Color ground)
         {
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -3013,9 +3015,9 @@ namespace AsciiHero
             if (sf == "snow" && sp > 2.6f) WxSpray(true, sp);                                                  // snow kicked up on a run
             if (sf == "snow") v *= 1.2f; if (sf == "mud") v *= 0.9f;
             sfx.Play("step_" + sf, v, 1, 0.09f, null, 0, true);
-            if (skyS.Rain > 0.3f && sf != "stone" && sf != "wood") sfx.Play("step_water", v * 0.35f * skyS.Rain, 1.2f);      // wet ground
+            if (openSky && skyS.Rain > 0.3f && sf != "stone" && sf != "wood") sfx.Play("step_water", v * 0.35f * skyS.Rain, 1.2f);      // wet ground
             plateT -= 1; if (sp > 3 && plateT <= 0) { sfx.Play("plates", 0.12f); plateT = 2 + Random.Range(0, 3); }      // the plates of the armour on a run
-        } bool wasCut; float waterNearT, waterNear = 99, lastFlash, plateT;
+        } bool wasCut; float waterNearT, waterNear = 99, plateT;
         string Surface()
         {
             if (loc == tavern) return "wood";
@@ -3071,14 +3073,19 @@ namespace AsciiHero
                 wasCut = cut;
             }
             // the beds of the place, the time and the weather
-            bool inside = loc == tavern, cav = loc == cave;
+            bool inside = loc == tavern || loc is StoryLocation innRoom && innRoom.inn!=null;
+            bool cav = !inside && (loc==cave || loc is Mockup underground && underground.Underground ||
+                loc is StoryLocation room && !room.outdoor);
+            float shelter=inside?.25f:cav?.08f:1;
+            if(skyS.TakeThunder(out float metres,out float pan)) sfx.Thunder(metres,pan,shelter);
+            sfx.Shelter(shelter,dt);
             var mk = loc as Mockup; string kind = mk != null ? mk.kind : loc == field ? "field" : loc == forest ? "forest" : "";
             if (inside) { sfx.Bed("amb_fire", 0.32f); if (skyS.Rain > 0.1f) sfx.Bed("amb_rain", skyS.Rain * 0.15f); }
             else
             {
                 float day = skyS.DayK, rain = skyS.Rain, dry = 1 - Mathf.Clamp01(rain * 2 + skyS.Snow * 1.5f);
                 sfx.Bed("amb_wind", (cav ? 0.05f : 0.1f + 0.28f * windStr) * (1 + 0.6f * skyS.Snow + 0.5f * Mathf.Max(0, rain - 0.6f)));
-                float muff = cav ? 0.3f : 1;
+                float muff = cav ? 0.05f : 1;
                 sfx.Bed("amb_rain", Mathf.Min(rain, 0.6f) / 0.6f * 0.45f * (1 - Mathf.Clamp01((rain - 0.7f) / 0.3f) * 0.5f) * muff);
                 sfx.Bed("amb_rain_heavy", Mathf.Clamp01((rain - 0.6f) / 0.4f) * 0.6f * muff);
                 bool green = kind == "field" || kind == "forest" || kind == "bright" || kind == "autumn" || kind == "swamp";
@@ -3103,9 +3110,7 @@ namespace AsciiHero
                     if (loc.DepthW(pos) > 0.12f) waterNear = 0;
                 }
                 if (waterNear < 90) sfx.Bed("amb_stream", 0.4f * Mathf.Clamp01(1 - waterNear / 9f) * (kind == "swamp" || kind == "toxic" ? 0.5f : 1));
-                // thunder after the flash (the further the storm, the later)
-                if (skyS.Flash > 0.95f && lastFlash < 0.95f) sfx.Play("thunder", (cav ? 0.3f : 0.75f), 1, 0.08f, null, 0.4f + 1.8f * Random.value);
-                lastFlash = skyS.Flash;
+
             }
             sfx.Update(dt);
         }
@@ -3132,7 +3137,7 @@ namespace AsciiHero
                 if (wx.Falling) wx.Stop(); else wx.Start(1, 600);
             }
             for (int i = 0; i < 3; i++)
-                if (Button(new Rect(x1 - (3 - i) * (bw + gap) + gap, y, bw, bh), Sky.LEVEL[i], skyS.precip && skyS.level == i)) wx.Start(i, 600);
+                if (Button(new Rect(x1 - (3 - i) * (bw + gap) + gap, y, bw, bh), Sky.LEVEL[i], skyS.precip && skyS.level == i && !wx.stormy)) wx.Start(i, 600,false);
             y += bh + gap;
             WeatherDevRow(x1, ref y, bw, bh, gap);
         }

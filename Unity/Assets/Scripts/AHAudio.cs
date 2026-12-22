@@ -13,7 +13,27 @@ namespace AsciiHero
     {
         readonly Dictionary<string, List<AudioClip>> groups = new Dictionary<string, List<AudioClip>>();
         readonly AudioSource[] voices = new AudioSource[14], stepVoices = new AudioSource[2]; int voiceIx, stepIx;
-        readonly AudioSource charge;
+        readonly AudioSource charge, thunder;
+        float thunderVolume;
+        internal void Thunder(float metres,float pan,float shelter)
+        {
+            bool near=metres<880;
+            string group=near?"stormClose":"stormRoll";
+            if(!groups.TryGetValue(group,out var clips) && !groups.TryGetValue("thunder",out clips)) return;
+            int index=lastPick.TryGetValue(group,out int last)?(last+1)%clips.Count:Random.Range(0,clips.Count);
+            lastPick[group]=index;
+            thunder.clip=clips[index];
+            thunder.pitch=Random.Range(.95f,1.04f);
+            thunder.panStereo=pan;
+            thunderVolume=near?Mathf.Lerp(.96f,.72f,metres/880f):Mathf.Lerp(.44f,.24f,(metres-880)/750);
+            thunder.volume=thunderVolume*shelter;
+            thunder.Play();
+        }
+        internal void Shelter(float gain,float dt)
+        {
+            if(thunder.isPlaying) thunder.volume=Mathf.MoveTowards(thunder.volume,thunderVolume*gain,dt*2);
+        }
+        internal void StopThunder() => thunder.Stop();
         bool charging;
         class Loop { public AudioSource src; public float target, vol; }
         readonly Dictionary<string, Loop> beds = new Dictionary<string, Loop>();
@@ -25,6 +45,8 @@ namespace AsciiHero
         public Sfx()
         {
             root = new GameObject("Sounds"); Object.DontDestroyOnLoad(root);
+            thunder=root.AddComponent<AudioSource>();
+            thunder.playOnAwake=false; thunder.priority=48;
             foreach (var c in Resources.LoadAll<AudioClip>("Sounds"))
             {
                 string n = c.name; int us = n.LastIndexOf('_');
@@ -129,6 +151,6 @@ namespace AsciiHero
                 b.target = 0;           // (asked for again each frame by whoever wants it)
             }
         }
-        public void Silence() { foreach (var b in beds.Values) { b.target = 0; } }
+        public void Silence() { StopThunder(); foreach (var b in beds.Values) { b.target = 0; } }
     }
 }

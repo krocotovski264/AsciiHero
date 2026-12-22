@@ -319,19 +319,20 @@ namespace AsciiHero
 
         /// Rain and snow (see AsciiPrecip): n drops, three characters each (the streak); one mesh, its places worked out
         /// in the shader (always drawn: the bounds take in the whole world)
+        internal const int RainCount=1200, Drains=48, StreamQuads=18;
         public static GameObject MakePrecip(int n)
         {
             var sh = Shader.Find("AsciiHero/Precip"); if (sh == null) { Debug.LogError("AsciiHero/Precip shader not found"); return null; }
             var rnd = new System.Random(4242);
             var verts = new List<Vector3>(n * 12); var corners = new List<Vector2>(n * 12); var seeds = new List<Vector2>(n * 12); var tris = new List<int>(n * 18);
             Vector2[] C = { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 0.5f) };
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < n+Drains; i++)
             {
                 var p = new Vector3((float)rnd.NextDouble(), (float)rnd.NextDouble(), (float)rnd.NextDouble()); float sd = (float)rnd.NextDouble();
-                for (int tr = 0; tr < 3; tr++)
+                for (int tr = 0; tr < (i<n?3:StreamQuads); tr++)
                 {
                     int o = verts.Count;
-                    for (int k = 0; k < 4; k++) { verts.Add(p); corners.Add(C[k]); seeds.Add(new Vector2(sd, tr)); }
+                    for (int k = 0; k < 4; k++) { verts.Add(p); corners.Add(C[k]); seeds.Add(new Vector2(sd, i<n?tr:tr+3)); }
                     tris.Add(o); tris.Add(o + 2); tris.Add(o + 1); tris.Add(o); tris.Add(o + 3); tris.Add(o + 2);
                 }
             }

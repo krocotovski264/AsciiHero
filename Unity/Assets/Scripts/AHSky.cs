@@ -43,7 +43,38 @@ namespace AsciiHero
 
         // eased state
         float[] todW = { 0, 0, 0, 1 }, seasW = { 0, 1, 0, 0 };
-        float rain, snow, overcast, wet, snowCover, flash, flashT = 6;
+        float rain, snow, overcast, wet, snowCover, flash;
+        readonly System.Random strikes = new System.Random();
+        float untilStrike=3, age=99, distance, pan;
+        bool echo, pending;
+        public bool thunderstorm;
+        public void ResetStorm()
+        {
+            age=99; flash=rain=snow=overcast=0; untilStrike=3; pending=false;
+        }
+        public bool TakeThunder(out float metres,out float balance)
+        {
+            metres=distance; balance=pan;
+            if(!pending || age<distance/343f) return false;
+            pending=false;
+            return true;
+        }
+        void Lightning(float dt)
+        {
+            age+=dt;
+            if(!thunderstorm || weather!=2) { untilStrike=3;flash=0;return; }
+            if(!pending && rain>.72f && (untilStrike-=dt)<=0)
+            {
+                distance=280+1350*(float)strikes.NextDouble();
+                pan=(float)strikes.NextDouble()*1.5f-.75f;
+                echo=strikes.NextDouble()<.35;
+                age=0;pending=true;
+                untilStrike=10+12*(float)strikes.NextDouble();
+            }
+            float pulse=Mathf.Exp(-age*9);
+            if(echo && age>.17f) pulse+=.48f*Mathf.Exp(-13*(age-.17f));
+            flash=pulse*Mathf.Lerp(1,.38f,Mathf.InverseLerp(280,1630,distance));
+        }
 
         // what the game reads each frame
         public float ambK = 1, sunK = 0.3f, heroK = 1, expK = 1;
@@ -75,10 +106,7 @@ namespace AsciiHero
             float coverT = Mathf.Max(seasW[3] * 0.85f, weather == 3 ? 1 : 0);
             snowCover += (coverT - snowCover) * (coverT > snowCover ? (1 - Mathf.Exp(-dt / (weather == 3 ? 6f : 2f))) : (1 - Mathf.Exp(-dt / 8f)));
             if (coverSet >= 0) snowCover = coverSet;
-            // lightning in a downpour: a flash every 6-14 s, sometimes doubled
-            flash = Mathf.Max(0, flash - dt * 4);
-            if (rain > 0.8f && weather == 2) { flashT -= dt; if (flashT <= 0) { flash = 1; flashT = Random.value < 0.3f ? 0.18f : 6 + 8 * Random.value; } }
-
+            Lightning(dt);
             ambK = 0; sunK = 0; heroK = 0; expK = 0; sunCol = Color.black; grade = Color.black; sunDir = Vector3.zero;
             for (int i = 0; i < 4; i++)
             {
@@ -91,13 +119,15 @@ namespace AsciiHero
             float day = 1 - todW[3];
             sunK *= Mathf.Lerp(1, 0.25f, overcast * Mathf.Lerp(0.6f, 1, day));
             ambK *= Mathf.Lerp(1, 0.75f, overcast * day);
+            sunK+=flash*1.35f;
+            sunCol=Color.Lerp(sunCol,new Color(.76f,.85f,1),flash);
             ambTint = Color.Lerp(Color.white, new Color(0.82f, 0.86f, 0.95f), overcast) * (1 + flash * 1.6f);
             grade = Color.Lerp(grade, new Color(0.88f, 0.92f, 1.0f), overcast * 0.6f);
             grade = Color.Lerp(grade, new Color(0.95f, 0.97f, 1.05f), snow * 0.4f);
             if (snowCover > 0.01f) ambK *= 1 + 0.25f * snowCover * day;         // snow throws the light back up
 
             Shader.SetGlobalVector("_AsciiGrade", new Vector4(grade.r, grade.g, grade.b, Mathf.Lerp(1, 0.7f, overcast * 0.7f)));
-            Shader.SetGlobalVector("_AsciiPrecip", new Vector4(rain, snow, 0, flash));
+            Shader.SetGlobalVector("_AsciiPrecip", new Vector4(rain, snow, pan, flash));
             Shader.SetGlobalVector("_AsciiSeason", new Vector4(seasW[2], seasW[3], seasW[0], snowCover));
             Shader.SetGlobalFloat("_AsciiWet", wet);
             Shader.SetGlobalFloat("_AsciiDayK", day);

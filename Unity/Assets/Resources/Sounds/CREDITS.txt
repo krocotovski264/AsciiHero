@@ -47,3 +47,10 @@ Other assets of AsciiHero (not sounds):
   Item icons (Game.cs ITEM_ICONS): game-icons.net, CC BY 3.0 - death-skull (Sbed), scroll-unfurled, visored-helm,
                            cut-diamond, swap-bag (Lorc), beer-bottle (Delapouite); redrawn as 10 x 5 characters
   Resources/Voice/*.ogg    voiced lines made with Voicebox (github.com/jamiepine/voicebox) by tools/voicebox_voices.py
+
+Public domain — field recordings by stephan (pdsounds.org), via Wikimedia Commons.
+  stormClose_0/1  Storm thunderbolts (67.84 s and 5.93 s)
+  https://commons.wikimedia.org/wiki/File:Storm_thunderbolts.ogg
+  stormRoll_0/1   Thunderstorm after hot summer day 17 minutes 03 of 04 (192.92 s and 112.70 s)
+  https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_03_of_04.ogg
+  Excerpted, filtered, faded, normalized and converted to mono Ogg Vorbis.

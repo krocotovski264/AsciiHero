@@ -44,7 +44,7 @@ Shader "AsciiHero/Water"
             SAMPLER(ascii_point_clamp_sampler); float _AsciiDepthLit;
             float _AsciiRows, _AsciiTime; float4 _GlyphInk[224];
             float4 _WxIce;      // x how far the ice has come in from the shore (0 .. 1 frozen over), y snow lying on it
-            float4 _WaterRip[8]; float4 _MoonDir; float4 _AsciiGrade; float _AsciiDayK;
+            float4 _AsciiPrecip; float4 _WaterRip[8]; float4 _MoonDir; float4 _AsciiGrade; float _AsciiDayK;
             float4 _WaterBody[16]; float _WaterBodyN; float4 _WaterTrees[8]; float _WaterTreeN;
             float _WaterReflOn, _AsciiReflPass; TEXTURE2D(_WaterReflTex); SAMPLER(sampler_WaterReflTex);
             TEXTURE2D(_AsciiSkyMap); SAMPLER(sampler_AsciiSkyMap);
@@ -108,6 +108,8 @@ Shader "AsciiHero/Water"
                 float cover = WaterCloudCover(R, t);
                 float3 nightCloud = float3(0.11, 0.15, 0.24) * (0.70 + 0.55 * cover);
                 sky = lerp(lerp(sky, nightCloud, cover * 0.71), DayWaterSky(R, cover), _AsciiDayK);
+                sky = lerp(sky, sky * float3(.59,.66,.74), _AsciiPrecip.x);
+                sky += _AsciiPrecip.w * float3(.32,.42,.6);
                 if (_WaterMode.x > 0.5) sky = float3(0.004, 0.005, 0.008);       // a cave: the vault above is dark
                 float skyStrength = lerp(0.40 + 0.47 * fres, 0.54 + 0.46 * fres, _AsciiDayK);
                 // what else the reflected ray meets first: the hero (spheres along his bones) and the trees (trunk and two

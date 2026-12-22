@@ -28,10 +28,11 @@ namespace AsciiHero
         public int level = -1;                  // -1 nothing falls, 0 light, 1 medium, 2 heavy
         public bool snowFalls, stormy;
         public float puddle, snow, ice, wet, white, actorWet, actorSnow, storm;
-        float rainT, snowT, wait = 300, left, meltPud; bool wetSnowNight; int lastSeason = -1;
+        float rainT, snowT, wait = 300, left, meltPud; bool wetSnowNight;
         readonly System.Random R = new System.Random(7731);
         public bool Falling => level >= 0;
         public bool Raining => level >= 0 && !snowFalls;
+        public bool Thunderstorm => Raining && stormy && level==2;
         public bool Snowing => level >= 0 && snowFalls;
 
         static readonly float[] TT = { 0, 60, 180, 300, 600 };
@@ -45,15 +46,20 @@ namespace AsciiHero
         /// how long it must have fallen to lie as much as it does (a new spell goes on from what lies already)
         static float Since(int lv, float cov)
         {
-            var c = CC[lv]; if (cov >= c[4]) return TT[4];
+            var c = CC[lv]; if (cov<=0) return 0; if (cov >= c[4]) return TT[4];
             for (int k = 0; k < 4; k++) if (cov <= c[k + 1] && c[k + 1] > c[k]) return Mathf.Lerp(TT[k], TT[k + 1], Mathf.InverseLerp(c[k], c[k + 1], cov));
             return 0;
         }
-        public void Start(int lv, float dur)
+        public void Start(int lv, float dur, bool? stormOverride=null)
         {
             level = Mathf.Clamp(lv, 0, 2); left = dur;
             rainT = Since(level, puddle); snowT = Since(level, snow);
-            wetSnowNight = R.NextDouble() < 0.35; stormy = level == 2 && R.NextDouble() < 0.5;
+            wetSnowNight = stormOverride!=true && R.NextDouble() < 0.35;
+            stormy = level == 2 && (stormOverride ?? R.NextDouble() < 0.5);
+        }
+        public void ClearGround()
+        {
+            puddle=snow=ice=wet=white=rainT=snowT=meltPud=0;
         }
         public void Stop() { level = -1; wait = 240 + 480 * (float)R.NextDouble(); stormy = false; }
 
@@ -62,7 +68,7 @@ namespace AsciiHero
         {
             bool winter = season == 3 || mountain;
             // the turn of the year: puddles freeze when winter comes
-            if (lastSeason != season) { lastSeason = season; }
+            if(winter && puddle>0) { ice=Mathf.Max(ice,puddle);puddle=0;rainT=0; }
             if (auto)
             {
                 if (level < 0) { wait -= dt; if (wait <= 0) { double r = R.NextDouble(); Start(r < 0.45 ? 0 : r < 0.8 ? 1 : 2, 120 + 360 * (float)R.NextDouble()); } }
@@ -96,12 +102,11 @@ namespace AsciiHero
             else if (snow > 0 && melt > 0)
             {   // thaw: the snow goes into the damp and a few puddles
                 float m = Mathf.Min(snow, melt * dt); snow -= m; wet = 1;
-                float p = Mathf.Min(m * 0.125f, 0.05f - meltPud); if (p > 0) { puddle += p; meltPud += p; }
+                float p = Mathf.Min(m * 0.125f, 0.05f - meltPud); if (p > 0) { puddle = Mathf.Min(.4f,puddle+p); meltPud += p; }
             }
             if (snow <= 0.001f && !Snowing) { snow = 0; meltPud = 0; if (melt > 0 || !winter) white = Mathf.MoveTowards(white, 0, dt / 30f); }
             // winter: nothing stays liquid; spring and summer: the ice thaws by day
-            if (winter) { if (puddle > 0) { ice = Mathf.Max(ice, puddle); puddle = 0; } }
-            else if (ice > 0 && melt > 0) { float m = Mathf.Min(ice, 2 * melt * dt); ice -= m; puddle += m; wet = Mathf.Max(wet, 0.6f); }
+            if (!winter && ice > 0 && melt > 0) { float m = Mathf.Min(ice, 2 * melt * dt); ice -= m; puddle = Mathf.Min(.4f,puddle+m); wet = Mathf.Max(wet, 0.6f); }
             // the creatures out in it
             if (outside && Raining) actorWet = Mathf.MoveTowards(actorWet, 1, dt / (12f - 4 * level));
             else actorWet = Mathf.MoveTowards(actorWet, 0, dt / (day ? 60f : 150f));

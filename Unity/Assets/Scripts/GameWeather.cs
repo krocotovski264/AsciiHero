@@ -11,6 +11,159 @@ namespace AsciiHero
         readonly Weather wxMain = new Weather(), wxMount = new Weather { mountain = true };
         /// the weather where the hero is: the snowy mountains of the test world have their own
         Weather wx => !story && loc is Mockup mk && mk.kind == "snow" ? wxMount : wxMain;
+        // Cache the top envelope of the actual transformed roofs and outdoor props.
+        // Generated scenery has game colliders for walking, not physics colliders.
+        const float RainCell=.18f;
+        readonly Dictionary<Vector2Int,float> canopy=new Dictionary<Vector2Int,float>();
+        readonly List<Vector4> spouts=new List<Vector4>();
+        readonly List<MeshFilter> catchments=new List<MeshFilter>();
+        Location rainArea;
+        int nextSurface;
+        static Vector2Int CellAt(float x,float z) => new Vector2Int(Mathf.RoundToInt(x/RainCell),Mathf.RoundToInt(z/RainCell));
+        void ReadSurface(MeshFilter filter)
+        {
+            var mesh=filter.sharedMesh;
+            if(mesh==null || !mesh.isReadable) return;
+            var v=mesh.vertices; var indices=mesh.triangles;
+            var matrix=filter.transform.localToWorldMatrix;
+            for(int i=0;i<v.Length;i++) v[i]=matrix.MultiplyPoint3x4(v[i]);
+            for(int j=0;j<indices.Length;j+=3)
+            {
+                var a=v[indices[j]];var b=v[indices[j+1]];var c=v[indices[j+2]];
+                var u=b-a;var w=c-a;
+                float det=u.x*w.z-u.z*w.x;
+                if(Mathf.Abs(det)<.00001f) continue;
+                var min=Vector3.Min(a,Vector3.Min(b,c)); var max=Vector3.Max(a,Vector3.Max(b,c));
+                var lo=CellAt(min.x,min.z);var hi=CellAt(max.x,max.z);
+                for(int x=lo.x;x<=hi.x;x++)
+                for(int z=lo.y;z<=hi.y;z++)
+                {
+                    float dx=x*RainCell-a.x,dz=z*RainCell-a.z;
+                    float r=(dx*w.z-dz*w.x)/det,s=(dz*u.x-dx*u.z)/det;
+                    if(r<0 || s<0 || r+s>1) continue;
+                    float y=a.y+u.y*r+w.y*s;
+                    var key=new Vector2Int(x,z);
+                    if(!canopy.TryGetValue(key,out float old) || y>old) canopy[key]=y;
+                }
+            }
+        }
+        static readonly Vector2Int[] outwards={Vector2Int.left,Vector2Int.right,Vector2Int.up,Vector2Int.down};
+        void CollectSpouts()
+        {
+            foreach(var pair in canopy)
+            {
+                var k=pair.Key;
+                if(((k.x*31+k.y*17)&3)!=0) continue;
+                foreach(var dir in outwards)
+                {
+                    // Follow a descending or flat edge, never the uphill end of a pitched roof.
+                    if(!canopy.TryGetValue(k-dir,out float inner) || inner<pair.Value-.025f ||
+                        canopy.ContainsKey(k+dir) || canopy.ContainsKey(k+dir*2)) continue;
+                    var p=new Vector3((k.x+dir.x*.86f)*RainCell,0,(k.y+dir.y*.86f)*RainCell);
+                    float floor=RainFloor(p,out bool water);
+                    if(pair.Value-floor>.26f) spouts.Add(new Vector4(p.x,floor,p.z,(water?-1:1)*(pair.Value-floor)));
+                    break;
+                }
+            }
+        }
+        float RainFloor(Vector3 p,out bool water)
+        {
+            water=loc.InWaterW(p);
+            float y=water?loc.origin.y+loc.WaterY:GroundAt(p);
+            if(canopy.TryGetValue(CellAt(p.x,p.z),out float top) && top>y) { water=false;return top; }
+            if(water) return y;
+            if(openSky && wx.puddle>0) water=wx.SurfaceAt(p,0,out _)==1;
+            return y;
+        }
+        void IndexRain()
+        {
+            if(rainArea!=loc)
+            {
+                rainArea=loc;canopy.Clear();spouts.Clear();nextSurface=0;
+                loc.root.GetComponentsInChildren<MeshFilter>(true,catchments);
+                catchments.RemoveAll(f=>{
+                    if(f.gameObject.layer==GlyphLayer.LAYER) return true;
+                    string n=f.gameObject.name;
+                    return !(n=="table" || n=="bar" || n=="bench_seat" || n=="Bridge railing" ||
+                        n.EndsWith("_ROOF") || n.StartsWith("house3_") || n.StartsWith("house4_") ||
+                        n.StartsWith("crate_") || n.StartsWith("barrel_") || n.StartsWith("bench_") ||
+                        n.StartsWith("bridge_") || n.StartsWith("cart_") || n.StartsWith("watchtower_"));
+                });
+            }
+            if(nextSurface>=catchments.Count) return;
+            int end=Mathf.Min(nextSurface+4,catchments.Count);
+            for(;nextSurface<end;nextSurface++) if(catchments[nextSurface]) ReadSurface(catchments[nextSurface]);
+            if(nextSurface==catchments.Count)
+            {
+                CollectSpouts();
+                catchments.Clear();
+                nextSurface=0;
+            }
+        }
+
+        // One dynamic UV channel for the entire shower. Each drop keeps its impact
+        // point until the end of its splash, even if the camera turns or zooms.
+        readonly System.Random rainRandom=new System.Random(257);
+        readonly List<Vector4> rainTargets=new List<Vector4>();
+        readonly float[] renewal=new float[GlyphLayer.RainCount];
+        readonly List<Vector4> closeSpouts=new List<Vector4>();
+        Mesh rainMesh;
+        float nextUpload,nextSpouts;
+        Vector3 lastRainCentre;
+        bool openSky;
+        void SetTarget(int start,int count,Vector4 point)
+        {
+            for(int j=start;j<start+count;j++) rainTargets[j]=point;
+        }
+        void Precipitation()
+        {
+            bool visible=skyS.Rain+skyS.Snow>.01f;
+            if(visible && !precipGo)
+            {
+                precipGo=GlyphLayer.MakePrecip(GlyphLayer.RainCount);
+                if(!precipGo) return;
+                rainTargets.Clear();
+                rainMesh=precipGo.GetComponent<MeshFilter>().sharedMesh;
+                rainMesh.MarkDynamic();
+                rainTargets.AddRange(new Vector4[rainMesh.vertexCount]);
+            }
+            if(!precipGo) return;
+            if(precipGo.activeSelf!=visible) precipGo.SetActive(visible);
+            if(!visible) return;
+            Shader.SetGlobalVector("_AsciiPrecipW",new Vector4(skyS.Rain,skyS.Snow,skyS.DayK,wx.storm));
+            if(skyS.Rain<skyS.Snow) return;
+            float now=Time.time;
+            bool reset=loc!=rainArea || (camTgt-lastRainCentre).sqrMagnitude>100 || now-nextUpload>1;
+            if(!reset && now<nextUpload) return;
+            nextUpload=now+.06f; lastRainCentre=camTgt;
+            IndexRain();
+            for(int i=0;i<renewal.Length;i++)
+            {
+                if(!reset && now<renewal[i]) continue;
+                float birth=reset ? now-(float)rainRandom.NextDouble()*1.60f : now;
+                renewal[i]=birth+1.6f;
+                var p=camTgt+new Vector3((float)rainRandom.NextDouble()-.5f,0,(float)rainRandom.NextDouble()-.5f)*precipS;
+                float y=RainFloor(p,out bool water);
+                // Signed birth time (offset so it never crosses zero) distinguishes water.
+                SetTarget(i*12,12,new Vector4(p.x,y,p.z,(birth+4)*(water?-1:1)));
+            }
+            if(reset || now>=nextSpouts)
+            {
+                nextSpouts=now+.45f; closeSpouts.Clear();
+                foreach(var p in spouts)
+                {
+                    float dx=p.x-camTgt.x,dz=p.z-camTgt.z;
+                    if(dx*dx+dz*dz<precipS*precipS*.32f) closeSpouts.Add(p);
+                }
+                for(int i=0;i<GlyphLayer.Drains;i++)
+                {
+                    int index=i*Mathf.Max(GlyphLayer.Drains,closeSpouts.Count)/GlyphLayer.Drains;
+                    SetTarget(GlyphLayer.RainCount*12+i*GlyphLayer.StreamQuads*4,GlyphLayer.StreamQuads*4,
+                        index<closeSpouts.Count?closeSpouts[index]:Vector4.zero);
+                }
+            }
+            rainMesh.SetUVs(2,rainTargets);
+        }
         float precipS = 24, lakeIce;
 
         /// each frame of the story (outside: under the sky; in a cave or an inn the weather goes on outside)
@@ -19,19 +172,24 @@ namespace AsciiHero
         void WeatherFrame(float dt, bool outside)
         {
             var w = wx;
-            wxMain.Update(dt, skyS.season, skyS.tod, outside && w == wxMain);
-            if (!story) wxMount.Update(dt, skyS.season, skyS.tod, outside && w == wxMount);
+            bool exposed=outside && !(rainArea==loc && canopy.TryGetValue(CellAt(pos.x,pos.z),out float roof) && roof>pos.y+1.6f);
+            wxMain.Update(dt, skyS.season, skyS.tod, exposed && w == wxMain);
+            if (!story) wxMount.Update(dt, skyS.season, skyS.tod, exposed && w == wxMount);
             skyS.precip = w.Falling; skyS.level = Mathf.Max(0, w.level); skyS.fallSet = w.snowFalls ? 1 : 0;
             skyS.wetSet = w.wet; skyS.coverSet = Mathf.Clamp01(w.white * 0.9f);
+            openSky=outside;
+            skyS.thunderstorm=w.Thunderstorm;
+            skyS.Update(dt);
+            if(wxRoot && wxRoot.activeSelf!=outside) wxRoot.SetActive(outside);
             // the lakes: in winter the ice creeps in from the shores over three minutes, by spring it thaws
             bool winter = skyS.season == 3;
             lakeIce = Mathf.MoveTowards(lakeIce, winter ? 1 : 0, dt / (winter ? 180f : skyS.IsDay ? 240f : 1e9f));
             if (!story) foreach (var l in outdoor) l.iceK = l is Mockup m && m.kind == "snow" ? 1 : lakeIce;
             if (!outside)
             {
+                Sky.Neutral();
+                if(precipGo && precipGo.activeSelf) precipGo.SetActive(false);
                 if (player != null) { player.slip = 0; player.speedK = 1; }
-                Shader.SetGlobalVector("_WxGround", new Vector4(-1, -1, -1, 0)); Shader.SetGlobalVector("_WxState", Vector4.zero);
-                Shader.SetGlobalVector("_WxActor", Vector4.zero); Shader.SetGlobalVector("_WxTrailRect", Vector4.zero); Shader.SetGlobalVector("_WxIce", Vector4.zero);
                 return;
             }
             Shader.SetGlobalVector("_WxGround", new Vector4(Weather.Threshold(w.puddle), Weather.Threshold(w.ice), Weather.Threshold(w.snow), w.DriftH));
@@ -48,18 +206,18 @@ namespace AsciiHero
                 player.slip = Mathf.MoveTowards(player.slip, ice ? 1 : 0, dt * 3);
                 player.speedK = depth > 0.25f ? 1 - 0.3f * Mathf.Clamp01((depth - 0.25f) / 0.65f) : 1;
             }
-            // the box the rain and snow fall through: 120 % of what the camera sees, wider on a run or a dash, pushed
-            // upwind so the windward edge is never empty
+            // Widen the box on a run. The shader traces each streak upwind from its landing.
             if (sceneCam != null)
             {
                 float camD = (sceneCam.transform.position - camTgt).magnitude, vh = 2 * camD * Mathf.Tan(sceneCam.fieldOfView * 0.5f * Mathf.Deg2Rad), vw = vh * sceneCam.aspect;
                 bool fast = player != null && (player.Velocity.magnitude > 4.5f || dashT < DASH_T);
                 float S = Mathf.Clamp(Mathf.Max(vw, vh) * (fast ? 1.45f : 1.2f), 12, 40);
                 precipS += (S - precipS) * Mathf.Min(1, dt * 3);
-                var wd = new Vector2(Mathf.Cos(windA), Mathf.Sin(windA));
-                Vector2 c = new Vector2(camTgt.x, camTgt.z) - wd * (0.35f * vw * Mathf.Clamp01(windStr));
+
+                Vector2 c = new Vector2(camTgt.x, camTgt.z);
                 Shader.SetGlobalVector("_PrecipBox", new Vector4(c.x, 0, c.y, precipS));
             }
+            Precipitation();
             WxDrops(dt);
         }
         /// the wind follows the weather: stronger while it falls, a storm blows past 80 %
@@ -70,6 +228,10 @@ namespace AsciiHero
         }
         void WeatherOff()
         {
+            skyS.ResetStorm(); sfx?.StopThunder();openSky=false;
+            if(precipGo) precipGo.SetActive(false);
+            if(wxRoot) wxRoot.SetActive(false);
+            rainArea=null;catchments.Clear();canopy.Clear();spouts.Clear();
             skyS.fallSet = -1; skyS.wetSet = -1; skyS.coverSet = -1; skyS.precip = false;
             Shader.SetGlobalVector("_WxGround", new Vector4(-1, -1, -1, 0)); Shader.SetGlobalVector("_WxState", Vector4.zero);
             Shader.SetGlobalVector("_WxActor", Vector4.zero); Shader.SetGlobalVector("_WxTrailRect", Vector4.zero); Shader.SetGlobalVector("_WxIce", Vector4.zero);
@@ -188,13 +350,16 @@ namespace AsciiHero
         }
         void WxDrops(float dt)
         {
-            foreach (var l in new[] { wxDrops, wxFlakes })
+            for(int i=0;i<2;i++)
+            {
+                var l=i==0?wxDrops:wxFlakes;
                 foreach (var d in l)
                 {
                     if (!d.go.activeSelf) continue;
                     d.v.y -= (l == wxFlakes ? 6f : 9.8f) * dt; var q = d.go.transform.position + d.v * dt; d.go.transform.position = q;
-                    if (q.y < -0.02f) d.go.SetActive(false);
+                    if (q.y < GroundAt(q)-.02f) d.go.SetActive(false);
                 }
+            }
         }
         /// what the feet step on out on the meadow
         string WeatherSurface()
@@ -219,11 +384,14 @@ namespace AsciiHero
         }
         void WeatherDevRow(float x1, ref float y, float bw, float bh, float gap)
         {
+            bool winter=wx.mountain || skyS.season==3;
+            if(Button(new Rect(x1-4*(bw+gap)+gap,y,bw,bh),winter?"Метель":"Гроза",wx.stormy))
+                wx.Start(2,600,!wx.stormy);
             if (Button(new Rect(x1 - 3 * (bw + gap) + gap, y, bw, bh), "Накопить", false))
             {   // what lies after a long fall, at once (to look at it without waiting)
                 if (wx.snowFalls || skyS.season == 3) { wx.snow = 0.4f; wx.white = 1; } else { wx.puddle = 0.4f; wx.wet = 1; }
             }
-            if (Button(new Rect(x1 - 2 * (bw + gap) + gap, y, bw, bh), "Сухо", false)) { wx.puddle = wx.snow = wx.ice = wx.wet = wx.white = 0; }
+            if (Button(new Rect(x1 - 2 * (bw + gap) + gap, y, bw, bh), "Сухо", false)) { wx.ClearGround(); }
             if (Button(new Rect(x1 - 1 * (bw + gap) + gap, y, bw, bh), wx.auto ? "[x] Само" : "[ ] Само", wx.auto)) wx.auto = !wx.auto;
             y += bh + gap;
         }

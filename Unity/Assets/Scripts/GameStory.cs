@@ -257,18 +257,11 @@ namespace AsciiHero
             {
                 L.SetMeadowNight(MeadowNight);
                 StoryWeather(Time.deltaTime, true);
-                skyS.Update(Time.deltaTime);
+
                 Color atn = skyS.ambTint * skyS.ambK;
                 SetAmbient(L.ambSky * atn, L.ambEq * atn, L.ambGround * atn);
                 if (moonLight != null) { moonLight.intensity = skyS.sunK * L.moonK; moonLight.enabled = moonLight.intensity > 0.01f; moonLight.color = skyS.sunCol; moonLight.transform.rotation = Quaternion.LookRotation(-skyS.sunDir); }
                 heroLight.intensity = L.heroLightK * skyS.heroK; ascii.exposure = L.exposure * skyS.expK;
-                float amt = skyS.Rain + skyS.Snow;
-                if (precipGo == null && amt > 0.01f) precipGo = GlyphLayer.MakePrecip(1200);          // (no more than 1200 drops or flakes at once)
-                if (precipGo != null)
-                {
-                    if (precipGo.activeSelf != amt > 0.01f) precipGo.SetActive(amt > 0.01f);
-                    Shader.SetGlobalVector("_AsciiPrecipW", new Vector4(skyS.Rain, skyS.Snow, skyS.DayK, 0));
-                }
                 sBiome = "out";
                 return;
             }
@@ -276,10 +269,9 @@ namespace AsciiHero
             string b = L.inn != null ? "tavern" : "cave";
             if (!force && b == sBiome) return;
             sBiome = b;
-            Sky.Neutral(); ascii.exposure = L.exposure;
+            ascii.exposure = L.exposure;
             if (moonLight != null) moonLight.enabled = false;
             heroLight.intensity = 1.6f * L.heroLightK; SetAmbient(L.ambSky, L.ambEq, L.ambGround);
-            if (precipGo != null) precipGo.SetActive(false);
         }
         void StoryHide()
         {

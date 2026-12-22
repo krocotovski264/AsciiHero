@@ -301,8 +301,8 @@ Shader "AsciiHero/Lit"
                     float ic = saturate((_WxGround.y - pn) / 0.025) * flatK * (1.0 - sn);
                     if (pd > 0.001)
                     {
-                        float2 cg = floor(sp * 2.0); float ph = frac(_AsciiTime * 1.1 + WxHash((int2)cg));
-                        float rip = _WxState.y * exp(-abs(length(frac(sp * 2.0) - 0.5) - ph * 0.45) * 40.0) * (1.0 - ph);
+                        // Drop rings come from AsciiPrecip at the impact point. Keep step waves here.
+                        float rip = 0;
                         for (int k = 0; k < 8; k++)
                         {
                             float4 r = _WaterRip[k]; float age = _AsciiTime - r.z;
