@@ -275,6 +275,16 @@ namespace AsciiHero
             return go;
         }
 
+        const int CaveDustMode = 5;
+        internal static void CaveDust(Transform parent, Vector3 foot, Vector3 axis, float radius,
+            List<Vector3> points, List<Vector2> seeds, Color tint)
+        {
+            // Keep the existing random samples so the rest of the generated cave stays identical.
+            MakeMotes(parent, foot, Quaternion.FromToRotation(Vector3.up, axis.normalized),
+                new Vector3(radius, axis.magnitude, radius), points, seeds, CaveDustMode, tint,
+                new Vector4(.027f, 0, 0, 0));
+        }
+
         /// Moving characters that are not surfaces (see AsciiMotes): mode 0 dust in a beam, 1 fireflies, 2 falling drops.
         /// pts are in the parent's local space; seed x: per-mode value (distance from the beam axis, drop phase), y: random
         public static GameObject MakeMotes(Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, List<Vector3> pts, List<Vector2> seedList, int mode, Color col, Vector4 prm)
@@ -289,7 +299,7 @@ namespace AsciiHero
             var tiles = new Dictionary<long, List<int>>(); float TL = n > 150 ? 5f : 1e6f;
             for (int i = 0; i < n; i++)
             {
-                long key = (long)Mathf.FloorToInt(pts[i].x / TL) * 100000L + Mathf.FloorToInt(pts[i].z / TL);
+                long key = mode == CaveDustMode ? 0 : (long)Mathf.FloorToInt(pts[i].x / TL) * 100000L + Mathf.FloorToInt(pts[i].z / TL);
                 List<int> l; if (!tiles.TryGetValue(key, out l)) { l = new List<int>(); tiles[key] = l; }
                 l.Add(i);
             }

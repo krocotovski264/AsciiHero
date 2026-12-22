@@ -1295,7 +1295,7 @@ namespace AsciiHero
             var pts = new List<Vector3>(); var sd = new List<Vector2>();
             for (int i = 0; i < n; i++) { float a = Rr(0, 6.28f), r = Mathf.Sqrt(Rr(0, 1)); pts.Add(new Vector3(Mathf.Cos(a) * r, Rr(0, 1), Mathf.Sin(a) * r)); sd.Add(new Vector2(r, Rr(0, 1))); }
             var d = from - to;
-            GlyphLayer.MakeMotes(T, to, Quaternion.FromToRotation(Vector3.up, d.normalized), new Vector3(radius, d.magnitude, radius), pts, sd, 0, c * 0.85f, new Vector4(0.04f, 0, 0, 0));
+            GlyphLayer.CaveDust(T, to, d, radius, pts, sd, c);
             // the shaft itself: faint streaks along the beam (characters picked by its direction on the screen),
             // laid on a jittered grid across it so it reads as a column of light, brighter in the middle
             var sp = new List<Vector3>(); var ss = new List<Vector2>(); float len = d.magnitude;

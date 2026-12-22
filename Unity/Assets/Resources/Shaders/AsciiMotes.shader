@@ -9,6 +9,7 @@
 //                turning (, ` ' ~), and starts again from the top
 //  _MoteMode 3 - the shaft of a beam: faint streaks along the beam (/ | \ - by its direction on the screen), brightest
 //                on its axis, shimmering slowly as if dust drifted through it
+//  _MoteMode 5 - cave dust, inside a tapered shaft with gravity in world space.
 Shader "AsciiHero/Motes"
 {
     Properties
@@ -52,7 +53,28 @@ Shader "AsciiHero/Motes"
                 Varyings o;
                 float t = _AsciiTime, s = i.seed.y, k = i.seed.x;
                 float3 lp = i.positionOS.xyz; float bright = 1.0; float row = 9.0, gi = 1.0;
-                if (_MoteMode < 0.5)
+                bool dust = _MoteMode > 4.5;
+                float grain = 0;
+                if (dust)
+                {
+                    // Same taper as the illuminated mesh. Fade out before recycling a grain.
+                    grain = frac(s * 37.73 + k * 11.31);
+                    float age = frac(s * 17.7 + t * lerp(.055, .105, frac(k * 29.7)));
+                    float life = smoothstep(0, .13, age) * (1 - smoothstep(.83, 1, age));
+                    float eddy = t * (.37 + .31 * grain) + 4.1 * lp.y + s * 6.28;
+                    lp.xz *= lerp(1.08, .50, lp.y) * .94;
+                    lp.xz += float2(sin(eddy), cos(.79 * eddy + k * 8)) * .105;
+                    // Inverse scale compensates for the long, narrow beam, including horizontal shafts.
+                    float fall = (.5 - age) * lerp(.26, .52, grain) + .038 * sin(eddy * 1.3);
+                    lp += TransformWorldToObjectDir(float3(0, 1, 0), false) * fall;
+                    float radius = lerp(1.08, .50, saturate(lp.y));
+                    float radial = length(lp.xz) / radius;
+                    float lit = (1 - smoothstep(.50, 1, radial)) * smoothstep(0, .08, lp.y)
+                              * (1 - smoothstep(.87, 1, lp.y));
+                    float turn = .5 + .5 * sin(eddy * 1.7 + s * 27);
+                    bright = life * lit * (.59 + .38 * grain + .45 * turn * turn);
+                }
+                else if (_MoteMode < 0.5)
                 {   // dust in a beam
                     lp.y = frac(lp.y + t * (0.01 + 0.02 * frac(s * 7.3)) * (frac(s * 3.1) > 0.5 ? 1.0 : -1.0));
                     lp.x += sin(t * 0.4 + s * 31.0) * 0.08; lp.z += cos(t * 0.33 + s * 17.0) * 0.08;
@@ -111,6 +133,18 @@ Shader "AsciiHero/Motes"
                 float sceneZ = dz > 1e-4 ? dz * 12.0 : 1e5;
                 bool vis = -pVS.z <= sceneZ + 0.05 && all(suv >= 0.0) && all(suv <= 1.0) && bright > 0.01 && VisK(p) > 0.5;
                 o.col = _MoteColor.rgb * bright;
+                if (dust)
+                {
+                    // Pixel limits keep the core legible at running zoom without huge near-camera flakes.
+                    float pixel = 2 * abs(clip.w) / max(1, _ScaledScreenParams.y * abs(UNITY_MATRIX_P._m11));
+                    float size = clamp(_MoteParams.x * (.65 + grain * grain), 2.8 * pixel, 7 * pixel);
+                    o.local = i.corner * 2;
+                    o.glyph = float2(-1, grain);
+                    o.col *= smoothstep(.32, 1.10, -pVS.z) * smoothstep(0, .13, sceneZ + .015 + pVS.z);
+                    pVS.xy += i.corner * size;
+                    o.positionCS = vis ? TransformWViewToHClip(pVS) : float4(2, 2, 2, 1);
+                    return o;
+                }
                 o.glyph = float2(row, gi);
                 float4 ink = _GlyphInk[(int)(row * 16.0 + gi + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
@@ -122,6 +156,13 @@ Shader "AsciiHero/Motes"
             }
             half4 frag (Varyings i) : SV_Target
             {
+                if (i.glyph.x < 0)
+                {
+                    float d2 = dot(i.local, i.local);
+                    float core = 1 - smoothstep(.018, .32 + .15 * i.glyph.y, d2);
+                    float halo = .22 * saturate(1 - d2);
+                    return half4(i.col * (core + halo), 1);
+                }
                 float2 l = clamp(i.local, 0.03, 0.97);
                 float rows = max(_AsciiRows, 1.0);
                 float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas, float2((i.glyph.y + l.x) / 16.0, 1.0 - (i.glyph.x + 1.0) / rows + l.y / rows), -0.6).r;
