@@ -1678,14 +1678,15 @@ namespace AsciiHero
             float scaleY = model.lossyScale.y, groundAnkle = model.position.y + restAnkle * scaleY;
             // Use the game's collision height field (most terrain has no Physics collider).
             float centreFloor=floorHeight!=null ? floorHeight(model.position) : 0;
-            float neutral = NeutralKnightWeight();
+            bool pivoting=Mathf.Abs(pivotYaw)>.01f || Mathf.Abs(pivotStep)>.001f;
+            float neutral = flourishWeight>0 ? 0 : NeutralKnightWeight();
             if(heroActions)
             {
                 knightBalance=Mathf.MoveTowards(knightBalance,neutral,dt/(neutral>knightBalance?.17f:.09f));
                 neutral=knightBalance;
             }
             BalanceKnight(neutral);
-            bool moving = heroActions && Legs==2 && wWalk>.35f && ovW<.2f && leapT<0 && !Staggered;
+            bool moving = !pivoting && heroActions && Legs==2 && wWalk>.35f && ovW<.2f && leapT<0 && !Staggered;
             float drop = 0;
             bool hopping = limbs[3] != limbs[4];
             for (int si = 0; si < 2; si++)
@@ -1705,7 +1706,7 @@ namespace AsciiHero
                 float dxl = F.pos.x - ap.x, dzl = F.pos.z - ap.z;
                 if (F.rel > 0 && dxl * dxl + dzl * dzl > 0.16f * 0.16f) { F.locked = false; F.rel = 0; }
                 Vector3 target = ap;
-                if(heroActions && loopMode && wWalk>.08f && !hopping && leapT<0 && cutW<.01f)
+                if(!pivoting && heroActions && loopMode && wWalk>.08f && !hopping && leapT<0 && cutW<.01f)
                 {
                     Transform g=ch.go.transform;
                     float forward=Vector3.Dot(target-hp,g.forward);
@@ -1723,13 +1724,22 @@ namespace AsciiHero
                 else if (narrow > 0 && ovW <= 0.3f)
                 {
                     // feet under the hips: the mocap stance is wider than a relaxed one (not while side-stepping)
-                    Transform g = ch.go.transform; Quaternion gi = Quaternion.Inverse(g.rotation);
+                    Transform g = ch.go.transform;
+                    Quaternion stanceFrame=Quaternion.AngleAxis(pivotYaw,Vector3.up)*g.rotation;
+                    Quaternion gi=Quaternion.Inverse(stanceFrame);
                     Vector3 al = gi * (ap - g.position); float lim = Mathf.Abs((gi * (hp - g.position)).x), ax = Mathf.Abs(al.x);
                     bool movedT = false;
                     if (ax > lim) { float nx = Mathf.Sign(al.x) * (lim + (ax - lim) * 0.1f); al.x += (nx - al.x) * narrow; movedT = true; }
                     // fighting stance: feet a little wider than the shoulders, the left one half a step ahead
-                    if (stanceFeet > 0.01f) { float sgn = si == 0 ? -1f : 1f; al.x += (sgn * (lim + 0.21f) - al.x) * stanceFeet; al.z += -sgn * 0.1f * stanceFeet; movedT = true; }
-                    if (movedT) { Vector3 w = g.rotation * al + g.position; target.x = w.x; target.z = w.z; }
+                    if (stanceFeet > 0.01f)
+                    {
+                        float sgn = si == 0 ? -1f : 1f;
+                        float width = Mathf.Lerp(.21f,.04f,flourishWeight);
+                        al.x += (sgn * (lim + width) - al.x) * stanceFeet;
+                        al.z += -sgn * .1f * stanceFeet * (1-flourishWeight);
+                        movedT = true;
+                    }
+                    if (movedT) { Vector3 w = stanceFrame * al + g.position; target.x = w.x; target.z = w.z; }
                 }
                 if (neutral > 0)
                 {
@@ -1752,6 +1762,12 @@ namespace AsciiHero
                     target.x += o.x * footLift; target.z += o.z * footLift; target.y += 0.32f * footLift * scaleY;
                 }
                 target.y = Mathf.Max(target.y, groundAnkle);
+                if(pivoting)
+                {
+                    // Transfer support halfway round. Leave terrain height and slope to IK.
+                    float lift=Mathf.Max(0,(si==0?1:-1)*pivotStep);
+                    target.y+=.135f*lift*lift*scaleY;
+                }
                 if (neutral > 0 && ch.knightAnkleClearance[si] > 0)
                     target.y = Mathf.Lerp(target.y, model.position.y + ch.knightAnkleClearance[si]*scaleY, neutral);
                 if(floorHeight!=null && !Airborne)
@@ -1829,7 +1845,7 @@ namespace AsciiHero
                 float sgK = si == 0 ? -1f : 1f;
                 if (stanceFeet > 0.01f)
                 {
-                    Vector3 o = ch.go.transform.rotation * new Vector3(sgK, 0, 0.25f); o -= toT * Vector3.Dot(o, toT);
+                    Vector3 o = Quaternion.AngleAxis(pivotYaw,Vector3.up)*ch.go.transform.rotation * new Vector3(sgK, 0, 0.25f); o -= toT * Vector3.Dot(o, toT);
                     if (o.sqrMagnitude > 1e-8f) perp += o.normalized * (Mathf.Max(perp.magnitude, 0.03f) * 1.6f * stanceFeet);
                 }
                 if (neutral > 0)

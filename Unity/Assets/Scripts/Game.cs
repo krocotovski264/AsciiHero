@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.102";
+        public const string VERSION = "0.1.103";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2185,7 +2185,7 @@ namespace AsciiHero
             }
             pos = Grounded(np);
             UpdateDash(dt);
-            if (player.trail.Count > 0) { foreach (var q in player.trail) SpawnPuff(q, 0.03f, Vector3.zero, 0.3f); player.trail.Clear(); }
+            if (player.trail.Count > 0) { foreach (var q in player.trail) SpawnPuff(q, 0.03f, Vector3.zero, player.Flourishing?.105f:.3f); player.trail.Clear(); }
             // in the lake the hero sinks a little (up to 18 cm in the middle; the feet and shins are under the surface)
             {
                 float want = loc.WaterSinkW(pos);

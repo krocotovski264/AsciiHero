@@ -80,7 +80,7 @@ namespace AsciiHero
         void ResetActions()
         {
             if(Cutting) Signal(HeroMarker.Hitbox_End);
-            flourishTime=flourishWeight=flourishSample=flourishRoll=0;
+            flourishTime=flourishWeight=flourishSample=flourishRoll=pivotYaw=pivotStep=0;
             ++actionEpoch; cast=default; aimDirection=Vector2.zero;
             hitAge=landingAge=10; leapT=-1;
             dead=falling=heavyHit=guardHeld=atkHeld=false;
@@ -173,7 +173,7 @@ namespace AsciiHero
             if(heroActions && before!=after) Signal(after?HeroMarker.Hitbox_Start:HeroMarker.Hitbox_End);
             if(time>0)
             {
-                if(!Flourishing) flourishRoll=0;
+                if(!Flourishing) flourishRoll=nextWhirlTrail=0;
                 flourishSample=time;
             }
             flourishTime=time;
@@ -246,57 +246,65 @@ namespace AsciiHero
                 sample-(int)sample);
         }
 
-        // Two sweeps per loop. Wrist offsets are relative to the moving sword shoulder.
-        // Leave the hips and feet to locomotion, including while changing direction.
-        static readonly Vector3[] handLoop={
-            V(-.09f,.04f,.36f), V(.05f,.08f,.42f), V(.19f,-.04f,.46f), V(.26f,-.20f,.38f),
-            V(.29f,-.32f,.21f), V(.27f,-.38f,.01f), V(.18f,-.36f,-.15f), V(.04f,-.32f,-.25f),
-            V(-.13f,-.30f,-.26f), V(-.06f,-.29f,-.26f), V(.13f,-.30f,-.19f), V(.26f,-.34f,-.04f),
-            V(.27f,-.29f,.19f), V(.15f,-.22f,.39f), V(-.03f,-.15f,.45f), V(-.16f,-.06f,.38f)
-        };
-        static readonly Vector3[] edgeLoop={
-            V(.78f,.62f,.10f), V(.46f,.85f,.28f), V(.13f,.54f,.84f), V(.26f,-.19f,.95f),
-            V(.46f,-.82f,.35f), V(.50f,-.74f,-.48f), V(.15f,-.25f,-.95f), V(-.71f,.05f,-.70f),
-            V(-.92f,.38f,-.10f), V(-.46f,.77f,-.45f), V(.20f,.60f,-.77f), V(.72f,-.04f,-.69f),
-            V(.76f,-.62f,.19f), V(.09f,-.60f,.80f), V(-.64f,-.11f,.76f), V(.01f,.83f,.56f)
-        };
-        static Vector3 LoopSample(Vector3[] keys,float frame)
-        {
-            int i=(int)frame;
-            return CR(keys[(i+15)%16],keys[i%16],keys[(i+1)%16],keys[(i+2)%16],frame-i);
-        }
+        // Three times the original cadence, independent of damage and locomotion.
+        // Two crossed eights followed by a travelling pivot, six passes per 1.6 s.
+        float pivotYaw, pivotStep, nextWhirlTrail;
         void FlourishPose(float dt)
         {
+            pivotYaw=pivotStep=0;
             if(!Flourishing && flourishWeight<=0) return;
             if(!CanFlourish || Casting || Mounted || Attacking || Staggered) { flourishWeight=0;return; }
-            flourishWeight=Mathf.MoveTowards(flourishWeight,Flourishing?1:0,dt/.14f);
+            flourishWeight=Mathf.MoveTowards(flourishWeight,Flourishing?1:0,dt/(Flourishing?.085f:.17f));
             float w=Sm(flourishWeight);
-            float frame=flourishSample*(8f/Defence.Sweep);
-            float phase=frame*Mathf.PI/8;
+            float beat=flourishSample*(3f/Defence.Sweep);
+            float pass=beat%6;
+            float turn=Legs==2 ? Sm((pass-4)*.5f) : 0;
+            float arc=turn*2*Mathf.PI;
+            float phase=(Legs==2 ? Mathf.Min(pass,4) : beat)*Mathf.PI;
+            float across=Mathf.Cos(phase), sweep=Mathf.Sin(phase);
+            float crossHeight=Mathf.Sin(2*phase);
+            float second=Mathf.Sin(phase*.5f);
             float side=SwordInLeft?-1:1;
             var root=ch.go.transform;
             var trunk=SabreTrack(flourishSample,0);
             var hand=SabreTrack(flourishSample,1);
             var elbow=SabreTrack(flourishSample,2);
             var support=SabreTrack(flourishSample,3);
-            float twist=side*(.56f*(trunk.x+.48f)-.53f*Mathf.Cos(phase-.40f));
-            TwistRight(twist*w);
-            Rot("head",Vector3.up,-twist*.42f*w);
-            Rot("spine03",root.forward,side*(trunk.y+.065f*Mathf.Sin(phase))*w);
-            Rot("spine05",root.right,(trunk.z+.055f*Mathf.Sin(phase*2-.45f))*w);
-            var grip=LoopSample(handLoop,frame);
-            // Meshy supplies the cross-body catch. Ease into the authored clearance
-            // arc as the hilt travels behind the belt, beyond the captured reach.
-            float front=Sm(Mathf.InverseLerp(.12f,.38f,grip.z));
-            grip+=Vector3.Scale(hand-V(-.13f,0,.33f),V(.45f,.6f,.32f))*front;
-            grip=Vector3.ClampMagnitude(grip,.48f);
-            var blade=LoopSample(edgeLoop,frame);
-            grip.x*=side; blade.x*=side;
+            // Rotate the rig, never the navigation transform or camera. Fade from
+            // the nearest equivalent angle on release, even halfway through a turn.
+            pivotYaw=Mathf.DeltaAngle(0,side*360*turn)*w;
+            pivotStep=side*Mathf.Sin(arc)*w;
+            float load=.5f-.5f*Mathf.Cos(arc);
             float scale=H.height*ch.model.lossyScale.y/1.8f;
-            var basis=Quaternion.AngleAxis(twist*Mathf.Rad2Deg,Vector3.up)*root.rotation;
+            var pivot=Quaternion.AngleAxis(pivotYaw,Vector3.up);
+            var facing=pivot*root.rotation;
+            if(Legs==2)
+            {
+                H.root.rotation=pivot*H.root.rotation;
+                H.root.position+=facing*Vector3.right*(.072f*pivotStep*scale);
+                H.root.position-=Vector3.up*((.038f+.048f*load+.024f*sweep*sweep)*scale*w);
+            }
+            float twist=side*(.28f*(trunk.x+.48f)-.15f+.56f*across-.13f*sweep+.19f*Mathf.Sin(arc));
+            TwistRight(twist*w);
+            Rot("head",Vector3.up,(-twist*.38f+side*.31f*Mathf.Sin(arc))*w);
+            Rot("spine03",facing*Vector3.forward,side*(trunk.y+.095f*sweep-.09f*load)*w);
+            Rot("spine05",facing*Vector3.right,(trunk.z+.064f+.12f*load-.043f*second)*w);
+
+            // Cross the sternum with the hilt. The tip traces both lobes, rising
+            // out of the low cut and dropping through the opposite high guard.
+            var grip=V(-.075f+.245f*across,
+                -.105f+.106f*crossHeight+.085f*second-.12f*load,
+                .395f-.132f*across*across+.04f*sweep+.07f*load);
+            grip+=Vector3.Scale(hand-V(-.13f,0,.33f),V(.19f,.32f,.22f));
+            grip=Vector3.ClampMagnitude(grip,.48f);
+            var blade=V(.74f*across+.09f*sweep,
+                .58f*crossHeight+.17f*second-.27f*Mathf.Sin(arc),
+                .98f-.55f*across*across+.15f*load);
+            grip.x*=side; blade.x*=side;
+            var basis=Quaternion.AngleAxis(twist*w*Mathf.Rad2Deg,Vector3.up)*facing;
             var shoulder=H.Bone("upperarm01."+SwordSide);
-            // Keep the pole outside the hip when the wrist passes behind the back.
-            var pole=Vector3.Lerp(V(side,-.28f,-1),V(side*(.68f+elbow.x*3),elbow.y*5,-.68f),front);
+            // Keep the sword elbow outside and lead the return with the shoulder.
+            var pole=V(side*(.86f+elbow.x*2),elbow.y*4-.32f,-.58f);
             ArmIK(SwordSide,shoulder.position+basis*grip*scale,w,true,basis*pole);
             // Turn the forearm with the grip before applying the final wrist alignment.
             var forearm=H.Bone("lowerarm01."+SwordSide);
@@ -307,22 +315,23 @@ namespace AsciiHero
                 Vector3.ProjectOnPlane(desired,axis),axis);
             // Avoid changing pronation by 140 degrees when SignedAngle wraps at 180.
             float targetRoll=70f*Mathf.Sin(roll*Mathf.Deg2Rad);
-            flourishRoll=Mathf.MoveTowards(flourishRoll,targetRoll,dt*490);
+            flourishRoll=Mathf.MoveTowards(flourishRoll,targetRoll,dt*920);
             forearm.rotation=Quaternion.AngleAxis(flourishRoll*w,axis)*forearm.rotation;
             BladeW(desired,w);
             if(limbs[SwordInLeft?2:1])
             {
                 string free=SwordInLeft?"R":"L";
                 var other=H.Bone("upperarm01."+free);
-                support.x=side*Mathf.Clamp(support.x,-.06f,.145f);
-                support.z=Mathf.Clamp(support.z,.16f,.28f)-.065f*front;
-                support.y+=.035f*Mathf.Sin(phase-.4f);
+                support.x=side*(Mathf.Clamp(support.x,-.06f,.11f)-.18f*load);
+                support.z=Mathf.Clamp(support.z,.15f,.23f)-.105f*(1-across)*.5f-.27f*load;
+                support.y-=.08f*(1-across)+.055f*sweep;
                 ArmIK(free,other.position+basis*support*scale,w,true,basis*V(-side*.6f,-1,-.45f));
             }
-            if(playerControlled && Flourishing && Cutting)
+            if(playerControlled && Flourishing && w>.5f && flourishSample>=nextWhirlTrail)
             {
-                trail.Add(ch.weapon.TransformPoint(0,.8f,0));
-                trail.Add(ch.weapon.TransformPoint(0,.48f,0));
+                nextWhirlTrail=flourishSample+1f/60f;
+                float tip=ch.cfg.weapon=="axe"?.42f:ch.cfg.weapon=="spear"?1.05f:.8f;
+                trail.Add(ch.weapon.TransformPoint(0,tip,0));
             }
         }
 
