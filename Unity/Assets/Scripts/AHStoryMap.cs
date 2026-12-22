@@ -857,6 +857,156 @@ namespace AsciiHero
             if (caps != null) caps.Add(cap.GetComponent<Renderer>());
         }
         static readonly string[] BONES = { "b_femur", "b_humerus", "b_tibia", "b_rib", "b_rib", "b_pelvis", "b_jaw" };
+        // Dress the authored opening map after gameplay objects, pools and collision
+        // have been placed. All additional props are walk-over details or wall relief.
+        System.Collections.IEnumerator AwakeningDecor(Mats mats)
+        {
+            var parent=root.transform;
+            bool Clear(Vector2 p,float radius)
+            {
+                if(BiomeAt(p)!="cave" || WallDist(p)<radius || !Free(p,radius)) return false;
+                foreach(var arena in myCircles)
+                    if(Vector2.Distance(p,arena.c)<arena.r-2.5f) return false;
+                foreach(var prop in map.layoutProps)
+                    if(prop.kind!="puddle" && Vector2.Distance(p,prop.rect.center)<1.8f) return false;
+                foreach(var mud in muds) if(PoolK(mud,p.x,p.y)<1.15f) return false;
+                return true;
+            }
+
+            // Follow the actual shore, including the hand-drawn pools near the spawn.
+            int lights=0;
+            var flies=new List<Vector3>();
+            var seeds=new List<Vector2>();
+            foreach(var pool in pools)
+            {
+                if(Slicer.Due) yield return null;
+                float start=Rr(0,6.28f);
+                int banks=0;
+                for(int i=0;i<12 && banks<2;i++)
+                {
+                    float a=start+i*2.4f;
+                    var p=pool.c+new Vector2(Mathf.Cos(a+pool.ang),Mathf.Sin(a+pool.ang))*
+                        (Mathf.Max(pool.rx,pool.ry)+.37f);
+                    if(!Clear(p,.35f)) continue;
+                    Moss(parent,mats,p,Rr(.26f,.42f),.005f);
+                    if(banks++!=0) continue;
+                    bool glow=lights<4;
+                    var group=glow ? new GlowC { ph=Rr(0,6.28f),baseI=.48f } : null;
+                    for(int j=0;j<4;j++)
+                    {
+                        var q=p+new Vector2(Rr(-.19f,.19f),Rr(-.18f,.18f));
+                        if(Clear(q,.1f)) Mushroom(parent,mats,q,Rr(.92f,1.58f),glow,group?.caps);
+                    }
+                    if(group==null || group.caps.Count==0) continue;
+                    var lamp=new GameObject("BankGlow").transform;
+                    lamp.SetParent(parent,false); lamp.localPosition=L3(p,.38f);
+                    group.l=lamp.gameObject.AddComponent<Light>();
+                    group.l.type=LightType.Point; group.l.range=2.3f;
+                    group.l.color=new Color(.32f,.92f,.77f); group.l.intensity=group.baseI;
+                    glowsC.Add(group); lights++;
+                    for(int j=0;j<8;j++)
+                    {
+                        var q=Vector2.Lerp(pool.c,p,Rr(.1f,.95f))+new Vector2(Rr(-.4f,.4f),Rr(-.4f,.4f));
+                        if(!Walk(q)) continue;
+                        flies.Add(L3(q,Rr(.25f,1.15f))); seeds.Add(new Vector2(0,Rr(0,1)));
+                    }
+                }
+            }
+            if(flies.Count>0) GlyphLayer.MakeMotes(parent,Vector3.zero,Quaternion.identity,Vector3.one,
+                flies,seeds,1,new Color(.78f,1,.46f)*1.25f,new Vector4(.04f,0,0,.32f));
+
+            // Fixed landmarks in campaign map metres. Search locally if a seeded
+            // boulder or puddle already occupies the preferred position.
+            var sites=new (float x,float y,string kind)[] {
+                (3.6f,8.6f,"miner"), (9.9f,14.9f,"bones"), (14.1f,5.6f,"torch"), (17.9f,12.9f,"rock"),
+                (24.9f,8.6f,"rock"), (30.4f,9.4f,"bones"), (32.1f,14.4f,"torch"), (34.9f,23.4f,"miner"),
+                (40.6f,20.9f,"rock"), (45.9f,15.6f,"bones"), (49.6f,9.4f,"rock"), (42.4f,5.1f,"bones"),
+                (52.9f,17.9f,"torch"), (44.1f,29.4f,"rock"), (49.9f,35.9f,"bones"), (54.6f,29.6f,"rock"),
+                (62.1f,35.4f,"miner"), (68.4f,28.1f,"bones"), (64.1f,45.6f,"rock"),
+                (72.9f,49.6f,"bones"), (85.1f,45.1f,"rock"), (83.6f,29.4f,"bones")
+            };
+            var rubble=Cave.CaveMesh("stone",new Vector3(.27f,.22f,.33f));
+            var remains=new Dictionary<string,Mesh>();
+            foreach(var site in sites)
+            {
+                if(Slicer.Due) yield return null;
+                var centre=new Vector2(site.x,site.y);
+                for(int i=0;i<32;i++)
+                {
+                    var p=centre+new Vector2(Mathf.Cos(i*2.4f),Mathf.Sin(i*2.4f))*(i*.055f);
+                    if(!Clear(p,.52f) || WallDist(p)>1.65f) continue;
+                    var wall=WallDir(p);
+                    if(wall==Vector2.zero) continue;
+                    var along=new Vector2(-wall.y,wall.x);
+                    bool bones=site.kind=="bones" || site.kind=="miner";
+                    if(site.kind=="miner")
+                    {
+                        var handle=p+along*.48f;
+                        if(Clear(handle,.24f) && Clear(handle+along*.86f,.29f))
+                            MinerPick(parent,mats,handle,Quaternion.LookRotation(L3(along)));
+                        else if(Clear(p-along*.48f,.24f) && Clear(p-along*1.34f,.29f))
+                            MinerPick(parent,mats,p-along*.48f,Quaternion.LookRotation(L3(-along)));
+                    }
+                    if(site.kind=="torch") OldTorch(parent,mats,p);
+                    var foot=p+wall*(SdfAt(p.x,p.y)-.32f);
+                    if(Clear(foot,.12f)) Moss(parent,mats,foot,.43f,.005f);
+                    // The sitting scan extends forward from the hips. The curled
+                    // scan is centred, with its long axis parallel to the rock.
+                    if(bones)
+                    {
+                        bool seated=site.kind=="miner";
+                        var at=seated ? foot : p;
+                        var axis=seated ? -wall : along;
+                        if(Clear(at,.24f) && Clear(at+axis*(seated?.87f:.68f),.28f) &&
+                            (seated || Clear(at-axis*.68f,.28f)))
+                        {
+                            string pose=seated?"anat_sit":"anat_curl";
+                            if(!remains.TryGetValue(pose,out var body))
+                                remains[pose]=body=Cave.CaveMesh(pose,Vector3.one*.91f);
+                            MeshGen.Obj(body,mats["BONE"],parent,L3(at,-.012f),
+                                Quaternion.LookRotation(L3(axis)),false,"CaveRemains");
+                        }
+                    }
+                    for(int j=-3;j<=3;j++)
+                    {
+                        if(j==0) continue;
+                        var q=p+along*(j*.32f)+wall*Rr(-.16f,.3f);
+                        if(!Clear(q,.21f)) continue;
+                        var rot=Quaternion.Euler(0,Rr(0,360),0);
+                        if(bones && j%3!=0)
+                        {
+                            string bone=BONES[rnd.Next(BONES.Length)];
+                            if(!remains.TryGetValue(bone,out var mesh))
+                                remains[bone]=mesh=Cave.CaveMesh(bone,Vector3.one);
+                            MeshGen.Obj(mesh,mats["BONE"],parent,L3(q,-.005f),rot,false,"LooseBone");
+                        }
+                        else
+                        {
+                            var stone=MeshGen.Obj(rubble,mats[j>0?"ROCK":"WETROCK"],parent,L3(q,-.025f),rot,true,"Scree");
+                            stone.transform.localScale=Vector3.one*Rr(.55f,1.28f);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        void OldTorch(Transform T,Mats mats,Vector2 p)
+        {
+            var t = new GameObject("OldTorch").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.05f);
+            t.localRotation = Quaternion.Euler(0, Rr(0, 360), 0) * Quaternion.Euler(Rr(0, 1) < 0.5f ? Rr(55, 70) : 86, 0, 0);
+            MeshGen.Obj(Cave.CaveMesh("torch_stick", Vector3.one * 0.55f), mats["WOOD"], t, new Vector3(0, 0.22f, 0), Quaternion.identity, true, "TorchStick");
+            MeshGen.Obj(Cave.CaveMesh("torch_head", Vector3.one * 0.55f), mats["DARK"], t, new Vector3(0, 0.22f, 0), Quaternion.identity, true, "TorchHead");
+        }
+
+        void MinerPick(Transform T,Mats mats,Vector2 p,Quaternion? heading=null)
+        {
+            var t = new GameObject("Pickaxe").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.03f);
+            t.localRotation = (heading ?? Quaternion.Euler(0, Rr(0, 360), 0)) * Quaternion.Euler(88, 0, 0);
+            MeshGen.Obj(Cave.CaveMesh("pick_handle", Vector3.one * 0.8f), mats["WOOD"], t, Vector3.zero, Quaternion.identity, true, "Handle");
+            MeshGen.Obj(Cave.CaveMesh("pick_head", Vector3.one * 0.8f), mats["STEEL"], t, Vector3.zero, Quaternion.identity, true, "Pick");
+        }
+
         System.Collections.IEnumerator Decor(Mats mats)
         {
             var T = root.transform;
@@ -868,6 +1018,13 @@ namespace AsciiHero
             {
                 // puddles first (the rest keeps off them): in the open, a drop falling into each now and then
                 var dpts = new List<Vector3>(); var dsd = new List<Vector2>();
+                // Campaign puddles already schedule ripples. Match the visible drops to those phases.
+                bool awakening=region=="rat_cave" && map.authoredLayout && map.ratMaze==null;
+                if(awakening) foreach(var drop in drips)
+                {
+                    dpts.Add(L3(new Vector2(drop.x,drop.y),WATER_Y));
+                    dsd.Add(new Vector2(drop.z,.5f));
+                }
                 if(map.ratMaze!=null) WetChambers(mats,dpts,dsd);
                 for (int k = 0, n = Mathf.RoundToInt(cave / 100); k < n; k++)
                 {
@@ -953,19 +1110,13 @@ namespace AsciiHero
                 {
                     if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.3f, 99, 0.2f, out p)) continue;
-                    var t = new GameObject("OldTorch").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.05f);
-                    t.localRotation = Quaternion.Euler(0, Rr(0, 360), 0) * Quaternion.Euler(Rr(0, 1) < 0.5f ? Rr(55, 70) : 86, 0, 0);
-                    MeshGen.Obj(Cave.CaveMesh("torch_stick", Vector3.one * 0.55f), mats["WOOD"], t, new Vector3(0, 0.22f, 0), Quaternion.identity, true, "TorchStick");
-                    MeshGen.Obj(Cave.CaveMesh("torch_head", Vector3.one * 0.55f), mats["DARK"], t, new Vector3(0, 0.22f, 0), Quaternion.identity, true, "TorchHead");
+                    OldTorch(T,mats,p);
                 }
                 for (int k = 0, n = Mathf.RoundToInt(cave / 600); k < n; k++)
                 {
                     if(Slicer.Due) yield return null;
                     if (!Spot("cave", 0.3f, 99, 0.2f, out p)) continue;
-                    var t = new GameObject("Pickaxe").transform; t.SetParent(T, false); t.localPosition = L3(p, 0.03f);
-                    t.localRotation = Quaternion.Euler(0, Rr(0, 360), 0) * Quaternion.Euler(88, 0, 0);
-                    MeshGen.Obj(Cave.CaveMesh("pick_handle", Vector3.one * 0.8f), mats["WOOD"], t, Vector3.zero, Quaternion.identity, true, "Handle");
-                    MeshGen.Obj(Cave.CaveMesh("pick_head", Vector3.one * 0.8f), mats["STEEL"], t, Vector3.zero, Quaternion.identity, true, "Pick");
+                    MinerPick(T,mats,p);
                 }
                 // light through the rock: shafts from breaks in the vault, beams from cracks in the walls
                 for (int k = 0, n = Mathf.Max(1, Mathf.RoundToInt(cave / 420)); k < n; k++)
@@ -1023,6 +1174,7 @@ namespace AsciiHero
                     for (int i = 0; i < 18; i++) { var q = p + new Vector2(Rr(-3, 3), Rr(-3, 3)); if (!Walk(q)) continue; pts.Add(L3(q, Rr(0.3f, 1.7f))); sd.Add(new Vector2(0, Rr(0, 1))); }
                     if (pts.Count > 0) GlyphLayer.MakeMotes(T, Vector3.zero, Quaternion.identity, Vector3.one, pts, sd, 1, new Color(0.8f, 1f, 0.4f) * 1.3f, new Vector4(0.045f, 0, 0, 0.45f));
                 }
+                if(awakening) yield return AwakeningDecor(mats);
             }
             if (outdoor && meadow > 1 && !map.authoredLayout) Outdoor(mats);
             // in an inn: tables, benches, barrels, warm lights
