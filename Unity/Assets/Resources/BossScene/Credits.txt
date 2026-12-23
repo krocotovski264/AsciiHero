@@ -7,3 +7,12 @@ Sting.wav — original synthesized brass and percussion cue for this scene. No s
 
 Yorick.wav — original nonsense syllables, synthesized with the Windows Pavel voice and processed for Yorick.
 Portal.wav — timed mix of AsciiHero stone footsteps, armour, swing, stone impact, bash and wind effects. See Sounds/CREDITS.txt.
+
+Q-001 / Awakening
+Sounds/awakeningDeep.ogg — stereo mix of the original Awakening.wav and Kenney
+(www.kenney.nl), CC0 1.0, via https://github.com/series-ai/jam-ready-assets/tree/88e1f81fe021d31420d606c5a38f99aeaa79a151
+  kenney-foley-sounds: Helmet/pickup2, Helmet/setDown1, Rocks/stoneDrag2
+  kenney-impact-sounds: impactMetal_heavy_002, footstep_concrete_003, impactBell_heavy_000
+  kenney-sci-fi-sounds: lowFrequency_explosion_000, spaceEngineLow_000
+  kenney-rpg-audio: bookFlip1, bookFlip3, clothBelt, handleSmallLeather
+Time-stretched, pitched, filtered, spatialized and mixed with short cave reflections.
