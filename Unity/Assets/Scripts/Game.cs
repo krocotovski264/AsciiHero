@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.105";
+        public const string VERSION = "0.1.106";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1577,6 +1577,7 @@ namespace AsciiHero
         void OnApplicationQuit() { if (lan!=null) LanClose(false); }
         void OnDestroy()
         {
+            if (opening != null) CloseOpening(false);
             LanResetUpdate();
             lan?.Dispose();
             if (ascii != null) ascii.Dispose();
@@ -1601,6 +1602,13 @@ namespace AsciiHero
             LanUpdateTick();
             LanGameTick(dt);
             if (loadBusy || LanHandoffBusy) { ResetCommands(); ResetMagicView(); return; }
+            if (opening != null)
+            {
+                foreach (var touch in InputHub.ended)
+                    if (!touch.cancelled && (touch.pos-touch.start).magnitude < 40*k) taps.Add(touch.pos);
+                if (InputHub.Key("Back")) openingSkip = true;
+                return;
+            }
             if (PortalActive)
             {
                 foreach (var touch in InputHub.ended)
@@ -2450,6 +2458,11 @@ namespace AsciiHero
             if (!ready || ascii == null) { if (texWhite != null) SmokeLayerPrepare(); return; }      // (the loading bar's smoke)
             k = Mathf.Max(0.5f, Mathf.Min(Screen.height / 390f, Screen.width / 844f));
             safe = Screen.safeArea; safe.y = Screen.height - safe.yMax;   // to GUI coordinates
+            if (opening != null && !loadBusy)
+            {
+                OpeningFrame();
+                if (opening != null) return;
+            }
             var vr = ViewRect(); float W0 = Screen.width;
             float dp = Screen.dpi > 0 ? Mathf.Clamp(Screen.dpi / 160f, 1f, 4f) : Mathf.Max(1f, k);
             float wcss = vr.width / dp;
@@ -2746,6 +2759,7 @@ namespace AsciiHero
             uiRects.Clear();
             float W = Screen.width, H = Screen.height;
             if (LogHub.errors > seenErrors) { seenErrors = LogHub.errors; if (setDev) consoleOpen = true; }
+            if (opening != null && !loadBusy) { OpeningGui(W,H); FinishGui(); return; }
             if (film!=null) { FilmGUI(W,H); FinishGui(); return; }
             if (introOn || introPending) { IntroGUI(W, H); FinishGui(); return; }      // (right after Unity's splash: black, then the intro)
             if (!ready || ascii == null) { if (Cine) { FinishGui(); return; } LoadingScreen(W, H); ConsoleUI(W, H, true); FinishGui(); return; }

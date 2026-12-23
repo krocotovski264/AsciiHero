@@ -64,17 +64,8 @@ namespace AsciiHero
         void UpdateAwakening()
         {
             if (!AwakeningCave || LanGuestOnly || hp <= 0 || sDir != null || QuestModal || sHasSkull) return;
-            if (!sFlags.Contains("q001_letter"))
-            {
-                // A save made at the start of the letter scene may precede the choice.
-                if (!sDone.Contains("boss_intro") && !sDone.Contains("yorick_call") && !sFlags.Contains("letter_read"))
-                {
-                    sDone.Remove("letter");
-                    Play("letter");
-                    return;
-                }
-                sFlags.Add("q001_letter");
-            }
+            // Older saves can still be waiting at the removed letter prompt.
+            if (!sFlags.Contains("q001_letter")) PocketLetter();
             if (!sFlags.Contains("q001_guards") && (sDone.Contains("boss_intro") || AwakeningGuards.All(QuestDead)))
             {
                 sFlags.Add("q001_guards");

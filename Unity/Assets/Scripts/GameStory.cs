@@ -177,11 +177,7 @@ namespace AsciiHero
             bool first = !sDone.Contains("wake");
             if (first && newCharacter) RestoreBody();
             StoryGo(location, location.SpawnW, Mathf.PI * 0.5f);
-            if (first)
-            {
-                sDone.Add("wake");
-                Play("letter");
-            }
+            if (first) BeginOpening();
         }
 
         StoryLocation sLast; Vector3 sLastPos; float sLastHeading; float visT;
@@ -276,6 +272,7 @@ namespace AsciiHero
         }
         void StoryHide()
         {
+            if (opening != null) CloseOpening(false);
             CancelPortal();
             QuestClose();
             EndFishing();
@@ -1944,12 +1941,7 @@ namespace AsciiHero
             bool finishPortal = sDir == chiefScene;
             string id = sDir.s.id; sDir = null; autoAfterScene = true;
             if (finishPortal) FinishPortal();
-            if (id == "letter")
-            {
-                sFlags.Add("q001_letter");
-                inventory.Add("Записка из Крысиной пещеры");
-                Play("yorick_call");
-            }
+            if (id == "letter") PocketLetter();
             if (queue.Count > 0) { var n = queue.Dequeue(); sDone.Remove(n); Play(n); }
         }
         void Act(string a)
@@ -2070,12 +2062,12 @@ namespace AsciiHero
         Rect DialogueBox(string who, string message, int shown, bool choice = false)
         {
             bool named = !string.IsNullOrEmpty(who);
-            float width = PortalSpeaking ? Mathf.Min(550*k, safe.width - 32*k) : Mathf.Min(440*k, safe.width - 410*k);
+            float width = (PortalSpeaking || openingTalk) ? Mathf.Min(550*k, safe.width - 32*k) : Mathf.Min(440*k, safe.width - 410*k);
             bool raised = width < 300*k;
             if (raised) width = Mathf.Min(440*k, safe.width - 24*k);
             float bottom = safe.yMax - (raised ? 182 : magicBanner != null ? 76 : 54)*k;
             if (choice) bottom = safe.yMax - 235*k;
-            if (PortalSpeaking) bottom = safe.yMax - 30*k;
+            if (PortalSpeaking || openingTalk) bottom = safe.yMax - 30*k;
             float column = named ? 84*k : 0;
             float tw = width - column - 24*k;
             float th = sSub.CalcHeight(new GUIContent(message), tw);
@@ -2100,7 +2092,7 @@ namespace AsciiHero
             }
             string visible = shown >= message.Length ? message : message.Substring(0,shown);
             GUI.Label(new Rect(box.x+column+12*k, box.center.y-th/2, tw, th+2*k), visible, sSub);
-            if (!choice) EchoDialogue(ViewRect(), who, visible);
+            if (!choice && !openingTalk) EchoDialogue(ViewRect(), who, visible);
             return box;
         }
         void StoryGUI(float W, float H)
@@ -2115,6 +2107,14 @@ namespace AsciiHero
                 sBark = new GUIStyle(sSub) { fontSize = Mathf.RoundToInt(12 * k), alignment = TextAnchor.LowerCenter }; sBark.normal.textColor = new Color(1f, 0.92f, 0.7f);
             }
             var vr = ViewRect();
+            if (openingTalk)
+            {
+                float elapsed = openingTime - 17.9f;
+                const string call = "Эй, эй, ржавый. Да, ты. Помоги!";
+                DialogueBox("Ёрик", call, elapsed < .35f ? 3 : elapsed < .74f ? 7 :
+                    elapsed < 1.38f ? 15 : elapsed < 2.12f ? 23 : call.Length);
+                return;
+            }
             // the black bars
             if (letter > 0) { float bh = H * 0.11f * Mathf.SmoothStep(0, 1, letter); Fill(new Rect(0, 0, W, bh), Color.black); Fill(new Rect(0, H - bh, W, bh), Color.black); }
             // T0 calls belong only to their source, even during another dialogue.
@@ -2434,7 +2434,7 @@ namespace AsciiHero
             SizePortrait(ratAscii);
         }
         string portraitWho;
-        void SkullCam(bool on, float cellPx)
+        void SkullCam(bool on, float cellPx, bool forcePortrait = false)
         {
             string who = world && story && !invOpen ? Speaker() : null;
             bool rat = who == "Босс" || who == "Крысолюд", yorick = who == "Ёрик" || who == "Череп";
@@ -2448,7 +2448,7 @@ namespace AsciiHero
             var head = actor?.human?.Bone("head");
             bool speaking = yorick || head != null;
             portraitWho = speaking ? who : null;
-            if (!speaking && (!on || !sHasSkull)) { if (skullAscii != null) skullAscii.SetEnabled(false); if (skullRig != null && skullRig.activeSelf) skullRig.SetActive(false); return; }
+            if (!forcePortrait && !speaking && (!on || !sHasSkull)) { if (skullAscii != null) skullAscii.SetEnabled(false); if (skullRig != null && skullRig.activeSelf) skullRig.SetActive(false); return; }
             if (skullRig == null)
             {
                 skullRig = new GameObject("YorickRig"); skullRig.transform.position = SKULL_AT;
