@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.108";
+        public const string VERSION = "0.1.109";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1586,6 +1586,7 @@ namespace AsciiHero
             if (mapTex != null) Destroy(mapTex);
             if (mapMat != null) Destroy(mapMat);
             if (magicInk != null) Destroy(magicInk);
+            if (fishInk != null) Destroy(fishInk);
             magicFx?.Dispose();
         }
         void ShowToast(string t) { toast = t; toastT = 2.6f; }

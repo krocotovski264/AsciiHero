@@ -256,33 +256,47 @@ namespace AsciiHero
             fish.Move(p,forward,dt,tempo);
         }
 
-        // The ASCII surface replaces the underwater colour buffer. Project the
-        // live spine after that pass, with a translucent flank and broken scales.
-        // The same mesh strip follows the line above water during landing.
-        readonly Vector2[] fishPixels=new Vector2[FishLinks+1],fishNormal=new Vector2[FishLinks+1];
+        // Water replaces the underwater colour buffer. Stamp the same atlas as
+        // AHAscii after compositing, following the live spine even during landing.
+        Material fishInk;
+        readonly Vector2[] fishPixels=new Vector2[FishLinks+1];
+        readonly float[] fishArc=new float[FishLinks+1];
         static readonly float[] fishProfile={.26f,.61f,.84f,.97f,1,.97f,.9f,.78f,.62f,.44f,.31f,.23f,.16f,.09f,.04f};
         static readonly Color[] fishSilver={
             new Color(.86f,.91f,.93f), new Color(.71f,.82f,.42f), new Color(.69f,.72f,.28f),
             new Color(.54f,.75f,.49f), new Color(1,.73f,.23f), new Color(.35f,1,.79f)
         };
-        static void FishTri(Vector2 a,Vector2 b,Vector2 c,Color tint)
+        // Atlas coordinates from the top left. Keep letters upright as the fish turns.
+        static void FishGlyph(Vector2 p,float cell,int row,int col,Color tint)
         {
-            MagicVertex(a,tint); MagicVertex(b,tint); MagicVertex(c,tint);
+            float x=cell*.52f,y=cell*.76f;
+            GL.TexCoord2(col+.03f,row+.97f); MagicVertex(new Vector2(p.x-x,p.y-y),tint);
+            GL.TexCoord2(col+.97f,row+.97f); MagicVertex(new Vector2(p.x+x,p.y-y),tint);
+            GL.TexCoord2(col+.97f,row+.03f); MagicVertex(new Vector2(p.x+x,p.y+y),tint);
+            GL.TexCoord2(col+.03f,row+.03f); MagicVertex(new Vector2(p.x-x,p.y+y),tint);
         }
+
+        static void FishStroke(Vector2 point,Vector2 direction,float cell,Color tint)
+        {
+            float x=Mathf.Abs(direction.x),y=Mathf.Abs(direction.y);
+            int col=x>2*y?1:y>2*x?0:direction.x*direction.y>0?2:3;
+            FishGlyph(point,cell,12,col,tint);
+        }
+
         void DrawLakeFish()
         {
             if(lakeArea==null || lakeArea!=loc || sceneCam==null ||
                 !(loc is Forest || loc is StoryLocation lake && (lake.region=="lake_west" || lake.region=="lake_east"))) return;
-            if(magicInk==null)
+            if(fishInk==null)
             {
-                var shader=Resources.Load<Shader>("Shaders/ArmourMagic");
+                var shader=Resources.Load<Shader>("Shaders/AsciiFish");
                 if(shader==null) return;
-                magicInk=new Material(shader);
+                fishInk=new Material(shader);
             }
-            if(!magicInk.SetPass(0)) return;
+            if(!fishInk.SetPass(0)) return;
             GL.PushMatrix();
             GL.LoadPixelMatrix(0,Screen.width,0,Screen.height);
-            GL.Begin(GL.TRIANGLES);
+            GL.Begin(GL.QUADS);
             try
             {
                 foreach(var fish in shoal) if(fish!=null && fish!=hooked) DrawSwimmer(fish,false);
@@ -304,65 +318,80 @@ namespace AsciiHero
             float alpha=selected?.86f+.14f*air:Mathf.Lerp(.70f,.32f,
                 Mathf.InverseLerp(.06f,.22f,loc.origin.y+loc.WaterY-head.y))*Mathf.Clamp01(f.age*2);
             int kind=f.species;
-            float size=Screen.height*f.length/(2*view.z*Mathf.Tan(sceneCam.fieldOfView*Mathf.Deg2Rad*.5f));
-            var p=fishPixels; var n=fishNormal;
-            for(int j=0;j<=FishLinks;j++) p[j]=ProjectSpell(f.spine[j]);
-            float width=Mathf.Max(1.65f,size*(kind==3?.069f:kind==5?.081f:kind==4?.126f:.105f));
-            for(int j=0;j<=FishLinks;j++)
+            var p=fishPixels;
+            p[0]=ProjectSpell(head);
+            for(int j=1;j<=FishLinks;j++)
             {
-                var d=(p[Mathf.Min(FishLinks,j+1)]-p[Mathf.Max(0,j-1)]).normalized;
-                n[j]=new Vector2(-d.y,d.x)*width;
+                p[j]=ProjectSpell(f.spine[j]);
+                fishArc[j]=fishArc[j-1]+Vector2.Distance(p[j-1],p[j]);
             }
-            var tint=Color.Lerp(new Color(.06f,.31f,.34f),fishSilver[kind],selected?.77f+.23f*air:.52f);
-            var dark=Opacity(Color.Lerp(tint,Color.black,.71f),alpha);
-            var light=Opacity(Color.Lerp(tint,Color.white,.29f),alpha);
-            var fin=Opacity(kind<2?new Color(.95f,.38f,.17f):tint,alpha*.82f);
-            if(kind==5) Flare(p[5],fishSilver[5],size*.34f,.45f);
-            if(air<1)
+            float length=fishArc[FishLinks];
+            if(length<1) return;
+            // Keep a stable number of characters per fish. Resampling by projected
+            // distance prevents bunching when a link points towards the camera.
+            int steps=Mathf.Clamp(Mathf.RoundToInt(7+f.length*10),10,22);
+            float cell=Mathf.Max(length/steps,Mathf.Max(4.5f,Screen.height*.0056f));
+            float stretch=cell*steps/length;
+            float radius=steps*(kind==3?.069f:kind==5?.081f:kind==4?.126f:.105f);
+            var tint=Color.Lerp(new Color(.12f,.47f,.51f),fishSilver[kind],selected?.82f+.18f*air:.65f);
+            var back=Opacity(tint*.73f,alpha);
+            var flank=Opacity(tint,alpha);
+            var light=Opacity(Color.Lerp(tint,Color.white,.46f),alpha);
+            var fin=Opacity(kind<2?new Color(1,.54f,.25f):tint,alpha);
+            int link=1;
+            for(int i=0;i<=steps;i++)
             {
-                var shade=new Vector2(1,-width*.7f);
-                for(int j=1;j<=11;j++)
-                    Ribbon(p[j-1]+shade,p[j]+shade,new Color(.01f,.06f,.1f,.33f*alpha*(1-air)),2.35f*width*fishProfile[j]);
-            }
-            for(int sign=-1;sign<=1;sign+=2)
-            {
-                float fan=.33f+.16f*Mathf.Sin(f.beat*.7f+sign*.25f);
-                var wing=p[5]+sign*n[5]*(1.4f+fan);
-                FishTri(p[3]+n[3]*(sign*.57f),wing,p[6]+n[6]*(sign*.68f),fin);
-                if(kind==5)
+                float t=(float)i/steps;
+                float distance=t*length;
+                while(link<FishLinks && fishArc[link]<distance) link++;
+                float u=Mathf.InverseLerp(fishArc[link-1],fishArc[link],distance);
+                var center=p[0]+(Vector2.Lerp(p[link-1],p[link],u)-p[0])*stretch;
+                var axis=(p[Mathf.Min(link+1,FishLinks)]-p[Mathf.Max(0,link-2)]).normalized;
+                var side=new Vector2(-axis.y,axis.x);
+                if(i==0)
                 {
-                    Ribbon(wing,p[6]+sign*n[6]*2.2f,light,width*.4f);
-                    Ribbon(p[8],p[9]+sign*n[9]*1.65f,light,width*.55f);
+                    if(Mathf.Abs(axis.x)>.55f) FishGlyph(center,cell,12,axis.x>0?6:7,light);
+                    else FishGlyph(center,cell,2,6,light);
+                    continue;
                 }
-                else
+                if(kind!=5 && t>.78f)
                 {
-                    FishTri(p[7],p[9]+sign*n[9],p[9],fin);
-                    var tip=p[14]+n[14]*(sign*(.84f+fan));
-                    FishTri(p[10],tip,p[13],fin);
-                    Ribbon(p[11],tip,light,Mathf.Max(.65f,width*.12f));
+                    float fork=(t-.78f)/.22f;
+                    if(fork<.4f) FishStroke(center,axis,cell,flank);
+                    else for(int sign=-1;sign<=1;sign+=2)
+                    {
+                        var spread=side*sign*(1.15f+.22f*Mathf.Sin(f.beat));
+                        FishStroke(center+spread*(fork*cell),axis+spread*.72f,cell,i==steps?light:fin);
+                    }
+                    continue;
                 }
-            }
-            for(int j=(kind==5?14:11);j>0;j--)
-            {
-                var a=n[j-1]*fishProfile[j-1]; var b=n[j]*fishProfile[j];
-                var back=kind==1 && j%2==0?dark:Opacity(tint*.77f,alpha);
+                // Row 2 contains the scale ramp . , : ; - = + * x X # % & @
+                int scale=(i+(int)(f.pattern*4))%3;
+                if(i==1) FishGlyph(center,cell,0,10,Opacity(Color.white,alpha));
+                else FishGlyph(center,cell,2,t>.67f?6:kind==5?11:8+scale,light);
+                float index=t*FishLinks;
+                int j=(int)index;
+                float width=radius*Mathf.Lerp(fishProfile[j],fishProfile[Mathf.Min(j+1,FishLinks)],index-j);
+                bool paired=i==Mathf.RoundToInt(steps*.35f) || (kind==5 && i==Mathf.RoundToInt(steps*.64f));
                 for(int sign=-1;sign<=1;sign+=2)
                 {
-                    var color=sign==1?back:Opacity(tint,alpha);
-                    FishTri(p[j-1],p[j-1]+sign*a,p[j]+sign*b,color);
-                    FishTri(p[j-1],p[j]+sign*b,p[j],color);
-                }
-                if(j>2 && j<10)
-                {
-                    var glint=p[j]+b*(.27f+.21f*Mathf.Sin(j*3+f.pattern));
-                    if(kind==3 || kind==4 || kind==5) Flare(glint,light,width*.31f,alpha);
-                    else Ribbon(glint,glint-a*.48f,light,Mathf.Max(.7f,width*.14f));
+                    int rows=Mathf.RoundToInt(width);
+                    for(int k=1;k<=rows;k++)
+                    {
+                        bool stripe=kind==1 && i%3==0;
+                        int glyph=stripe?11:k<rows?9+scale:kind==3?7:5+scale;
+                        FishGlyph(center+side*(sign*k*cell),cell,2,glyph,stripe?back:sign>0?flank:light);
+                    }
+                    if(paired)
+                    {
+                        var dir=side*sign;
+                        float sweep=.36f*Mathf.Sin(f.beat*.7f+sign*.25f);
+                        var tip=center+(dir*(rows+1)+axis*sweep)*cell;
+                        FishStroke(tip,dir+axis*(.78f+sweep),cell,fin);
+                        if(kind==5) FishGlyph(tip+axis*cell,cell,2,7,light);
+                    }
                 }
             }
-            Ribbon(p[2]-n[2]*.63f,p[3],dark,Mathf.Max(.8f,width*.18f));
-            var eye=p[1]+n[1]*.32f;
-            Flare(eye,Color.black,Mathf.Max(1.65f,width*.44f),alpha);
-            Flare(eye,Color.white,Mathf.Max(.85f,width*.21f),alpha);
         }
     }
 }
