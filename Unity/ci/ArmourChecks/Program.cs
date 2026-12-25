@@ -337,3 +337,76 @@ foreach(float u in new[]{0,.249f,.25f,.45f,.649f,.65f,.98f})
     Check(HeroTiming.Allows(u,2,1)==(u>=.65f),"cross action");
 }
 Console.WriteLine("OK — cast timing, holds, release markers, 16 melee pairs and action priorities at 10–144 FPS");
+
+foreach(int fps in new[]{10,24,30,60,90,120,144})
+foreach(float length in new[]{.58f,.9f,1.22f})
+{
+    var foot = new FootContact();
+    float dt=1f/fps;
+    for(int i=0;i<=fps/2;i++)
+    {
+        float x=.18f*i*dt*length, z=-.12f*i*dt*length;
+        foot.Step(dt,i==0?1:.52f,0,length,ref x,ref z);
+        Check(Math.Abs(x)+Math.Abs(z)<.004f*length,$"slip {fps} {x} {z}");
+    }
+    for(int i=0;i<fps;i++)
+    {
+        float x=.15f,z=0;
+        foot.Step(dt,0,.2f,length,ref x,ref z);
+        if(i==fps-1) Check(x==.15f && z==0 && foot.Weight==0,"swing restores authored pose");
+    }
+    float tx=0,tz=0;
+    foot.Step(dt,1,0,length,ref tx,ref tz);
+    tx=length; foot.Step(dt,1,0,length,ref tx,ref tz);
+    tx=length; foot.Step(dt,1,0,length,ref tx,ref tz);
+    Check(foot.Weight<1,"no second lock in overextended stride");
+    foot.Reset();
+    tx=100; tz=-100;
+    foot.Step(dt,1,0,length,ref tx,ref tz);
+    Check(tx==100 && tz==-100,"teleport");
+    Check(FootContact.RequiredDrop(0,.92f*length,length)==0,"relaxed knee");
+    Check(Math.Abs(FootContact.RequiredDrop(.04f*length*length,length,length)/length-.03246f)<.001f,"reach");
+}
+Console.WriteLine("OK — contact, release, overextension, teleport and reach across 3 leg lengths at 10–144 FPS");
+
+if(Environment.GetEnvironmentVariable("ASCII_CONTACTS") is string input)
+{
+    var inv=System.Globalization.CultureInfo.InvariantCulture;
+    double raw=0, previous=0, corrected=0;
+    int pairs=0;
+    foreach(var track in File.ReadLines(input).Select(line=>line.Split(' ')).GroupBy(row=>row[0]))
+    {
+        var foot=new FootContact();
+        bool last=false, locked=false;
+        float oldX=0,oldZ=0,anchorX=0,anchorZ=0,rel=0;
+        float px=0,pz=0,cx=0,cz=0;
+        foreach(var row in track)
+        {
+            float Read(int i)=>float.Parse(row[i],inv);
+            float x=Read(5),z=Read(6),sx=x,sz=z;
+            bool planted=Read(2)>0;
+            // Replay 0.1.109's planar lock on the same ankle signal.
+            if(planted && Read(3)<.085f)
+            {
+                if(!locked) { anchorX=x; anchorZ=z; locked=true; }
+                rel=Math.Min(.82f,rel+Read(1)/.055f);
+            }
+            else { locked=false; rel=Math.Max(0,rel-Read(1)/.1f); }
+            float dx=anchorX-x,dz=anchorZ-z,d=MathF.Sqrt(dx*dx+dz*dz);
+            if(d>.16f) { locked=false; rel=0; }
+            float factor=d>.052f ? .052f*rel/d : rel;
+            float ax=x+dx*factor,az=z+dz*factor;
+            foot.Step(Read(1),Read(2),Read(3),Read(4),ref sx,ref sz);
+            if(last && planted)
+            {
+                raw+=Math.Sqrt((x-px)*(x-px)+(z-pz)*(z-pz));
+                previous+=Math.Sqrt((ax-oldX)*(ax-oldX)+(az-oldZ)*(az-oldZ));
+                corrected+=Math.Sqrt((sx-cx)*(sx-cx)+(sz-cz)*(sz-cz));
+                pairs++;
+            }
+            last=planted; oldX=ax; oldZ=az; px=x; pz=z; cx=sx; cz=sz;
+        }
+    }
+    Check(pairs>0 && corrected<raw && corrected<previous,"BVH contact drift");
+    Console.WriteLine($"BVH horizontal drift across {pairs} contact pairs, mm/frame raw {1000*raw/pairs:F3}, old {1000*previous/pairs:F3} -> {1000*corrected/pairs:F3}");
+}

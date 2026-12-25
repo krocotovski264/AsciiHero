@@ -87,7 +87,7 @@ namespace AsciiHero
             strideAxis=Vector2.up; aimYaw=0;
             guard=airTime=impact=fadeLeft=prevSpeed=brake=turnStep=spinYaw=0;
             trail.Clear();
-            foreach(var f in feet) { f.locked=false; f.rel=f.floor=0; f.normal=Vector3.up; }
+            ResetSupport();
         }
         internal void React(Vector3 away,bool heavy,bool killed)
         {

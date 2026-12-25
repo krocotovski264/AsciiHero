@@ -10,6 +10,7 @@
     <Compile Include="../../Assets/Scripts/SpellAffliction.cs" Link="SpellAffliction.cs" />
     <Compile Include="../../Assets/Scripts/SpellArea.cs" Link="SpellArea.cs" />
     <Compile Include="../../Assets/Scripts/HeroTiming.cs" Link="HeroTiming.cs" />
+    <Compile Include="../../Assets/Scripts/FootContact.cs" Link="FootContact.cs" />
     <None Include="../../Assets/Resources/Armour/*.bytes" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

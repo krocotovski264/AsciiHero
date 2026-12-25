@@ -57,8 +57,19 @@ namespace AsciiHero
         struct Sim { public float x, z, vx, vz, ax, az, h, w; public bool init; }
         Sim S; public Vector3 Velocity => new Vector3(S.vx, 0, S.vz); bool hadDir; Vector2 lastDir;
         Quaternion[] off, outQ, tmpQ; Vector3 offRO, ro; float[] con = { 1, 1 };
-        class Foot { public bool locked; public Vector3 pos; public float rel, floor; public Vector3 normal=Vector3.up; }
+        class Foot { public readonly FootContact contact = new FootContact(); public float floor; public Vector3 normal=Vector3.up; }
         readonly Foot[] feet = { new Foot(), new Foot() };
+        float supportDrop;
+        void ResetSupport()
+        {
+            supportDrop=0;
+            foreach(var foot in feet)
+            {
+                foot.contact.Reset();
+                foot.normal=Vector3.up;
+                foot.floor=0;
+            }
+        }
         readonly float[] query;
         float restAnkle;
         static readonly System.Random RNG = new System.Random();
@@ -567,7 +578,7 @@ namespace AsciiHero
             if (mpb == null) mpb = new MaterialPropertyBlock();
             mpb.SetFloatArray("_LimbGone", gone);
             foreach (var r in ch.glyphs) if (r != null) r.SetPropertyBlock(mpb);
-            feet[0].locked = feet[1].locked = false; feet[0].rel = feet[1].rel = 0;
+            ResetSupport();
         }
         string InjuryLabel()
         {
@@ -596,6 +607,7 @@ namespace AsciiHero
 
         void Injuries(float dt)
         {
+            if(Mounted || Legs==0 || falling || dead) ResetSupport();
             if (Mounted)
             {
                 Combat(dt);
@@ -1542,7 +1554,7 @@ namespace AsciiHero
         }
         readonly Vector3[] plant = new Vector3[2]; float plantW;
         /// moves the simulated position (dash) without touching the velocity
-        public void Teleport(float dx, float dz, float newHeading) { S.x += dx; S.z += dz; S.h = newHeading; heading = newHeading; }
+        public void Teleport(float dx, float dz, float newHeading) { ResetSupport(); S.x += dx; S.z += dz; S.h = newHeading; heading = newHeading; }
 
         // ---------- anatomical joint limits ----------
         // Knees and elbows are hinges: they never bend the wrong way and never fold further than a real joint can.
@@ -1686,7 +1698,10 @@ namespace AsciiHero
                 neutral=knightBalance;
             }
             BalanceKnight(neutral);
-            bool moving = !pivoting && heroActions && Legs==2 && wWalk>.35f && ovW<.2f && leapT<0 && !Staggered;
+            bool supportAllowed = !noLock && !pivoting && heroActions && Legs==2 &&
+                ovW<.2f && leapT<0 && !Staggered && cutW<.01f && sitW<.01f &&
+                plantW<.01f && footLift<.01f && !Attacking && cast.stage==CastStage.None;
+            bool moving = supportAllowed && wWalk>.35f;
             float drop = 0;
             bool hopping = limbs[3] != limbs[4];
             for (int si = 0; si < 2; si++)
@@ -1696,15 +1711,8 @@ namespace AsciiHero
                 if (!limbs[3 + si]) continue;
                 Transform hip = H.Bone("upperleg01." + s), knee = H.Bone("lowerleg01." + s), foot = H.Bone("foot." + s), toe = H.Bone("toe3-1." + s);
                 Vector3 hp = hip.position, kp = knee.position, ap = foot.position;
-                var F = feet[si]; float cc = con[si];
-                if (moving && cc > 0.6f && ap.y-groundAnkle<.085f)
-                {
-                    if (!F.locked) { F.locked = true; F.pos = new Vector3(ap.x, 0, ap.z); }
-                    F.rel=Mathf.MoveTowards(F.rel,.82f,dt/.055f);
-                }
-                else { F.locked = false; F.rel = Mathf.Max(0, F.rel - dt / 0.1f); }
-                float dxl = F.pos.x - ap.x, dzl = F.pos.z - ap.z;
-                if (F.rel > 0 && dxl * dxl + dzl * dzl > 0.16f * 0.16f) { F.locked = false; F.rel = 0; }
+                var F = feet[si];
+                float l1=Vector3.Distance(kp,hp), l2=Vector3.Distance(ap,kp);
                 Vector3 target = ap;
                 if(!pivoting && heroActions && loopMode && wWalk>.08f && !hopping && leapT<0 && cutW<.01f)
                 {
@@ -1716,18 +1724,13 @@ namespace AsciiHero
                     target+=g.right*((sign*lateral-side)*wWalk)+g.forward*(forward*(strideAxis.y-1)*wWalk);
                 }
                 if (plantW > 0.01f) { target.x += (plant[si].x - target.x) * plantW; target.z += (plant[si].z - target.z) * plantW; }
-                if (F.rel > 0)
-                {
-                    var correction=Vector2.ClampMagnitude(new Vector2(dxl,dzl),.052f)*F.rel;
-                    target.x+=correction.x; target.z+=correction.y;
-                }
-                else if (narrow > 0 && ovW <= 0.3f)
+                if (!moving && narrow > 0 && ovW <= 0.3f)
                 {
                     // feet under the hips: the mocap stance is wider than a relaxed one (not while side-stepping)
                     Transform g = ch.go.transform;
                     Quaternion stanceFrame=Quaternion.AngleAxis(pivotYaw,Vector3.up)*g.rotation;
                     Quaternion gi=Quaternion.Inverse(stanceFrame);
-                    Vector3 al = gi * (ap - g.position); float lim = Mathf.Abs((gi * (hp - g.position)).x), ax = Mathf.Abs(al.x);
+                    Vector3 al = gi * (target - g.position); float lim = Mathf.Abs((gi * (hp - g.position)).x), ax = Mathf.Abs(al.x);
                     bool movedT = false;
                     if (ax > lim) { float nx = Mathf.Sign(al.x) * (lim + (ax - lim) * 0.1f); al.x += (nx - al.x) * narrow; movedT = true; }
                     // fighting stance: feet a little wider than the shoulders, the left one half a step ahead
@@ -1754,7 +1757,7 @@ namespace AsciiHero
                     // hopping: the foot stays under the body, swings forward in the air and back on the ground
                     Transform g = ch.go.transform; float sg = si == 0 ? -1f : 1f, mv = vel > 0.15f ? 1f : 0f;
                     Vector3 w = g.rotation * new Vector3(sg * 0.03f, 0, -hopStride * Mathf.Cos(hopPh) * mv) + g.position;
-                    target = new Vector3(w.x, groundAnkle + (0.5f * hopH + 0.14f * Mathf.Max(0, Mathf.Sin(hopPh)) * mv) * scaleY, w.z);   // in the air the foot is pulled up under the body F.locked = false; F.rel = 0;
+                    target = new Vector3(w.x, groundAnkle + (0.5f * hopH + 0.14f * Mathf.Max(0, Mathf.Sin(hopPh)) * mv) * scaleY, w.z);   // in the air the foot is pulled up under the body
                 }
                 if (si == 1 && footLift > 0.001f)
                 {   // the right foot lifted behind the body, knee bent
@@ -1770,6 +1773,19 @@ namespace AsciiHero
                 }
                 if (neutral > 0 && ch.knightAnkleClearance[si] > 0)
                     target.y = Mathf.Lerp(target.y, model.position.y + ch.knightAnkleClearance[si]*scaleY, neutral);
+                if(floorHeight!=null && !Airborne && !hopping && leapT<0 && cast.stage==CastStage.None && !Attacking)
+                {
+                    float side=si==0?-1:1;
+                    float support=Mathf.Clamp01(.5f+.5f*side*Mathf.Sin(phase*2*Mathf.PI));
+                    float step=brake*support;
+                    target+=ch.go.transform.forward*(step*.13f);
+                    target.y+=.06f*Mathf.Abs(turnStep)*support;
+                }
+                // Resolve contact after stride redirection and braking, before
+                // sampling the ground under the corrected world-space ankle.
+                if (supportAllowed)
+                    F.contact.Step(dt,moving ? con[si] : 0,target.y-groundAnkle,l1+l2,ref target.x,ref target.z);
+                else F.contact.Reset();
                 if(floorHeight!=null && !Airborne)
                 {
                     float ground=floorHeight(target);
@@ -1784,18 +1800,14 @@ namespace AsciiHero
                     else F.normal=Vector3.Lerp(F.normal,Vector3.up,1-Mathf.Exp(-dt/.065f));
                     F.floor=Mathf.Lerp(F.floor,offset,1-Mathf.Exp(-dt/.045f));
                     target.y+=F.floor;
-                    if(!hopping && leapT<0 && cast.stage==CastStage.None && !Attacking)
-                    {
-                        float side=si==0?-1:1;
-                        float support=Mathf.Clamp01(.5f+.5f*side*Mathf.Sin(phase*2*Mathf.PI));
-                        float step=brake*support;
-                        target+=ch.go.transform.forward*(step*.13f);
-                        target.y+=.06f*Mathf.Abs(turnStep)*support;
-                    }
                 }
                 if (sitW > 0.001f) target = Vector3.Lerp(target, ap, sitW);       // sitting: the legs keep the pose they were given
-                float l1 = Vector3.Distance(kp, hp), l2 = Vector3.Distance(ap, kp), over = Vector3.Distance(target, hp) - (l1 + l2) * 0.99f;
-                if ((F.rel > 0.5f || F.floor<-.01f) && over > 0) drop = Mathf.Max(drop, over);
+                if (F.contact.Weight>0 || F.floor<-.01f)
+                {
+                    Vector3 delta=hp-target;
+                    float weight=F.floor<-.01f ? 1 : F.contact.Weight;
+                    drop=Mathf.Max(drop,weight*FootContact.RequiredDrop(delta.x*delta.x+delta.z*delta.z,delta.y,l1+l2));
+                }
                 legs[si] = new LegInfo { hip = hip, knee = knee, foot = foot, toe = toe, target = target, l1 = l1, l2 = l2 };
             }
             if (neutral > 0 && legs[0].hip != null && legs[1].hip != null)
@@ -1811,7 +1823,10 @@ namespace AsciiHero
                 }
                 H.root.position += Vector3.up * (lift * neutral);
             }
-            if (drop > 0) { var lp = H.root.localPosition; lp.y -= Mathf.Min(drop, 0.05f) / scaleY; H.root.localPosition = lp; }
+            // Both legs share the pelvis. Follow the more restrictive reach,
+            // then relax gradually as support transfers to the other foot.
+            supportDrop = Mathf.Max(drop,supportDrop*Mathf.Exp(-dt/.055f));
+            if (supportDrop>.0001f) H.root.position-=Vector3.up*supportDrop;
             for (int si = 0; si < 2; si++)
             {
                 var L = legs[si]; if (L.hip == null) continue;
