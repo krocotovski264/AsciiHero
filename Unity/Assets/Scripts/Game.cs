@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.107";
+        public const string VERSION = "0.1.108";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -2117,6 +2117,7 @@ namespace AsciiHero
         {
             if (campaignMount != null && (hp <= 0 || HeroGrabbed || mountedLocation != loc)) ReleaseCampaignMount();
             KitTick(dt);
+            SwimLake(dt);
             FishingTick();
             if (!IsFishing && InputHub.Key("Mount")) ToggleCampaignMount();
             var keys = new Vector2((InputHub.Key("D") ? 1 : 0)-(InputHub.Key("A") ? 1 : 0),
@@ -2306,7 +2307,11 @@ namespace AsciiHero
             Vector3 off = WorldViewOffset;
             { var d = new Vector3(off.x, 0, off.z).normalized; heroLight.transform.position = new Vector3(pos.x + d.x * 1.3f - d.z * 0.5f, pos.y + 2.3f, pos.z + d.z * 1.3f + d.x * 0.5f); }
             loc.focus = pos - loc.origin; loc.Cutaway(off);
-            camTgt = Vector3.Lerp(camTgt, pos, Mathf.Min(1, dt * 5));
+            // Keep the approach and the player in view, then follow the line back.
+            var focusPoint=pos;
+            if(fishingFloat!=null && fishingPhase!=FishingPhase.Result && IsFishing)
+                focusPoint+=Vector3.ClampMagnitude(Flat(floatTarget-pos)*.48f,3.8f);
+            camTgt = Vector3.Lerp(camTgt, focusPoint, Mathf.Min(1, dt * 5));
             camTgt.y = pos.y + .6f;
             sceneCam.transform.position = camTgt + off; sceneCam.transform.LookAt(camTgt);
             sceneCam.fieldOfView = worldViewAngle * (1 - .014f * heart);
@@ -2785,7 +2790,7 @@ namespace AsciiHero
                     float veil = Mathf.SmoothStep(0, 1, pocketT / .3f) * (1 - Mathf.Max(0, pocketClose));
                     Fill(new Rect(0, 0, W, H), new Color(.014f,.012f,.026f,.43f*veil));
                 }
-                else DrawMagicView();
+                else { DrawLakeFish(); DrawMagicView(); }
             }
             SmokeLayerDraw();           // (all the interface's smoke at once, under its text)
             float L = safe.x + 12 * k, T = safe.y + 8 * k;

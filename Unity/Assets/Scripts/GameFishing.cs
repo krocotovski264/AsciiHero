@@ -155,7 +155,7 @@ namespace AsciiHero
         StoryLocation fishingLocation;
         Transform fishingRod, fishingFloat, fishingWeapon;
         bool fishingWeaponActive;
-        int chargingFinger = int.MinValue, fishingSpecies, fishingGrams, reelDone, reelTotal;
+        int chargingFinger = int.MinValue, reelDone, reelTotal;
         float fishingStarted, fishingUntil, castPower, reelCentre, reelHalf;
         Vector3 floatTarget, floatFrom;
         bool floatReleased;
@@ -202,6 +202,7 @@ namespace AsciiHero
         void EndFishing()
         {
             if (!IsFishing) return;
+            ReleaseFish(fishingPhase==FishingPhase.Result);
             if (fishingLocation != null && fishingLocation.FishingDisplayRod != null)
                 fishingLocation.FishingDisplayRod.gameObject.SetActive(true);
             if (fishingWeapon != null) fishingWeapon.gameObject.SetActive(fishingWeaponActive);
@@ -218,6 +219,11 @@ namespace AsciiHero
             if (!IsFishing) return;
             if (loc != fishingLocation || hp <= 0 || HeroGrabbed || StoryLock() ||
                 !limbs[fishingHand == "R" ? 2 : 1]) { EndFishing(); return; }
+            if(hooked!=null && fishingPhase!=FishingPhase.Result && !fishingLocation.FishingWaterAt(floatTarget))
+            {
+                FinishFishing("Вода замёрзла",false);
+                return;
+            }
             float now = FishNow;
             switch (fishingPhase)
             {
@@ -248,13 +254,16 @@ namespace AsciiHero
                     {
                         fishingFloat.position = floatTarget;
                         AddRipple(floatTarget.x, floatTarget.z, .95f);
-                        FishingState(FishingPhase.Waiting, Random.Range(2.2f, 5.2f));
+                        if(!LureFish()) { FinishFishing("Здесь пока не клюёт",false); break; }
+                        floatFrom=floatTarget;
+                        FishingState(FishingPhase.Waiting, Mathf.Max(Random.Range(2.2f,5.2f),
+                            FishDistance(approachStart,floatTarget)/2.1f));
                     }
                     break;
                 case FishingPhase.Waiting:
                     if (now >= fishingUntil)
                     {
-                        RollFish();
+                        FollowBait(Mathf.Min(.1f,Time.unscaledDeltaTime));
                         AddRipple(floatTarget.x, floatTarget.z, .85f);
                         Sound("splash", .52f, floatTarget);
                         FishingState(FishingPhase.Hook, 1.25f);
@@ -267,15 +276,21 @@ namespace AsciiHero
                     if (now >= fishingUntil)
                     {
                         reelCentre = Random.Range(.37f, .81f);
-                        reelHalf = Mathf.Lerp(.095f, .052f, fishSpecies[fishingSpecies].rarity / 3f);
-                        FishingState(FishingPhase.Reel, Mathf.Lerp(1.8f, 1.25f, fishSpecies[fishingSpecies].rarity / 3f));
+                        reelHalf = Mathf.Lerp(.095f, .052f, fishSpecies[hooked.species].rarity / 3f);
+                        FishingState(FishingPhase.Reel, Mathf.Lerp(1.8f, 1.25f, fishSpecies[hooked.species].rarity / 3f));
                     }
                     break;
                 case FishingPhase.Reel:
                     if (now > fishingUntil) FinishFishing("Рыба сорвалась", false);
                     break;
                 case FishingPhase.Result:
-                    if (now >= fishingUntil) FishingState(FishingPhase.Ready);
+                    if (now >= fishingUntil)
+                    {
+                        ReleaseFish(true);
+                        if(fishingFloat!=null) Destroy(fishingFloat.gameObject);
+                        fishingFloat=null;
+                        FishingState(FishingPhase.Ready);
+                    }
                     break;
             }
         }
@@ -330,31 +345,25 @@ namespace AsciiHero
             FishingState(FishingPhase.Cast, Mathf.Lerp(.48f, .85f, castPower));
         }
 
-        void RollFish()
-        {
-            int roll = Random.Range(0, 100);
-            fishingSpecies = 0;
-            while (fishingSpecies + 1 < fishSpecies.Length && roll >= fishSpecies[fishingSpecies].chance)
-                roll -= fishSpecies[fishingSpecies++].chance;
-            if (QuestFishingTarget(fishingLocation)) fishingSpecies = fishSpecies.Length-1;
-            var species = fishSpecies[fishingSpecies];
-            float size = Mathf.Clamp01(Random.value * .82f + castPower * .18f);
-            fishingGrams = Mathf.RoundToInt(Mathf.Lerp(species.min, species.max, size));
-            reelTotal = 2 + species.rarity + Mathf.Min(4, Mathf.FloorToInt(fishingGrams / 850f));
-            reelDone = 0;
-        }
-
         void FinishFishing(string message, bool caught)
         {
-            if (fishingFloat != null) { Destroy(fishingFloat.gameObject); fishingFloat = null; }
+            if(!caught)
+            {
+                ReleaseFish(false);
+                if(fishingFloat!=null) Destroy(fishingFloat.gameObject);
+                fishingFloat=null;
+            }
             if (caught)
             {
-                inventory.Add(FishInventoryPrefix + fishingSpecies + "|" + fishingGrams);
-                if (fishingSpecies == fishSpecies.Length-1) QuestCaughtFish(fishingLocation);
+                landStart=hooked.spine[0];
+                AddRipple(landStart.x,landStart.z,1.15f);
+                Sound("splash",.65f,landStart);
+                inventory.Add(FishInventoryPrefix + hooked.species + "|" + hooked.grams);
+                if (hooked.species == fishSpecies.Length-1) QuestCaughtFish(fishingLocation);
                 if (story) AutoSave(true);
             }
             fishingResult = message;
-            FishingState(FishingPhase.Result, 1.65f);
+            FishingState(FishingPhase.Result, caught?2.1f:1.65f);
         }
 
         void FishingStrike()
@@ -363,15 +372,20 @@ namespace AsciiHero
             {
                 if (FishNow < fishingUntil - .20f || FishNow > fishingUntil + .12f)
                     FinishFishing("Не удалось подсечь", false);
-                else FishingState(FishingPhase.ReelPause, .60f);
+                else { PullLine(); FishingState(FishingPhase.ReelPause, .60f); }
             }
             else if (fishingPhase == FishingPhase.Reel)
             {
                 if (Mathf.Abs(FishingProgress-reelCentre) > reelHalf)
                     FinishFishing("Рыба сорвалась", false);
                 else if (++reelDone == reelTotal)
-                    FinishFishing("Улов: " + fishSpecies[fishingSpecies].name, true);
-                else FishingState(FishingPhase.ReelPause, Random.Range(.36f, .65f));
+                    FinishFishing("Улов: " + fishSpecies[hooked.species].name+" · "+hooked.grams+" г", true);
+                else
+                {
+                    AddRipple(hooked.spine[0].x,hooked.spine[0].z,.62f);
+                    PullLine();
+                    FishingState(FishingPhase.ReelPause, Random.Range(.36f, .65f));
+                }
             }
         }
 
@@ -479,6 +493,12 @@ namespace AsciiHero
                 grip -= forward*pull*.31f - Vector3.up*pull*.34f;
                 direction = Vector3.Slerp(direction,(-forward*.54f + Vector3.up*.85f).normalized,pull);
             }
+            if(fishingPhase==FishingPhase.Result && hooked!=null)
+            {
+                float lift=Mathf.SmoothStep(0,1,Mathf.Clamp01(u*3.1f));
+                direction=Vector3.Slerp(direction,(forward*.46f+side*.37f+Vector3.up*.80f).normalized,lift);
+                grip+=Vector3.up*(.14f*lift);
+            }
             if (fishingPhase == FishingPhase.Hook) direction += Vector3.down * (.08f + .12f*Mathf.Sin(Time.time*26f));
             string off = fishingHand == "R" ? "L" : "R";
             bool twoHands = fishingPhase != FishingPhase.ToEdge && limbs[off == "L" ? 1 : 2];
@@ -486,6 +506,7 @@ namespace AsciiHero
             fishingRod.position = wrist.position + forward*.035f;
             fishingRod.rotation = Quaternion.LookRotation(direction, Vector3.Cross(direction, hero.go.transform.right));
             if (fishingFloat == null) return;
+            if(hooked!=null) FollowBait(Mathf.Min(.1f,Time.unscaledDeltaTime));
             if (fishingPhase == FishingPhase.Cast)
             {
                 var tip = fishingRod.TransformPoint(0, 0, 1.84f);
@@ -495,8 +516,19 @@ namespace AsciiHero
                 fishingFloat.position = Vector3.Lerp(floatFrom,floatTarget,flight) +
                     Vector3.up*(4*flight*(1-flight)*Mathf.Lerp(.35f,1.20f,castPower));
             }
-            else fishingFloat.position = floatTarget + Vector3.up * Mathf.Sin(Time.time * 7f) * .024f
-                - Vector3.up * (fishingPhase == FishingPhase.Hook ? .06f : 0);
+            else if(hooked!=null && fishingPhase!=FishingPhase.Waiting)
+            {
+                bool landed=fishingPhase==FishingPhase.Result;
+                var mouth=hooked.spine[0];
+                fishingFloat.position=mouth+Vector3.up*(landed?.17f:.058f);
+                fishingFloat.rotation=Quaternion.Euler(0,0,(landed?7:24)*Mathf.Sin(swimClock*14));
+            }
+            else
+            {
+                float nibble=Mathf.InverseLerp(.78f,1,u);
+                float dip=.052f*Mathf.Sin(Mathf.PI*nibble)*Mathf.Abs(Mathf.Sin(Mathf.PI*2*nibble));
+                fishingFloat.position=floatTarget+Vector3.up*(Mathf.Sin(Time.time*7f)*.024f-dip);
+            }
         }
 
         Vector2 FishingScreen(Vector3 point)
@@ -548,6 +580,15 @@ namespace AsciiHero
             {
                 var start = FishingScreen(fishingRod.TransformPoint(0,0,1.84f));
                 var end = FishingScreen(fishingFloat.position);
+                if(hooked!=null && fishingPhase!=FishingPhase.Waiting)
+                {
+                    var mouth=FishingScreen(hooked.spine[0]);
+                    for(int j=0;j<7;j++)
+                    {
+                        var pt=Vector2.Lerp(end,mouth,j/7f);
+                        Fill(new Rect(pt.x,pt.y,Mathf.Max(1,k),Mathf.Max(1,k)),new Color(.84f,.89f,.8f,.8f));
+                    }
+                }
                 for (int i = 1; i <= 22; i++)
                 {
                     float u = i/22f;
@@ -583,7 +624,7 @@ namespace AsciiHero
             }
             if (fishingPhase == FishingPhase.Reel)
             {
-                var centre = new Vector2(w*.52f,h*.46f);
+                var centre = new Vector2(w*.76f,h*.46f);
                 float r = Mathf.Max(52*k,h*.11f);
                 var plate = new Rect(centre.x-r,centre.y-r,r*2,r*2);
                 var old = GUI.color;
