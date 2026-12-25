@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.110";
+        public const string VERSION = "0.1.111";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -221,7 +221,7 @@ namespace AsciiHero
             {
                 SetupEditorScene();
                 LoadCfg();
-                animMode = 0; useAnimator = false;   // only the phase-matched mode is offered (motion matching still serves lock-on strafing)
+                animMode = 0; useAnimator = false;   // phase-matched motion, with motion matching fallback for lock-on
                 if (useAnimator) { locoCtrl = Resources.Load<RuntimeAnimatorController>("Locomotion"); if (locoCtrl == null) { useAnimator = false; animMode = 0; } }
             })) yield break;
             yield return null;
@@ -1247,6 +1247,9 @@ namespace AsciiHero
             "CC0  ·  creativecommons.org/publicdomain/zero/1.0/"
         };
         static readonly string[] DEVELOPERS = { "Программисты: OBLOGO и kotovski264", "", "Анимация ходьбы и передвижения в бою: набор 100STYLE —", "I. Mason, S. Starke, T. Komura (CC BY 4.0)", "", "Скелеты в пещере: BodyParts3D, DBCLS —", "© The Database Center for Life Science (CC BY 4.0)", "",
+            "Шаг и бег · адаптация Motiondataset 1 и 2 © 2022 Bandai Namco Research Inc.",
+            "github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset",
+            "CC BY-NC 4.0 · creativecommons.org/licenses/by-nc/4.0/",
             "Звуки: Kenney (CC0); freesound: felix.blume, inchadney, sengjinn, BlueDelta, straget (CC0);",
             "mystiscool, Corsica_S, D W, inchadney, gregswinford, Benboncan (CC BY);", "шаги по воде: Citadel Station 13 (CC BY-SA 3.0)", "",
             "Голова крысолюда: модель rat из набора 3moji (CC BY-SA 4.0), изменена", "Анимации сцен и падения: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu)",

@@ -13,8 +13,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-def tracks(file):
-    header, data = file.read_text().split('MOTION')
+def decode(text):
+    header, data = text.split('MOTION')
     frames, interval, values = data.strip().split('\n', 2)
     dt = float(interval.split(':')[1])
     stack, joints = [], []
@@ -40,6 +40,11 @@ def tracks(file):
         local = Rotation.from_euler('ZXY', samples[:, i, 3:], degrees=True)
         pos[name] = offset if not parent else pos[parent] + rot[parent].apply(offset)
         rot[name] = local if not parent else rot[parent] * local
+    return dt, pos
+
+
+def tracks(file):
+    dt, pos = decode(file.read_text())
     for side in ('_L', '_R'):
         foot, knee, hip = [pos[key + side] for key in ('Foot', 'LowerLeg', 'UpperLeg')]
         length = np.median(np.linalg.norm(foot-knee, axis=1) + np.linalg.norm(hip-knee, axis=1))
@@ -52,5 +57,6 @@ def tracks(file):
             print(file.stem + side, dt, int(support[j]), height[j], length*.88, point[0], point[2])
 
 
-for arg in sys.argv[1:]:
-    tracks(Path(arg))
+if __name__ == '__main__':
+    for arg in sys.argv[1:]:
+        tracks(Path(arg))

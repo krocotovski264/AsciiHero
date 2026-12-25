@@ -228,7 +228,7 @@ namespace AsciiHero
             if (dl > 0.25f) { S.x = myPos.x + dxs / dl * 0.25f; S.z = myPos.y + dzs / dl * 0.25f; }
 
             if (driver != null) return AnimatorLocomotion(dt, dir, mag, spd, vgx, vgz, hGoal, myPos);
-            bool lm = !useMM && (!lockPos.HasValue || Casting && loopMode);
+            bool lm = !useMM && (!lockPos.HasValue || Casting && loopMode || heroActions && HaveGait());
             if (lm != loopMode) { blendNext = true; if (!lm) { searchT = 0; } }       // switching between the loops and motion matching: blend, never jump
             loopMode = lm;
             if (loopMode) return LoopLocomotion(dt, myPos);
@@ -617,6 +617,7 @@ namespace AsciiHero
             if (Legs == 0) { Crawl(dt); ActionPose(dt); return; }
             if (Legs == 1) HopBody(dt);
             PinArms();
+            SampleGait();
             if (loopMode) BodyLife(dt);
             ArmLean();
             RelaxArms();
@@ -783,6 +784,7 @@ namespace AsciiHero
             var rp = H.root.localPosition; rp.y -= dip; rp.x += idle * 0.012f * Mathf.Sin(t * 0.45f); H.root.localPosition = rp;
             // torso: lean (root, lower and upper spine share it), counter-rotation, breathing
             float twist = -(0.07f * wW + 0.07f * wR + 0.08f * sp) * cs;
+            twist=Mathf.Lerp(twist,gaitPose[8]*.55f,gaitWeight*(1-flourishWeight));
             string[] chain = { "root", "spine05", "spine03" }; float[] share = { 0.3f, 0.3f, 0.4f };
             for (int i = 0; i < 3; i++) { Rot(chain[i], X, lp * share[i]); Rot(chain[i], Z, -lr * share[i]); }
             Rot("spine05", Y, twist * 0.4f + look * 0.15f); Rot("spine03", Y, twist * 0.6f + look * 0.2f);
@@ -1723,6 +1725,8 @@ namespace AsciiHero
                     float lateral=Mathf.Max(.066f,sign*(side+forward*strideAxis.x));
                     target+=g.right*((sign*lateral-side)*wWalk)+g.forward*(forward*(strideAxis.y-1)*wWalk);
                 }
+                float supportContact=con[si];
+                if(!pivoting) ApplyGait(si,hp,l1+l2,groundAnkle,ref target,ref supportContact);
                 if (plantW > 0.01f) { target.x += (plant[si].x - target.x) * plantW; target.z += (plant[si].z - target.z) * plantW; }
                 if (!moving && narrow > 0 && ovW <= 0.3f)
                 {
@@ -1784,7 +1788,7 @@ namespace AsciiHero
                 // Resolve contact after stride redirection and braking, before
                 // sampling the ground under the corrected world-space ankle.
                 if (supportAllowed)
-                    F.contact.Step(dt,moving ? con[si] : 0,target.y-groundAnkle,l1+l2,ref target.x,ref target.z);
+                    F.contact.Step(dt,moving ? supportContact : 0,target.y-groundAnkle,l1+l2,ref target.x,ref target.z);
                 else F.contact.Reset();
                 if(floorHeight!=null && !Airborne)
                 {
