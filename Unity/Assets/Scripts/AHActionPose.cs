@@ -68,7 +68,7 @@ namespace AsciiHero
         {
             if(fadeLeft<=0) return;
             fadeLeft=Mathf.Max(0,fadeLeft-dt);
-            float w=Sm(fadeLeft/fadeDuration);
+            float w=MotionTracks.Ease(fadeLeft/fadeDuration);
             for(int k=0;k<map.Length;k++)
             {
                 if(map[k]<0 || !fadeLegs && boneLower[k]) continue;
@@ -88,6 +88,7 @@ namespace AsciiHero
             guard=airTime=impact=fadeLeft=prevSpeed=brake=turnStep=spinYaw=0;
             trail.Clear();
             ResetSupport();
+            ClearExpression(); turnPhase=0;
         }
         internal void React(Vector3 away,bool heavy,bool killed)
         {
@@ -130,6 +131,7 @@ namespace AsciiHero
         void MagicPose(Transform root,float dt)
         {
             var p=GesturePose.Sample(cast);
+            float pole=CastCapture(ref p);
             float w=p.weight;
             bool mirror=!limbs[2] && limbs[1];
             float yaw=aimDirection.sqrMagnitude<.001f ? 0 : Wrap(Mathf.Atan2(aimDirection.x,aimDirection.y)-heading);
@@ -150,11 +152,11 @@ namespace AsciiHero
             else if(limbs[2]) centre=r.position-root.right*.18f;
             var orient=Quaternion.AngleAxis(yaw*Mathf.Rad2Deg,Vector3.up)*root.rotation;
             float scale=H.height*ch.model.lossyScale.y/1.8f;
-            if(limbs[2]) ArmIK("R",centre+orient*p.right*scale,w,true);
+            if(limbs[2]) ArmIK("R",centre+orient*p.right*scale,w,true,CastPole(false,orient,pole));
             if(limbs[1])
             {
                 var left=mirror ? V(-p.right.x,p.right.y,p.right.z) : p.left;
-                ArmIK("L",centre+orient*left*scale,w,true);
+                ArmIK("L",centre+orient*left*scale,w,true,CastPole(true,orient,mirror?0:pole));
             }
             if(UsesSword && HasAttackHand)
                 BladeW(orient*V(SwordInLeft?-.62f:.62f,-.24f,.75f),w);
@@ -361,12 +363,19 @@ namespace AsciiHero
                     Rot("spine05",root.right,.013f*Mathf.Sin(Time.time*1.7f)*(1-wWalk)*(1-ovW));
                 }
                 turnStep=Mathf.Lerp(turnStep,yaw*(1-wWalk),1-Mathf.Exp(-dt/.09f));
+                turnPhase=Mathf.Repeat(turnPhase+dt*(6+9*Mathf.Abs(turnStep)),Mathf.PI*2);
                 float load=brake*(1-ovW);
                 Rot("spine05",root.right,-.13f*load);
                 H.root.position-=Vector3.up*(.045f*load);
                 if(leapT>=0)
                 {
                     float w=Sm(leapT/.08f)*Sm((.45f-leapT)/.17f);
+                    if(Captures.Bank!=null)
+                    {
+                        Captures.Bank.Sample(Take.Dash,leapT/.45f,actionSample);
+                        CaptureArms(actionSample,.48f*w);
+                        Rot("spine05",root.right,.24f*w*actionSample[9]);
+                    }
                     Rot("spine05",root.forward,-dodgeLocal.x*.45f*w);
                     Rot("spine03",root.right,dodgeLocal.z*.29f*w);
                     Rot("spine03",Vector3.up,dodgeLocal.x*.30f*w);
@@ -380,7 +389,7 @@ namespace AsciiHero
                     Rot("lowerleg01.R",root.right,.66f*w);
                     Rot("spine03",root.right,(.22f+.06f*Mathf.Sin(airTime*11))*w);
                 }
-                float compression=Sm(landingAge/.085f)*Sm(1-(landingAge-.085f)/(.16f+.24f*impact));
+                float compression=MotionTracks.Ease(landingAge/.085f)*MotionTracks.Ease(1-(landingAge-.085f)/(.16f+.24f*impact));
                 H.root.position-=Vector3.up*((.045f+.17f*impact)*compression);
                 Rot("spine05",root.right,(.09f+.39f*impact)*compression);
             }

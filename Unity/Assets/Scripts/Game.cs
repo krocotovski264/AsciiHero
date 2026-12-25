@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.111";
+        public const string VERSION = "0.1.112";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1247,7 +1247,7 @@ namespace AsciiHero
             "CC0  ·  creativecommons.org/publicdomain/zero/1.0/"
         };
         static readonly string[] DEVELOPERS = { "Программисты: OBLOGO и kotovski264", "", "Анимация ходьбы и передвижения в бою: набор 100STYLE —", "I. Mason, S. Starke, T. Komura (CC BY 4.0)", "", "Скелеты в пещере: BodyParts3D, DBCLS —", "© The Database Center for Life Science (CC BY 4.0)", "",
-            "Шаг и бег · адаптация Motiondataset 1 и 2 © 2022 Bandai Namco Research Inc.",
+            "Движения · адаптация Motiondataset 1 и 2 © 2022 Bandai Namco Research Inc.",
             "github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset",
             "CC BY-NC 4.0 · creativecommons.org/licenses/by-nc/4.0/",
             "Звуки: Kenney (CC0); freesound: felix.blume, inchadney, sengjinn, BlueDelta, straget (CC0);",
@@ -1676,6 +1676,7 @@ namespace AsciiHero
                 invT += dt; pocketT += dt;
                 if (pocketClose >= 0) { pocketClose += dt / 0.35f; if (pocketClose >= 1) { invOpen = false; pocketClose = -1; } }
             }
+            player.healthFraction=world?Mathf.Clamp01(hp*.01f):1;
             if (player.driver == null && !perfNoAnim) { long tA = System.Diagnostics.Stopwatch.GetTimestamp(); player.Animate(tNow, dt); accA += Ms(tA); }   // Animator mode: after the Animator, in LateUpdate
             if (toastT > 0) toastT -= dt;
             fpsAcc += Time.unscaledDeltaTime; fpsN++;

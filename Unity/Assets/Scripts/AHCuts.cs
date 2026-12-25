@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public static class CutLib
     {
-        public class Clip { public string name; public int a, n; }
+        public class Clip { public string name; public int a, n; internal Vector3[] scaleDelta; }
         public static readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>();
         public static int fps = 30, nb; static int[] toDb; static float[] Q, RO; static bool loaded;
         public static void Load()
@@ -37,9 +37,22 @@ namespace AsciiHero
             {
                 RO[f * 3] = -System.BitConverter.ToInt16(b, ro + f * 6) / 4000f; RO[f * 3 + 1] = System.BitConverter.ToInt16(b, ro + f * 6 + 2) / 4000f; RO[f * 3 + 2] = System.BitConverter.ToInt16(b, ro + f * 6 + 4) / 4000f;
             }
+            // Compute a unit change in proportions once, then exploit linearity
+            // to reuse it for different characters, including the final held pose.
+            foreach(var clip in clips.Values)
+            {
+                clip.scaleDelta=new Vector3[clip.n];
+                for(int axis=0;axis<3;axis++)
+                {
+                    var requested=new float[clip.n];
+                    for(int i=0;i<clip.n;i++) requested[i]=RO[(clip.a+i)*3+axis];
+                    var fitted=MotionTracks.FitCorrection(requested);
+                    for(int i=0;i<clip.n;i++) clip.scaleDelta[i][axis]=fitted[i];
+                }
+            }
         }
         /// the pose at frame fr of a clip into oq (motion-base bone order); the root offset into ro
-        public static void Sample(Clip c, float fr, Quaternion[] oq, ref Vector3 ro)
+        public static void Sample(Clip c, float fr, Quaternion[] oq, ref Vector3 ro,float pelvisScale=1)
         {
             fr = Mathf.Clamp(fr, 0, c.n - 1); int f0 = c.a + Mathf.FloorToInt(fr), f1 = Mathf.Min(c.a + c.n - 1, f0 + 1); float u = fr - Mathf.Floor(fr);
             for (int k = 0; k < nb; k++)
@@ -49,6 +62,8 @@ namespace AsciiHero
                 oq[db] = Quaternion.Slerp(new Quaternion(Q[d0], Q[d0 + 1], Q[d0 + 2], Q[d0 + 3]), new Quaternion(Q[d1], Q[d1 + 1], Q[d1 + 2], Q[d1 + 3]), u);
             }
             ro = Vector3.Lerp(new Vector3(RO[f0 * 3], RO[f0 * 3 + 1], RO[f0 * 3 + 2]), new Vector3(RO[f1 * 3], RO[f1 * 3 + 1], RO[f1 * 3 + 2]), u);
+            if(pelvisScale!=1)
+                ro+=Vector3.Lerp(c.scaleDelta[f0-c.a],c.scaleDelta[f1-c.a],u)*(pelvisScale-1);
         }
     }
 }

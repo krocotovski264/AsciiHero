@@ -410,3 +410,58 @@ if(Environment.GetEnvironmentVariable("ASCII_CONTACTS") is string input)
     Check(pairs>0 && corrected<raw && corrected<previous,"BVH contact drift");
     Console.WriteLine($"BVH horizontal drift across {pairs} contact pairs, mm/frame raw {1000*raw/pairs:F3}, old {1000*previous/pairs:F3} -> {1000*corrected/pairs:F3}");
 }
+
+{
+    var bank=new MotionTracks(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Expression.bytes")));
+    var poseSample=new float[MotionTracks.Width];
+    var startSample=new float[MotionTracks.Width];
+    int takes=0;
+    foreach(Take id in Enum.GetValues(typeof(Take)))
+    {
+        if(id==Take.None) continue;
+        takes++;
+        bank.Sample(id,0,startSample);
+        float leftPeak=0,rightPeak=0;
+        for(int frameNo=0;frameNo<=256;frameNo++)
+        {
+            bank.Sample(id,frameNo/256f,poseSample);
+            Check(poseSample.All(x=>float.IsFinite(x) && Math.Abs(x)<=2),id+" finite");
+            Check(poseSample[3]>=0 && poseSample[3]<=1 && poseSample[7]>=0 && poseSample[7]<=1,id+" support");
+            leftPeak=Math.Max(leftPeak,poseSample[3]);
+            rightPeak=Math.Max(rightPeak,poseSample[7]);
+            for(int j=12;j<36;j+=3)
+            {
+                float norm=poseSample[j]*poseSample[j]+poseSample[j+1]*poseSample[j+1]+poseSample[j+2]*poseSample[j+2];
+                Check(norm>.25f && norm<1.6f,id+" limb direction");
+            }
+        }
+        if((int)id<=(int)Take.TurnR)
+        {
+            Check(startSample.Zip(poseSample,(x,y)=>Math.Abs(x-y)).Max()<.0001f,id+" loop seam");
+            Check(leftPeak>.6f && rightPeak>.6f,id+" both feet");
+        }
+    }
+    foreach(int hz in new[]{10,24,30,60,90,120,144})
+    {
+        float effort=0;
+        for(int j=0;j<hz*10;j++) effort=MotionTracks.Effort(effort,1f/hz,true,false,false);
+        Check(Math.Abs(effort-.64f)<.001f,"fatigue");
+        for(int j=0;j<hz*7;j++) effort=MotionTracks.Effort(effort,1f/hz,false,false,false);
+        Check(effort==0,"rest");
+    }
+    Check(MotionTracks.Personality("Ребёнок эльфов","elf-child",false)==Take.Child,"child");
+    Check(MotionTracks.Personality("Старый вождь орков","orc",false)==Take.Old,"elder");
+    Check(MotionTracks.Personality("Пьяница",null,false)==Take.Swagger,"tavern");
+    Console.WriteLine($"OK — {takes} captures, limb directions, loop seams, double-sided support and fatigue");
+}
+
+{
+    float[] request={0,.01f,.02f,.26f,.04f,.05f,.06f};
+    float[] fitted=MotionTracks.FitCorrection(request);
+    Check(fitted[0]==request[0] && fitted[^1]==request[^1],"cut endpoints");
+    Check(fitted[3]<request[3] && fitted[2]>request[2] && fitted[4]>request[4],"whole-clip correction");
+    float[] linear={0,.1f,.2f,.3f,.4f};
+    Check(MotionTracks.FitCorrection(linear).Zip(linear,(x,y)=>Math.Abs(x-y)).Max()<.00001f,"constant velocity");
+    Check(MotionTracks.Ease(0)==0 && MotionTracks.Ease(1)==1,"transition bounds");
+    Console.WriteLine("OK — endpoint constraints and preservation of constant velocity");
+}

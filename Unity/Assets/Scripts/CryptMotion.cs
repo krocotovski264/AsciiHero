@@ -109,6 +109,31 @@ namespace AsciiHero
                 pose[i]=weight>=1?q:Quaternion.Slerp(pose[i],q,weight);
             }
         }
+        readonly float[] tired=new float[MotionTracks.Width];
+
+        void TiredWalk(float stride,float walk,float free)
+        {
+            if(free<=0 || Captures.Bank==null) return;
+            Captures.Bank.Sample(Take.Tired,stride,tired);
+            float weight=walk*free;
+            bones[1].rotation=Quaternion.AngleAxis(tired[9]*42*free,actor.right)*bones[1].rotation;
+            bones[2].rotation=Quaternion.AngleAxis(Mathf.Clamp(tired[11]*23,0,15)*free,actor.right)*bones[2].rotation;
+            for(int side=0;side<2;side++)
+            {
+                int a=4+3*side,l=10+3*side,k=6*side;
+                Quaternion foot=bones[l+2].rotation;
+                for(int j=0;j<2;j++)
+                {
+                    Vector3 arm=Captures.Direction(tired,12+k+j*3);
+                    Vector3 leg=Captures.Direction(tired,24+k+j*3);
+                    if(mirrorX) { arm.x=-arm.x; leg.x=-leg.x; }
+                    Captures.Aim(bones[a+j],bones[a+j+1],actor.rotation*arm,weight*(first==0 && side==1?.32f:.84f));
+                    Captures.Aim(bones[l+j],bones[l+j+1],actor.rotation*leg,weight*.93f);
+                }
+                bones[l+2].rotation=foot;
+            }
+        }
+
         internal void Apply(RatMaze.Hunter h,float now,float stride,float walk)
         {
             // UAL Sword_Idle / Walk_Loop / Sword_Attack / Hit_Chest / Death01.
@@ -133,6 +158,24 @@ namespace AsciiHero
             Layer(first+4,age/.82f,dead);
             bones[0].localPosition=rest+offset*rest.y;
             for(int i=0;i<Joints;i++) bones[i].rotation=actor.rotation*pose[i]*bind[i];
+            float reaction=age>=0 && age<.38f ? Mathf.SmoothStep(0,1,age/.055f)*Mathf.SmoothStep(0,1,(.38f-age)/.16f) : 0;
+            TiredWalk(stride,walk,(1-effort)*(1-reaction)*(1-dead));
+            // Match the captured jab to the existing guard hit, without
+            // replacing the weapon motion or moving the gameplay capsule.
+            if(first==5 && effort>0 && dead==0 && reaction==0 && Captures.Bank!=null)
+            {
+                float contact=RatMaze.GuardImpact;
+                float phase=swing<contact ? .4f*swing/contact :
+                    Mathf.Lerp(.4f,1,(swing-contact)/(RatMaze.GuardSwing-contact));
+                Captures.Bank.Sample(Take.Punch,phase,tired);
+                int a=h.right?7:4;
+                for(int j=0;j<2;j++)
+                {
+                    Vector3 v=Captures.Direction(tired,12+j*3);
+                    if(h.right ^ mirrorX) v.x=-v.x;
+                    Captures.Aim(bones[a+j],bones[a+j+1],actor.rotation*v,effort*.48f);
+                }
+            }
             // Correct for leg length differences at the supporting foot, not during the fall.
             float gap=actor.position.y+ankleHeight-Mathf.Min(bones[12].position.y,bones[15].position.y);
             bones[0].position+=Vector3.up*(Mathf.Clamp(gap,-.14f,.14f)*(1-dead));

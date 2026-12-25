@@ -11,6 +11,8 @@
     <Compile Include="../../Assets/Scripts/SpellArea.cs" Link="SpellArea.cs" />
     <Compile Include="../../Assets/Scripts/HeroTiming.cs" Link="HeroTiming.cs" />
     <Compile Include="../../Assets/Scripts/FootContact.cs" Link="FootContact.cs" />
+    <Compile Include="../../Assets/Scripts/MotionTracks.cs" Link="MotionTracks.cs" />
+    <None Include="../../Assets/Resources/Expression.bytes" Link="Expression.bytes" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Assets/Resources/Armour/*.bytes" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

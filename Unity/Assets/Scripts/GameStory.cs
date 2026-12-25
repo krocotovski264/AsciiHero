@@ -572,7 +572,7 @@ namespace AsciiHero
                     if (e.type == "enemy")
                     {
                         string kind = e.name.Contains("Босс") ? "boss" :
-                            e.name.Contains("зомби") || e.id == "heavy_knight" ? "zombie" : "rat";
+                            e.name.IndexOf("зомби",System.StringComparison.OrdinalIgnoreCase)>=0 || e.id == "heavy_knight" ? "zombie" : "rat";
                         if (kind == "zombie") w = L.MeadowZombieHome(e.id,w);
                         var foe = MakeFoe(e.id, e.name, kind, L, w, (float)R.NextDouble() * 6.28f, e.model);
                         if (e.id == "heavy_knight" || e.id == "quest_heavy") foe.hp = foe.maxHp *= 2;
@@ -634,6 +634,8 @@ namespace AsciiHero
                             }
                             GlyphLayer.Build(ch.go);
                             var fo = new Folk { id = e.id, name = e.name, ch = ch, act = new MotionActor(ch), L = L, p = w, yaw = (float)R.NextDouble() * 6.28f, drunk = e.name.Contains("Пьяница") };
+                            fo.act.personality=MotionTracks.Personality(e.name,e.model,female);
+                            fo.act.floorHeight=GroundAt;
                             fo.home = fo.destination = w;
                             fo.patrol = e.id.StartsWith("ambient_") && L.outdoor;
                             fo.pause = 1f + (float)R.NextDouble()*4f;
@@ -830,6 +832,12 @@ namespace AsciiHero
             ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w; ch.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
             GlyphLayer.Build(ch.go, trackPairs: L.map?.ratMaze == null);
             var f = new Foe { id = id, name = name, kind = kind, ch = ch, act = new MotionActor(ch), L = L, p = w, home = w, goal = w };
+            if(zombie)
+            {
+                f.act.personality=Take.Tired;
+                f.act.undead=true;
+                f.act.floorHeight=GroundAt;
+            }
             f.bones = arm; f.act.heading = heading;
             if (tB != null) { f.tailB = tB; f.tailRest = tRest; f.tailRoot = tRoot; f.tailOff = tOff; f.tailSeg = tSeg; } f.act.maxSpeed = boss ? player.maxSpeed * 1.05f : zombie ? 1.3f : player.maxSpeed;       // (as fast as the hero runs)
             f.maxHp = f.hp = boss ? 70 : zombie ? 40 : 30;
@@ -1696,7 +1704,8 @@ namespace AsciiHero
                     if (delta.sqrMagnitude > .25f) route = delta.normalized;
                 }
                 var at = new Vector2(p.p.x, p.p.z);
-                p.act.noLock = true;
+                p.act.noLock = false;
+                p.act.tavernDancer=p.drunk && L.inn!=null && sDir==null && p.faceT<=0;
                 var step = p.act.Locomotion(dt, route, route.HasValue ? .73f : 0f, null, at,
                     next => L.CollideNoClampW(next, .26f));
                 if (route.HasValue)
@@ -1902,10 +1911,29 @@ namespace AsciiHero
             AutoSave();                    // (at the start of a scene)
             sDir = new Running { s = s, tier = s.tier }; BeginChiefScene(); Next();
         }
+        void DialogueMotion(DLine line,float seconds,Transform source=null)
+        {
+            if(string.IsNullOrEmpty(line.who)) return;
+            Folk speaker=null;
+            float best=float.PositiveInfinity;
+            foreach(var who in folk)
+            {
+                if(who.L!=loc || (source!=null ? who.ch.go.transform!=source : who.name!=line.who)) continue;
+                float dist=(who.p-pos).sqrMagnitude;
+                if(dist<best) { speaker=who; best=dist; }
+            }
+            if(speaker==null) return;
+            speaker.faceT=Mathf.Max(speaker.faceT,seconds);
+            string words=line.text.ToLowerInvariant();
+            Take cue=words.Contains("садись") || words.Contains("слушай") || words.Contains("вон") ?
+                Take.Guide : words.Contains("спасибо") || words.Contains("бесплатно") ? Take.Bow :
+                words.Contains("!") ? Take.Wave : words.Contains("?") ? Take.Call : Take.Reply;
+            speaker.act.Speak(cue,seconds);
+        }
         void Bark(Transform at, string id)
         {
             DScene s; if (!scenes.TryGetValue(id, out s)) return;
-            foreach (var l in s.lines) if (l.text != null) { barks.Add(new BarkLine { at = at, who = l.who, text = l.text, dur = 1.6f + 0.05f * l.text.Length }); PlayVoice(l.who, l.text); break; }
+            foreach (var l in s.lines) if (l.text != null) { DialogueMotion(l,1.6f+.05f*l.text.Length,at); barks.Add(new BarkLine { at = at, who = l.who, text = l.text, dur = 1.6f + 0.05f * l.text.Length }); PlayVoice(l.who, l.text); break; }
         }
         void Next()
         {
@@ -1932,7 +1960,7 @@ namespace AsciiHero
                         if (elder) chiefAudio.PlayOneShot(elder);
                     }
                 }
-                else PlayVoice(l.who, l.text);
+                else { DialogueMotion(l,sDir.dur); PlayVoice(l.who, l.text); }
                 return;
             }
         }

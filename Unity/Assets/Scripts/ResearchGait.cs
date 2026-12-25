@@ -41,7 +41,7 @@ namespace AsciiHero
         void SampleGait()
         {
             gaitWeight=0;
-            if(!heroActions || !loopMode || driver!=null || Mounted || Legs!=2 || dead || falling ||
+            if(!(heroActions || Expressive) || !loopMode || driver!=null || Mounted || Legs!=2 || dead || falling ||
                Staggered || leapT>=0 || wWalk<.01f || !HaveGait()) return;
             // Phase zero is left touchdown in both the base pose and these tracks.
             // Use the previous smoothed travel axis shared with the aim layer.
