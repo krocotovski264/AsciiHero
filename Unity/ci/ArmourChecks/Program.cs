@@ -465,3 +465,41 @@ if(Environment.GetEnvironmentVariable("ASCII_CONTACTS") is string input)
     Check(MotionTracks.Ease(0)==0 && MotionTracks.Ease(1)==1,"transition bounds");
     Console.WriteLine("OK — endpoint constraints and preservation of constant velocity");
 }
+
+// Quest anchors have no mode. The same NPC can both offer and finish a quest.
+Check(MotionTracks.QuestGesture(-1,3,null)==Take.Wave,"quest greeting");
+Check(MotionTracks.QuestGesture(3,3,null)==Take.Bow,"quest hand-in");
+Check(MotionTracks.QuestGesture(1,3,"choice")==Take.Call,"question");
+Check(MotionTracks.QuestGesture(1,3,"talk")==Take.Reply,"conversation");
+Check(MotionTracks.QuestGesture(1,3,"trade")==Take.Guide,"trade");
+Check(MotionTracks.QuestGesture(1,3,"kill")==Take.None,"no gesture for combat");
+
+foreach(int fps in new[]{10,24,30,60,90,120,144})
+foreach(float duration in new[]{1.05f,2.5f,3f,3.6f,4.2f,8.5f,9.5f})
+{
+    float dt=1f/fps;
+    foreach(float start in new[]{.06f,.5f})
+    {
+        var clock=new GestureClock(duration);
+        clock.Advance(start);
+        float previous=clock.Weight;
+        for(int frame=1;frame<=fps;frame++)
+        {
+            clock.Interrupt();
+            bool active=clock.Advance(dt);
+            Check(clock.Weight<=previous+.00001f,"fade cannot restart");
+            previous=clock.Weight;
+            if(!active)
+            {
+                Check(clock.Weight==0 && frame*dt>=.18f && frame*dt<.18f+dt,"fade length");
+                break;
+            }
+            Check(frame*dt<.18f && Math.Abs(clock.Phase-(start+frame*dt)/duration)<.00001f,"interrupted playback speed");
+        }
+    }
+    var natural=new GestureClock(duration);
+    natural.Advance(duration-.05f);
+    natural.Interrupt();
+    Check(!natural.Advance(.051f) && natural.Weight==0,"never extend natural end");
+}
+Console.WriteLine("OK — quest cues and interrupted gestures and dances at 10–144 FPS");
