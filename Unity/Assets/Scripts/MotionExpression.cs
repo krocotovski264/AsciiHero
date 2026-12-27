@@ -35,7 +35,8 @@ namespace AsciiHero
         internal Take personality;
         internal bool undead, tavernDancer;
         internal float healthFraction=1;
-        float fatigue,injury,turnBlend,expressionWeight,showTime,showLength,showWeight,restTime=2;
+        float fatigue,injury,turnBlend,expressionWeight,showWeight,restTime=2;
+        GestureClock playback;
         Take show,queuedShow;
         float queuedDuration;
         bool alternateDance;
@@ -45,7 +46,7 @@ namespace AsciiHero
 
         void ClearExpression()
         {
-            fatigue=injury=turnBlend=expressionWeight=showWeight=showTime=0;
+            fatigue=injury=turnBlend=expressionWeight=showWeight=0;
             show=queuedShow=Take.None;
             restTime=2;
         }
@@ -55,34 +56,33 @@ namespace AsciiHero
             if(!Expressive || undead) return;
             queuedShow=action;
             queuedDuration=Mathf.Clamp(seconds,1.05f,4.2f);
-            if(show!=Take.None) showLength=Mathf.Min(showLength,showTime+.18f);
+            if(show!=Take.None) playback.Interrupt();
             restTime=4;
         }
 
         void AdvanceShow(float dt)
         {
             restTime-=dt;
-            if(Dancing && !tavernDancer) showLength=Mathf.Min(showLength,showTime+.18f);
+            if(Dancing && !tavernDancer) playback.Interrupt();
             if(show==Take.None)
             {
                 if(queuedShow!=Take.None)
                 {
-                    show=queuedShow; queuedShow=Take.None; showLength=queuedDuration;
+                    show=queuedShow; queuedShow=Take.None; playback=new GestureClock(queuedDuration);
                 }
                 else if(tavernDancer && restTime<=0 && wWalk<.1f)
                 {
                     show=alternateDance?Take.DanceB:Take.DanceA;
                     alternateDance=!alternateDance;
-                    showLength=show==Take.DanceA?8.5f:9.5f;
-                    restTime=showLength+5;
+                    float duration=show==Take.DanceA?8.5f:9.5f;
+                    playback=new GestureClock(duration);
+                    restTime=duration+5;
                 }
                 else return;
-                showTime=0;
             }
-            showTime+=dt;
-            if(showTime>=showLength) { show=Take.None; showWeight=0; return; }
-            showWeight=MotionTracks.Ease(showTime/.22f)*MotionTracks.Ease((showLength-showTime)/.18f);
-            Captures.Bank.Sample(show,showTime/showLength,gestureTrack);
+            if(!playback.Advance(dt)) { show=Take.None; showWeight=0; return; }
+            showWeight=playback.Weight;
+            Captures.Bank.Sample(show,playback.Phase,gestureTrack);
         }
 
         // Blend on the same left-foot phase as the base locomotion. A change of

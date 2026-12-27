@@ -198,6 +198,18 @@ namespace AsciiHero
             questRoute = 0;
             questActivity = null;
             ResetStick();
+
+            // Cue once per interaction, outside the repeated GUI repaint.
+            if (string.IsNullOrEmpty(step.npc)) return;
+            int stage = QuestStage(quest);
+            if (stage >= 0 && stage < quest.steps.Length && step.night && !QuestNight) return;
+            var cue = MotionTracks.QuestGesture(stage, quest.steps.Length, step.mode);
+            if (cue == Take.None) return;
+            var speaker = folk.Find(person => person.L == loc && person.id == step.npc);
+            if (speaker == null) return;
+            float seconds = cue == Take.Bow ? 3.6f : cue == Take.Wave ? 3f : 2.5f;
+            speaker.faceT = Mathf.Max(speaker.faceT, seconds);
+            speaker.act.Speak(cue, seconds);
         }
 
         bool QuestWalkingTask => questPrompt != null && questTimer > 0 &&

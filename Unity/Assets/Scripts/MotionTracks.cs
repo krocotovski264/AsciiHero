@@ -11,6 +11,38 @@ namespace AsciiHero
         DanceB, Slash, Sweep, Punch, Dash, RaiseR, RaiseL, RaiseBoth, WaveBoth
     }
 
+    // A new line brings the fade forward without seeking in the source clip.
+    internal struct GestureClock
+    {
+        const float FadeOut=.18f;
+        readonly float duration;
+        float elapsed,end;
+
+        internal GestureClock(float seconds)
+        {
+            duration=end=seconds;
+            elapsed=0;
+        }
+
+        internal void Interrupt() => end=Math.Min(end,elapsed+FadeOut);
+        internal float Phase => elapsed/duration;
+        internal float Weight
+        {
+            get
+            {
+                // If interrupted during fade-in, never increase the weight again.
+                float attack=end<duration ? Math.Min(elapsed,end-FadeOut) : elapsed;
+                return MotionTracks.Ease(attack/.22f)*MotionTracks.Ease((end-elapsed)/FadeOut);
+            }
+        }
+
+        internal bool Advance(float dt)
+        {
+            elapsed+=dt;
+            return elapsed<end;
+        }
+    }
+
     // Shared by the MakeHuman controller and the crypt's independent 16-joint rig.
     internal sealed class MotionTracks
     {
@@ -83,6 +115,19 @@ namespace AsciiHero
         {
             float rate=mounted ? -.16f : running ? .064f : fighting ? .036f : -.105f;
             return Math.Clamp(prior+dt*rate,0,1);
+        }
+
+        internal static Take QuestGesture(int stage,int stepCount,string mode)
+        {
+            if(stage<0) return Take.Wave;
+            if(stage==stepCount) return Take.Bow;
+            switch(mode)
+            {
+                case "choice": case "rap": return Take.Call;
+                case "trade": case "mounted": case "forge": return Take.Guide;
+                case "talk": case "duel": case "rps": case "ttt": return Take.Reply;
+                default: return Take.None;
+            }
         }
 
         internal static Take Personality(string name,string model,bool female)
