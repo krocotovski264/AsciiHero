@@ -129,9 +129,18 @@ namespace AsciiHero
                     top = y;
                     spans[y] = new Color32((byte)(left * 255 / cw), (byte)((right + 1) * 255 / cw), 0, 255);
                 }
+                // Pack the end centres alongside the edges. All four channels
+                // interpolate together when the blade changes character.
+                Color32 bar = new Color32(106, 149, 0, 0);
+                Color32 foot = top < bottom ? bar : spans[bottom];
+                Color32 tip = top < bottom ? bar : spans[top];
                 for (int y = 0; y < rows; y++)
-                    data[y * cells.Length + k] = top < bottom ? new Color32(106, 149, 0, 255)
+                {
+                    Color32 row = top < bottom ? bar
                         : spans[bottom + (y * (top - bottom) + (rows - 1) / 2) / (rows - 1)];
+                    data[y * cells.Length + k] = new Color32(row.r, row.g,
+                        (byte)((foot.r + foot.g) / 2), (byte)((tip.r + tip.g) / 2));
+                }
             }
             grassStrokes = new Texture2D(cells.Length, rows, TextureFormat.RGBA32, false, true);
             grassStrokes.wrapMode = TextureWrapMode.Clamp;

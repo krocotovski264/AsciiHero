@@ -1,6 +1,5 @@
-// Flat type, one atlas character per plant. All four vertices have the same
-// world anchor and velocity. Only the final view-plane offset depends on UV.
-// Preserve the original wind field, seasonal palette and light from the terrain.
+// Flat ASCII grass. The bottom of the ink stays at the terrain sample.
+// Wind and contacts move the tip in the view plane and lower it under load.
 Shader "AsciiHero/Grass"
 {
     Properties
@@ -58,7 +57,7 @@ Shader "AsciiHero/Grass"
 
             float _PortalDetail;
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 uv : TEXCOORD0; float3 col : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float4 uv : TEXCOORD0; float3 col : TEXCOORD1; };
 
             // Distances are relative to the plant, so a footprint also works on hills.
             // A continuous radial falloff parts the grass and lets it spring back as the foot leaves.
@@ -117,14 +116,19 @@ Shader "AsciiHero/Grass"
                 float bend = abs(lateral);
                 float pose = 2.0 + sign(lateral) * (smoothstep(0.035, 0.34, bend)
                                                    + smoothstep(0.39, 0.94, bend));
-                float2 offset = lean * h * (0.24 + 0.14 * push);
-                float lift = h * (0.22 - 0.20 * push - 0.04 * dot(lean, lean));
-                float3 pVS = TransformWorldToView(a + float3(offset.x, lift, offset.y));
-                // Normalize all five strokes to the upright bar's 64/80 ink height.
-                // Double the height while keeping the previous stroke width.
+                // Pivot about the root. A foot directly above the blade can
+                // press it down even when there is no lateral force.
                 float glyphSize = 0.116 + 0.053 * s;
-                pVS.xy += (i.corner - 0.5) * float2(_GrassWidth, 0.80 * _GrassH) * glyphSize;
-                o.uv = float3(i.corner, (pose + 0.5) / 5.0);
+                float width = _GrassWidth * glyphSize;
+                float lengthVS = 0.80 * _GrassH * glyphSize;
+                float tilt = 0.76 + 0.12 * push;
+                float rise = sqrt(saturate(1.0 - tilt * tilt * dot(lean, lean)));
+                float2 tip = lengthVS * float2(lateral * tilt, rise * (1.0 - 0.68 * push));
+                float3 pVS = rVS;
+                pVS.x += (i.corner.x - 0.5) * width;
+                pVS.xy += tip * i.corner.y;
+                float curve = clamp(0.38 * tip.x / max(width, 0.0001), -0.58, 0.58);
+                o.uv = float4(i.corner, (pose + 0.5) / 5.0, curve);
 
                 // ---- colour ----
                 float3 lit = SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, sampler_AsciiLitTex, suv, 0).rgb;     // the ground under the root
@@ -153,11 +157,19 @@ Shader "AsciiHero/Grass"
             }
             half4 frag (Varyings i) : SV_Target
             {
-                float2 span = SAMPLE_TEXTURE2D_LOD(_GrassStrokes, sampler_GrassStrokes,
-                    float2(i.uv.z, i.uv.y), 0).rg;
-                // Pixel coverage between the interpolated edges, including thin distant strokes.
-                float pixel = max(fwidth(i.uv.x), 0.0001);
-                float2 coverage = saturate((i.uv.x - span) / pixel + 0.5);
+                // Remove the font's own foot-to-tip slope: the quad already
+                // supplies that tilt. Retain the stroke contour and curve the
+                // stem progressively, with zero displacement at the ground.
+                float t = i.uv.y;
+                float4 stroke = SAMPLE_TEXTURE2D_LOD(_GrassStrokes, sampler_GrassStrokes,
+                    float2(i.uv.z, (0.5 + 63.0 * t) / 64.0), 0);
+                float mid = (stroke.r + stroke.g) * 0.5;
+                float centre = mid - lerp(stroke.b, stroke.a, t);
+                float rootBlend = smoothstep(0.0, 0.20, t);
+                float halfWidth = lerp(1.0 / 12.0, (stroke.g - stroke.r) * 0.5, rootBlend);
+                float x = i.uv.x - 0.5 - centre * rootBlend + i.uv.w * t * (1.0 - t);
+                float pixel = max(fwidth(x), 0.0001);
+                float2 coverage = saturate((x + float2(halfWidth, -halfWidth)) / pixel + 0.5);
                 float mk = coverage.x - coverage.y;
                 return half4(i.col * mk, 1);
             }
