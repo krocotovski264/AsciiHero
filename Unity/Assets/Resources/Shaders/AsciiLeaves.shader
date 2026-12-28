@@ -52,6 +52,7 @@ Shader "AsciiHero/Leaves"
                 float3 spr = frac(s * 9.7) > 0.86 ? float3(0.95, 0.62, 0.78) * (l * 2.0 + 0.12) : g * 1.12 + float3(0.02, 0.05, 0.0);
                 return lerp(g, spr, _AsciiSeason.z);
             }
+            float _PortalDetail;
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; float2 nrm : TEXCOORD2; float3 dir : TEXCOORD3; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 local : TEXCOORD0; float3 col : TEXCOORD1; float2 gi : TEXCOORD2; };     // gi: column, row
 
@@ -112,6 +113,7 @@ Shader "AsciiHero/Leaves"
                 o.col = (green * (0.35 + 0.9 * lum) + lit * 0.35) * depthK * (1.0 + 0.8 * length(bend)) * (1.0 - 0.3 * push) * keep;
                 float4 ink = _GlyphInk[(int)(row * 16.0 + gi + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
+                if (_PortalDetail > 1.5) lc = i.corner + 0.5;
                 o.local = lc;
                 pVS.xy += (lc - 0.5) * float2(0.15, 0.25) * _GrassH;
                 o.positionCS = vis ? TransformWViewToHClip(pVS) : float4(2, 2, 2, 1);
@@ -119,7 +121,7 @@ Shader "AsciiHero/Leaves"
             }
             half4 frag (Varyings i) : SV_Target
             {
-                float2 l = clamp(i.local, 0.03, 0.97);
+                float2 l = clamp(_PortalDetail > 1.5 ? frac(i.local * float2(2,1)) : i.local, 0.03, 0.97);
                 float rows = max(_AsciiRows, 1.0);
                 float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas, float2((i.gi.x + l.x) / 16.0, 1.0 - (i.gi.y + 1.0) / rows + l.y / rows), -0.6).r;
                 mk = saturate((mk - 0.22) * 1.9);

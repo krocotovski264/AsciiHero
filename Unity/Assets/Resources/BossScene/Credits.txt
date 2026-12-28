@@ -5,8 +5,8 @@ Mirror: https://library.hrmtc.com/wp-content/uploads/2023/04/675810__craigsmith_
 Excerpt 27.08–28.55 seconds, short fades, normalized mono PCM 48 kHz.
 Sting.wav — original synthesized brass and percussion cue for this scene. No samples.
 
-Yorick.wav — original nonsense syllables, synthesized with the Windows Pavel voice and processed for Yorick.
-Portal.wav — timed mix of AsciiHero stone footsteps, armour, swing, stone impact, bash and wind effects. See Sounds/CREDITS.txt.
+Yorick.wav — Yorick command, First Tongue, 4.8 s.
+Portal.wav — armour, impact and portal. See Sounds/CREDITS.txt.
 
 Q-001 / Awakening
 Sounds/awakeningDeep.ogg — stereo mix of the original Awakening.wav and Kenney
@@ -16,3 +16,15 @@ Sounds/awakeningDeep.ogg — stereo mix of the original Awakening.wav and Kenney
   kenney-sci-fi-sounds: lowFrequency_explosion_000, spaceEngineLow_000
   kenney-rpg-audio: bookFlip1, bookFlip3, clothBelt, handleSmallLeather
 Time-stretched, pitched, filtered, spatialized and mixed with short cave reflections.
+
+The data used in this project was obtained from mocap.cs.cmu.edu.
+CMU 10_01, soccer kick. BVH source https://github.com/Shriinivas/cmubvh
+Chainmail on metal by itinerantmonk108 (CC0), edited, layered and pitched for armour movement.
+https://freesound.org/people/itinerantmonk108/sounds/740037/
+Impact and portal tail from AsciiHero BossScene/Portal.wav.
+
+Local AsciiHero meadow preview. Flight geometry was resampled from these files and rendered with AsciiHero glyphs.
+Bird.glb — Parrot, mirada / ROME, 3 Dreams of Black, distributed in the three.js example assets. Adapted to a dark silhouette.
+https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Parrot.glb
+Bat.glb — Quaternius, Animated Monster Pack, CC0 1.0, Bat_Flying. GLB conversion by CodePawl.
+https://huggingface.co/datasets/codepawl/quaternius-glb/tree/main/engine/animatedmonster__Bat

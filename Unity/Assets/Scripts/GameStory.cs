@@ -544,7 +544,7 @@ namespace AsciiHero
         class Foe
         {
             public SpellAffliction effects;
-            public string id, name, kind; public Character ch; public MotionActor act; public StoryLocation L;
+            public string id, name, kind, campaignModel; public Character ch; public MotionActor act; public StoryLocation L;
             public Vector3 p, home, goal; public int hp, maxHp; public float scale = 1;
             public int state; public float t, cd, seenT, lostT, dodgeCd, parryCd, leapT, stagger, deadT, barkCd, guardT, strafe = 1, dmgK = 1, think, biteT = -1, biteCd = 2; public bool fortitudeUsed;
             public Vector2 leapV, step; public float stepT; public bool noticed, swingHit, raged; public int combo; public Vector3 lastSeen;
@@ -831,7 +831,7 @@ namespace AsciiHero
             }
             ch.go.transform.SetParent(L.root.transform, true); ch.go.transform.position = w; ch.go.transform.rotation = Quaternion.Euler(0, heading * Mathf.Rad2Deg, 0);
             GlyphLayer.Build(ch.go, trackPairs: L.map?.ratMaze == null);
-            var f = new Foe { id = id, name = name, kind = kind, ch = ch, act = new MotionActor(ch), L = L, p = w, home = w, goal = w };
+            var f = new Foe { id = id, name = name, kind = kind, campaignModel = model, ch = ch, act = new MotionActor(ch), L = L, p = w, home = w, goal = w };
             if(zombie)
             {
                 f.act.personality=Take.Tired;

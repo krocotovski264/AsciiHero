@@ -134,6 +134,41 @@ namespace AsciiHero
         // Graphics.Blit switches the active render target, and inside OnGUI that sent the whole
         // interface into the texture instead of the screen (black screen on device).
         int composedFrame = -1;
+
+        Texture2D fineAtlas;
+        public void FineGrid()
+        {
+            if (fineAtlas == null)
+            {
+                var src = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                src.LoadImage(Resources.Load<TextAsset>("glyphs").bytes);
+                int W = src.width, H = src.height, cw = W / 16, ch = H / 14;
+                fineAtlas = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
+                var p = new Color32[W * H];
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        float u = ((x % cw + .5f) / cw - .5f) * .88f + .5f;
+                        float v = ((y % ch + .5f) / ch - .5f) * .88f + .5f;
+                        if (u >= 0 && u < 1 && v >= 0 && v < 1)
+                            p[y * W + x] = src.GetPixelBilinear((x / cw + u) / 16f, (y / ch + v) / 14f);
+                    }
+
+                fineAtlas.SetPixels32(p);
+                fineAtlas.Apply(false, true);
+                UnityEngine.Object.Destroy(src);
+            }
+
+            asciiMat.SetTexture("_Atlas", fineAtlas);
+        }
+
+        public void ResetOrderGrid()
+        {
+            if (fineAtlas)
+                asciiMat.SetTexture("_Atlas", atlas);
+        }
+
+        public Material portalSky;
         void OnEndContext(ScriptableRenderContext ctx, List<Camera> cameras)
         {
             if (plain || final == null || composedFrame == Time.frameCount || !cameras.Contains(cam)) return;
@@ -263,7 +298,7 @@ namespace AsciiHero
         }
         bool enabledAll = true;
 
-        public void Dispose() { RenderPipelineManager.beginCameraRendering -= OnBeginCamera; RenderPipelineManager.endCameraRendering -= OnEndCamera; RenderPipelineManager.endContextRendering -= OnEndContext; }
+        public void Dispose() { if(fineAtlas)UnityEngine.Object.Destroy(fineAtlas); RenderPipelineManager.beginCameraRendering -= OnBeginCamera; RenderPipelineManager.endCameraRendering -= OnEndCamera; RenderPipelineManager.endContextRendering -= OnEndContext; }
 
         static Shader Load(string n) { var s = Shader.Find(n); if (s == null) Debug.LogError("Shader not found: " + n); return s; }
 
@@ -427,6 +462,13 @@ namespace AsciiHero
             // projection drew its hero's silhouette as a huge outline over the world)
             if (rtCol != null) finalMat.SetTexture("_AsciiLitTex", rtCol);
             Graphics.Blit(src, final, finalMat);
+            if (portalSky) {
+                var temp = RenderTexture.GetTemporary(final.descriptor);
+                portalSky.SetTexture("_Body", cam.targetTexture);
+                Graphics.Blit(final, temp, portalSky);
+                Graphics.Blit(temp, final);
+                RenderTexture.ReleaseTemporary(temp);
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.114";
+        public const string VERSION = "0.1.115";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1582,6 +1582,7 @@ namespace AsciiHero
         void OnDestroy()
         {
             if (opening != null) CloseOpening(false);
+            if (PortalActive) CancelPortal();
             LanResetUpdate();
             lan?.Dispose();
             if (ascii != null) ascii.Dispose();
@@ -2280,36 +2281,7 @@ namespace AsciiHero
             // Track the hero in world coordinates.
             heroTrail = Vector3.Lerp(heroTrail, pos, Mathf.Min(1, dt * 2.2f));
             Shader.SetGlobalVector("_AsciiHeroVel", player != null ? (Vector4)player.Velocity : Vector4.zero);
-            // wind: calm spells (pauses), breezes and gusts follow each other at random, each a few seconds long; the
-            // strength eases from one to the next, the direction wanders a little (and swings more in a gust); the air
-            // runs downwind faster the harder it blows, carrying the gust pattern over the grass and the trees
-            {
-                windPhaseT -= dt;
-                if (windPhaseT <= 0)
-                {
-                    float r = Random.value;
-                    if (windPhase == 2 || r < 0.3f) { windPhase = 0; windTarget = 0.05f + 0.12f * Random.value; windPhaseT = 2f + 4f * Random.value; }        // lull
-                    else if (r < 0.7f) { windPhase = 1; windTarget = 0.28f + 0.20f * Random.value; windPhaseT = 3f + 5f * Random.value; }                   // breeze
-                    else { windPhase = 2; windTarget = 0.54f + 0.19f * Random.value; windPhaseT = 1.5f + 2.5f * Random.value; }                            // gust
-                }
-                float wT = Mathf.Min(.78f, WeatherWind(windTarget));
-                windStr += (wT - windStr) * (1 - Mathf.Exp(-dt / (wT > windStr ? 2.2f : 2.8f)));        // rises quicker than it dies away
-                windA += dt * (0.018f * Mathf.Sin(tNow * 0.031f));
-                if (cineWindOn) { windStr = cineWindStr; windA = cineWindA; }          // (a cinematic sets its own wind)
-                float windSp = 1.25f + 2.35f * windStr;
-                Vector2 wd = new Vector2(Mathf.Cos(windA), Mathf.Sin(windA));
-                Shader.SetGlobalVector("_AsciiWind", new Vector4(wd.x, wd.y, windStr, 0));
-                // the gusts are carried along the wind as a plain shift in world axes, measured from the place's own origin:
-                // the pattern used to be laid out in a frame turned with the wind about the world's origin (the story's
-                // places are 4 km from it), so the slow wander of the direction swept it over the grass at 80..360 m/s
-                windOff += wd * (dt * windSp);
-                const float windPeriod = 2560f; // AsciiWind.hlsl
-                windOff.x = Mathf.Repeat(windOff.x + windPeriod * .5f, windPeriod) - windPeriod * .5f;
-                windOff.y = Mathf.Repeat(windOff.y + windPeriod * .5f, windPeriod) - windPeriod * .5f;
-                Vector2 reference = loc != null ? loc.WorldRect.center : Vector2.zero;
-                Shader.SetGlobalVector("_AsciiWindOff", new Vector4(windOff.x, windOff.y, reference.x, reference.y));
-                windV = new Vector3(wd.x, 0, wd.y) * (windStr * 2.4f);
-            }
+            AdvanceWind(dt);
             // grass is pressed down by the body itself - the feet, the pelvis over it, a weapon swept low - not by a collision circle
             {
                 var hb = hero.human; Transform fL = hb.Bone("foot.L"), fR = hb.Bone("foot.R"), rt = hb.Bone("root");
@@ -2389,6 +2361,39 @@ namespace AsciiHero
             Vector2 fa = new Vector2(a.x * W, (1 - a.y) * H), fb = new Vector2(b.x * W, (1 - b.y) * H);
             float hgt = Mathf.Abs(fa.y - fb.y), half = Mathf.Max(hgt * 0.32f, 0.45f * StickCm()), m = 0.3f * StickCm();
             return g.x > fa.x - half && g.x < fa.x + half && g.y > Mathf.Min(fa.y, fb.y) - m && g.y < Mathf.Max(fa.y, fb.y) + m;
+        }
+        void AdvanceWind(float dt)
+        {
+            // wind: calm spells (pauses), breezes and gusts follow each other at random, each a few seconds long; the
+            // strength eases from one to the next, the direction wanders a little (and swings more in a gust); the air
+            // runs downwind faster the harder it blows, carrying the gust pattern over the grass and the trees
+            {
+                windPhaseT -= dt;
+                if (windPhaseT <= 0)
+                {
+                    float r = Random.value;
+                    if (windPhase == 2 || r < 0.3f) { windPhase = 0; windTarget = 0.05f + 0.12f * Random.value; windPhaseT = 2f + 4f * Random.value; }        // lull
+                    else if (r < 0.7f) { windPhase = 1; windTarget = 0.28f + 0.20f * Random.value; windPhaseT = 3f + 5f * Random.value; }                   // breeze
+                    else { windPhase = 2; windTarget = 0.54f + 0.19f * Random.value; windPhaseT = 1.5f + 2.5f * Random.value; }                            // gust
+                }
+                float wT = Mathf.Min(.78f, WeatherWind(windTarget));
+                windStr += (wT - windStr) * (1 - Mathf.Exp(-dt / (wT > windStr ? 2.2f : 2.8f)));        // rises quicker than it dies away
+                windA += dt * (0.018f * Mathf.Sin(tNow * 0.031f));
+                if (cineWindOn) { windStr = cineWindStr; windA = cineWindA; }          // (a cinematic sets its own wind)
+                float windSp = 1.25f + 2.35f * windStr;
+                Vector2 wd = new Vector2(Mathf.Cos(windA), Mathf.Sin(windA));
+                Shader.SetGlobalVector("_AsciiWind", new Vector4(wd.x, wd.y, windStr, 0));
+                // the gusts are carried along the wind as a plain shift in world axes, measured from the place's own origin:
+                // the pattern used to be laid out in a frame turned with the wind about the world's origin (the story's
+                // places are 4 km from it), so the slow wander of the direction swept it over the grass at 80..360 m/s
+                windOff += wd * (dt * windSp);
+                const float windPeriod = 2560f; // AsciiWind.hlsl
+                windOff.x = Mathf.Repeat(windOff.x + windPeriod * .5f, windPeriod) - windPeriod * .5f;
+                windOff.y = Mathf.Repeat(windOff.y + windPeriod * .5f, windPeriod) - windPeriod * .5f;
+                Vector2 reference = loc != null ? loc.WorldRect.center : Vector2.zero;
+                Shader.SetGlobalVector("_AsciiWindOff", new Vector4(windOff.x, windOff.y, reference.x, reference.y));
+                windV = new Vector3(wd.x, 0, wd.y) * (windStr * 2.4f);
+            }
         }
         void MakeProjection()
         {
@@ -2535,9 +2540,9 @@ namespace AsciiHero
             // (the editor: the picture fills the whole screen, shifted so the hero stands in the middle of the part left of the panel)
             ascii.shiftX = world ? 0 : (W0 - vr.width) / W0;
             var rr0 = world ? vr : new Rect(0, 0, W0, vr.height);
-            bool eyeDetail = runningToEye && RunFrame >= 44;
-            if (runningToEye) ascii.surfaceGlyphs = !eyeDetail && originalGlyphs;
-            ascii.SetSize(Mathf.RoundToInt(rr0.width), Mathf.RoundToInt(rr0.height), eyeDetail ? Mathf.Max(4f, rr0.height / 120f) : cell * dp);
+            bool eyeDetail = runningToEye;
+            if (chiefScene != null || meadowShot) ascii.surfaceGlyphs = true;
+            ascii.SetSize(Mathf.RoundToInt(rr0.width), Mathf.RoundToInt(rr0.height), eyeDetail ? Mathf.Max(3f, rr0.height / 180f) : cell * dp);
             ascii.SetEnabled((!loadBusy || loadFade < 1f) && (!(inMenu && !world) || perfRun));         // (behind the main menu the landscape is drawn instead: the scene is not rendered at all)
             // the backpack's projection of the hero: its own small ASCII render of the figure in the studio
             if (projAscii != null)
@@ -2602,7 +2607,8 @@ namespace AsciiHero
             HideHeroBehindPocket(world && invOpen && pocketT > 0.3f && pocketClose < 0.3f);
             CineCamera();
             if (PortalActive) PortalCamera();
-            MagicWorld();
+            if (PortalActive) { magicFx?.Hide(); ResetMotes(); }
+            else MagicWorld();
             ascii.UpdateReflection();
         }
 

@@ -136,6 +136,7 @@ Shader "AsciiHero/Glyph"
             #define GLYPH_SCALE 1.35
             #define MIN_GLYPH 5.0
 
+            float _PortalDetail;
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 local : TEXCOORD0; float3 col : TEXCOORD1; float gi : TEXCOORD2; };
 
@@ -254,6 +255,9 @@ Shader "AsciiHero/Glyph"
                 // of the pixels this layer had to blend (a '.' fills a tenth of its cell)
                 float4 ink = _GlyphInk[(int)(clamp(_AsciiRow, 0.0, 13.0) * 16.0 + clamp(gi, 0.0, 15.0) + 0.5)];
                 float2 lc = lerp(ink.xy, ink.zw, i.corner + 0.5);
+                // Subdivide in screen space, so extra ink follows the animated surface without
+                // expanding the skinned mesh or rotating the characters away from the viewer.
+                if (_PortalDetail > 0.5) lc = i.corner + 0.5;
                 o.local = lc;
                 if (drift > 0.001) pVS = TransformWorldToView(pWS + float3(0, drift, 0));
                 pVS.xy += (lc - 0.5) * _GlyphCell.xy * GLYPH_SCALE * (_AsciiActor > 0.5 ? 1.18 * max(1.0, _AsciiActorLod) : lod * farL * max(1.0, _GlyphSceneK));     // (_GlyphSceneK: scenery laid out sparser on a low graphics preset, each character as much larger)   // upright character in the view plane; on characters dense and overlapping so no gaps show
@@ -263,7 +267,19 @@ Shader "AsciiHero/Glyph"
 
             half4 frag (Varyings i) : SV_Target
             {
-                float2 l = clamp(i.local, 0.03, 0.97);
+                float2 cell = i.local;
+                if (_PortalDetail > 0.5)
+                {
+                    float2 tile = floor(cell * 3);
+                    if (_AsciiActor > 0.5 || _PortalDetail > 1.5)
+                    {
+                        // Three staggered marks instead of nine on characters and meadow scenery.
+                        float column = fmod(tile.y * 2 + floor(i.gi), 3.0);
+                        clip(0.5 - abs(column - tile.x));
+                    }
+                    cell = frac(cell * 3);
+                }
+                float2 l = clamp(cell, 0.03, 0.97);
                 float rows = max(_AsciiRows, 1.0);
                 // sharp characters: a crisper mip and a hard threshold on the glyph's coverage (no soft, washed-out edges)
                 float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas, float2((i.gi + l.x) / 16.0, 1.0 - (_AsciiRow + 1.0) / rows + l.y / rows), -0.6).r;

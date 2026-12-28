@@ -56,6 +56,7 @@ Shader "AsciiHero/Grass"
                 return lerp(g, spr, _AsciiSeason.z);
             }
 
+            float _PortalDetail;
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 col : TEXCOORD1; };
 
@@ -91,7 +92,7 @@ Shader "AsciiHero/Grass"
                     : SAMPLE_TEXTURE2D_LOD(_AsciiNDTex, sampler_AsciiNDTex, suv, 0).b;
                 if (dz > 1e-4 && myZ > dz * 12.0 + 0.3) return o;
 
-                float h = (0.18 + 0.25 * s) * _GrassH;
+                float h = (0.18 + 0.25 * s) * _GrassH * (_PortalDetail > 1.5 ? 1.25 : 1.0);
                 // the air: both noises live in the wind's own frame and run downwind with it
                 float2 wd = _AsciiWind.xy, wp = float2(-wd.y, wd.x); float ws = _AsciiWind.z;
                 // (in the world's own axes, carried by the air; the old frame turned with the wind about the world's origin
