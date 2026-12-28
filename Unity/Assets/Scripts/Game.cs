@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.119";
+        public const string VERSION = "0.1.120";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1875,7 +1875,8 @@ namespace AsciiHero
         bool previewClothActive;
         ICloth cloak; readonly List<Renderer> cloakRs = new List<Renderer>(); MaterialPropertyBlock clothMpb;
         readonly Sky skyS = new Sky(); bool skyOpen; GameObject precipGo;
-        Vector3 windV; Vector2 windOff; float windA = 0.7f, windStr = 0.3f, windTarget = 0.4f, windPhaseT; int windPhase = 1;
+        Vector3 windV; Vector2 windOff; float windA = 0.7f, windStr = 0.3f, windTarget = 0.4f, windPhaseT; bool windGust;
+        readonly System.Random windRandom = new System.Random(1878);
         class Piece { public int slot = -1; public string kind = ""; public List<Renderer> rs = new List<Renderer>(); public float delay, om = 11, zeta = 0.45f, lift = 0.3f, wob, turns = 1, side; public Vector3 axis = Vector3.up; }
         readonly List<Piece> defaultPieces = new List<Piece>(), equippedPieces = new List<Piece>();
         List<Piece> pieces => kit.custom ? equippedPieces : defaultPieces;
@@ -2364,21 +2365,31 @@ namespace AsciiHero
         }
         void AdvanceWind(float dt)
         {
-            // wind: calm spells (pauses), breezes and gusts follow each other at random, each a few seconds long; the
-            // strength eases from one to the next, the direction wanders a little (and swings more in a gust); the air
-            // runs downwind faster the harder it blows, carrying the gust pattern over the grass and the trees
+            // Shorter intervals in rain and snow. Keep this stream independent
+            // from gameplay rolls when the frequency of gusts changes.
             {
-                windPhaseT -= dt;
+                float weather = wx.Falling ? .6f + .2f * wx.level : 0f;
+                windPhaseT -= dt * (1f + .8f * weather);
                 if (windPhaseT <= 0)
                 {
-                    float r = Random.value;
-                    if (windPhase == 2 || r < 0.3f) { windPhase = 0; windTarget = 0.05f + 0.12f * Random.value; windPhaseT = 2f + 4f * Random.value; }        // lull
-                    else if (r < 0.7f) { windPhase = 1; windTarget = 0.28f + 0.20f * Random.value; windPhaseT = 3f + 5f * Random.value; }                   // breeze
-                    else { windPhase = 2; windTarget = 0.54f + 0.19f * Random.value; windPhaseT = 1.5f + 2.5f * Random.value; }                            // gust
+                    windGust = !windGust;
+                    float strength = (float)windRandom.NextDouble();
+                    float duration = (float)windRandom.NextDouble();
+                    if (windGust)
+                    {
+                        windTarget = .60f + .19f * strength;
+                        windPhaseT += 1.8f + 1.6f * duration;
+                    }
+                    else
+                    {
+                        windTarget = .16f + .22f * strength;
+                        windPhaseT += 2.1f + 2.5f * duration;
+                    }
                 }
-                float wT = Mathf.Min(.78f, WeatherWind(windTarget));
-                windStr += (wT - windStr) * (1 - Mathf.Exp(-dt / (wT > windStr ? 2.2f : 2.8f)));        // rises quicker than it dies away
-                windA += dt * (0.018f * Mathf.Sin(tNow * 0.031f));
+                float wT = WeatherWind(windTarget);
+                float response = (wT > windStr ? .65f : 1.15f) / (1f + .5f * weather);
+                windStr += (wT - windStr) * (1f - Mathf.Exp(-dt / response));
+                windA += dt * (.018f * Mathf.Sin(tNow * .031f) + .10f * windStr * Mathf.Sin(tNow * .93f));
                 if (cineWindOn) { windStr = cineWindStr; windA = cineWindA; }          // (a cinematic sets its own wind)
                 float windSp = 1.25f + 2.35f * windStr;
                 Vector2 wd = new Vector2(Mathf.Cos(windA), Mathf.Sin(windA));

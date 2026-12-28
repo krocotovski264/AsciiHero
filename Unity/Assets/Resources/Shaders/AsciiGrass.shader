@@ -39,8 +39,8 @@ Shader "AsciiHero/Grass"
             #define NEAR_FAR      float2(4.0, 20.0)     // depth colour: where the near colour ends and the far begins
             #define TERRAIN_K     0.3                  // how much of the ground's colour the blade takes
             #define SHADOW_COL    float3(0.42, 0.52, 0.85)
-            #define SWAY_K        0.10                  // the sway's bend
-            #define WAVE_K        0.75                  // how far a wave bends the blade over
+            #define SWAY_K        0.30                  // the sway's bend
+            #define WAVE_K        0.88                  // how far a wave bends the blade over
             #define WAVE_LIGHT    float3(0.20, 0.22, 0.12)
 
             float3 SeasonGreen(float3 g, float s)
@@ -97,12 +97,16 @@ Shader "AsciiHero/Grass"
                 // (in the world's own axes, carried by the air; the old frame turned with the wind about the world's origin
                 // 4 km away, so a slow drift of the direction swept the noise over the field at tens of metres a second)
                 float2 q = WindCoordinates(a.xz);
-                // wind waves (the wind texture): a contrast step over a large noise
-                float wave = WindGust(a.xz) * saturate(ws * 1.2);
-                // sway (the gradient noise): a small bend in any direction, the same for neighbours
+                // Broad gusts travel with the canopy. Smaller eddies swing
+                // across the wind, visible even when looking straight upwind.
+                float strength = saturate(ws);
+                float wave = WindGust(a.xz) * strength;
                 float2 sw = float2(WindNoise(q * 0.5 + 21.3), WindNoise(q * 0.5 + 7.7)) - 0.5;
                 float stiff = 0.75 + 0.5 * frac(s * 7.77);
-                float2 lean = (wd * (0.06 + 0.1 * ws + WAVE_K * wave) + (sw.x * wd + sw.y * wp) * SWAY_K * 2.0) / stiff;
+                float sway = SWAY_K * (0.32 + 0.68 * strength);
+                float along = 0.18 * strength + WAVE_K * wave + sw.x * (2.0 * sway);
+                float across = sw.y * (3.6 * sway);
+                float2 lean = (wd * along + wp * across) / stiff;
                 float push = 0.0;
                 [unroll] for (int k = 0; k < 4; k++)
                     Press(a, h, _AsciiPush[k], lean, push);

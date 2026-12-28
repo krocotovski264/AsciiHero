@@ -220,11 +220,13 @@ namespace AsciiHero
             Precipitation();
             WxDrops(dt);
         }
-        /// the wind follows the weather: stronger while it falls, a storm blows past 80 %
+        // Raise the background wind in precipitation without clipping the
+        // difference between the breeze and the crest of a storm gust.
         float WeatherWind(float target)
         {
             var w = wx;
-            return Mathf.Max(target, w.Falling ? 0.25f + 0.12f * wx.level : 0, w.storm * (0.88f + 0.12f * Mathf.Sin(tNow * 0.8f)));
+            float wetWind = w.Falling ? Mathf.Lerp(target, 1f, .23f + .10f * w.level) : target;
+            return Mathf.Lerp(wetWind, .64f + .44f * target, w.storm);
         }
         void WeatherOff()
         {
