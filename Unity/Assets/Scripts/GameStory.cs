@@ -892,7 +892,6 @@ namespace AsciiHero
             {
                 var f = foes[i]; if (f.L != L || f.gone) continue;
                 if (f.grabber) { UpdateGrabber(f, dt); continue; }
-                if (AwakeningBossLocked(f)) continue;
                 if(!f.Dead && f.effects.Active)
                 {
                     int tick=f.effects.Tick(dt);
@@ -989,7 +988,6 @@ namespace AsciiHero
         }
         void Notice(Foe f)
         {
-            if (AwakeningBossLocked(f)) return;
             if (AwakeningCave && System.Array.IndexOf(AwakeningGuards, f.id) >= 0)
                 sFlags.Add("q001_fighting");
             BestMark(f.kind, false);
@@ -1602,11 +1600,6 @@ namespace AsciiHero
         {
             var d=new Vector2(f.p.x-attacker.x,f.p.z-attacker.z);
             float dist=d.magnitude;
-            if (AwakeningBossLocked(f))
-            {
-                QuestAnnounce("Сначала победите стражей прохода.");
-                return;
-            }
             if (f.leapT > 0.1f) return;                // he is out of the way
             if (f.kind == "drunk")
             {

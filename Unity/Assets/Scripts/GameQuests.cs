@@ -45,9 +45,6 @@ namespace AsciiHero
         static readonly string[] AwakeningGuards = { "hf-164", "hf-180", "hf-161", "hf-162", "hf-163", "hf-172" };
         bool AwakeningCave => story && loc is StoryLocation area && area.region == "rat_cave";
 
-        bool AwakeningBossLocked(Foe foe) => foe.id == AwakeningBoss &&
-            !sFlags.Contains("q001_guards") && !sDone.Contains("boss_intro");
-
         int AwakeningStage()
         {
             if (sFlags.Contains("q001_complete") || (sHasSkull && !AwakeningCave)) return 7;
