@@ -139,7 +139,6 @@ namespace AsciiHero
             return made;
         }
 
-        /// grass blades: one glyph quad per point (positions in the parent's local space)
         /// the characters really in the scene now (the running 'count' also holds every rebuilt and destroyed mesh)
         public static int Recount()
         {
@@ -356,8 +355,22 @@ namespace AsciiHero
             return go;
         }
 
-        /// Grass. The blades are split into tiles of 4 x 4 m, each its own mesh, so the tiles outside the view are not
-        /// sent to the GPU at all (as one mesh, every blade of the field ran the vertex shader every frame).
+        // A plant keeps the same character as it moves. Index in glyphs.bytes (16 cells/row).
+        // Use the existing seed so changing the representation never alters world generation.
+        static int GrassGlyph(float seed)
+        {
+            float pick = Mathf.Repeat(seed * 73.37f, 1f);
+            if (pick < .24f) return 5 * 16 + 11;  // W
+            if (pick < .42f) return 12 * 16 + 5;  // ^
+            if (pick < .55f) return 12 * 16;      // |
+            if (pick < .67f) return 12 * 16 + 2;  // /
+            if (pick < .79f) return 12 * 16 + 3;  // backslash
+            if (pick < .88f) return 1 * 16 + 11;  // (
+            if (pick < .97f) return 1 * 16 + 12;  // )
+            return 2 * 16 + 8;                    // *
+        }
+
+        // Batch screen-facing characters by 4 m tile for frustum culling.
         public static GameObject MakeGrass(List<Vector3> pts, List<float> seedList, Transform parent) { return MakeGrass(pts, seedList, parent, new Color(0.16f, 0.50f, 0.24f), new Color(0.50f, 0.78f, 0.36f), 1f); }
         /// (the same for a field of wheat: other colours, taller blades)
         public static GameObject MakeGrass(List<Vector3> pts, List<float> seedList, Transform parent, Color ca, Color cb, float height)
@@ -372,22 +385,31 @@ namespace AsciiHero
                 List<int> l; if (!tiles.TryGetValue(key, out l)) { l = new List<int>(); tiles[key] = l; }
                 l.Add(i);
             }
-            // a blade: a strip of two segments (rows at t = 0, 0.5, 1, a vertex on each side); the shader bends it
-            Vector2[] C = { new Vector2(-0.5f, 0), new Vector2(0.5f, 0), new Vector2(-0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 1), new Vector2(0.5f, 1) };
-            int[] TRI = { 0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5 };
+            // All four vertices share a single anchor. The shader expands the
+            // corners in view XY only. No upright surfaces or mid-blade segments.
+            Vector2[] corners = { Vector2.zero, Vector2.right, Vector2.one, Vector2.up };
             foreach (var kv in tiles)
             {
                 var ix = kv.Value; int n = ix.Count;
-                var verts = new List<Vector3>(n * 6); var corners = new List<Vector2>(n * 6); var seeds = new List<Vector2>(n * 6); var tris = new List<int>(n * 12);
-                foreach (int i in ix)
+                var verts = new Vector3[n * 4]; var uv = new Vector2[n * 4];
+                var seeds = new Vector2[n * 4]; var tris = new int[n * 6];
+                for (int j = 0; j < n; j++)
                 {
-                    int o = verts.Count;
-                    for (int k = 0; k < 6; k++) { verts.Add(pts[i]); corners.Add(C[k]); seeds.Add(new Vector2(seedList[i], 0)); }
-                    foreach (int q in TRI) tris.Add(o + q);
+                    int i = ix[j], v = j * 4, t = j * 6;
+                    var glyph = new Vector2(seedList[i], GrassGlyph(seedList[i]));
+                    for (int k = 0; k < 4; k++)
+                    {
+                        verts[v + k] = pts[i]; uv[v + k] = corners[k]; seeds[v + k] = glyph;
+                    }
+                    tris[t] = v; tris[t+1] = v+1; tris[t+2] = v+2;
+                    tris[t+3] = v; tris[t+4] = v+2; tris[t+5] = v+3;
                 }
-                var m = new Mesh { name = "grass", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                m.SetVertices(verts); m.SetUVs(0, corners); m.SetUVs(1, seeds); m.SetTriangles(tris, 0);
-                m.RecalculateBounds(); var b = m.bounds; b.Expand(new Vector3(1.2f, 1.2f, 1.2f)); m.bounds = b;      // (the blades stand up and lean out of the tile)
+                var m = new Mesh { name = "grass" };
+                if (verts.Length > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                m.vertices = verts; m.uv = uv; m.uv2 = seeds; m.triangles = tris;
+                var b = m.bounds;
+                b.Expand(Mathf.Max(1.2f, height * .92f)); // include offsets and the tallest wheat
+                m.bounds = b;
                 m.UploadMeshData(true);
                 var go = new GameObject("GrassTile"); go.layer = LAYER; go.transform.SetParent(root.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = m;

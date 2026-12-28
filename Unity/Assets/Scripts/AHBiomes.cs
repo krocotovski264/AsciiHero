@@ -331,7 +331,27 @@ namespace AsciiHero
             for (int i = 0; i < 9; i++) { var p = Spot(1.0f); if (!float.IsNaN(p.x)) Tree(i % 3 == 0 ? "willowdead" : "willow2", p, Rr(0.85f, 1.15f), 0.35f); }
             for (int i = 0; i < 6; i++) { var p = Spot(0.8f); if (!float.IsNaN(p.x)) { Put("logm", p, Rr(0.9f, 1.2f), -1, 0); } }
             for (int i = 0; i < 6; i++) { var p = Spot(0.5f); if (!float.IsNaN(p.x)) Put("stumpm", p, Rr(0.8f, 1.1f)); }
-            for (int i = 0; i < 30; i++) { var p = Spot(0.3f, 0.7f); if (!float.IsNaN(p.x)) Put(Rnd() < 0.5f ? "grass2" : "reed", p, Rr(1.0f, 1.5f), -1, 0, false); }
+            // Sedge uses the same moving text as the surrounding swamp grass.
+            var sedge = new List<Vector3>(); var sedgeSeeds = new List<float>();
+            for (int i = 0; i < 30; i++)
+            {
+                var p = Spot(.3f, .7f);
+                if (float.IsNaN(p.x)) continue;
+                bool tuft = Rnd() < .5f;
+                float scale = Rr(1f, 1.5f), yaw = Rr(0, 360);
+                if (!tuft) { Put("reed", p, scale, yaw, 0, false); continue; }
+                for (int j = 0; j < 5; j++)
+                {
+                    float angle = yaw * Mathf.Deg2Rad + j * 1.256637f;
+                    sedge.Add(new Vector3(p.x + .14f * scale * Mathf.Cos(angle), 0, p.y + .14f * scale * Mathf.Sin(angle)));
+                    sedgeSeeds.Add(Mathf.Repeat(yaw / 360f + j * .618034f, 1f));
+                }
+            }
+            if (sedge.Count > 0)
+            {
+                var spec = Spec("swamp");
+                GlyphLayer.MakeGrass(sedge, sedgeSeeds, T, spec.a, spec.b, spec.h * 1.2f);
+            }
             // a rotten boardwalk across the biggest pool, a crooked signpost, an old boat
             if (pools.Count > 0)
             {

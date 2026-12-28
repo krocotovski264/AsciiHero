@@ -9,7 +9,7 @@ namespace AsciiHero
 {
     public partial class Game : MonoBehaviour
     {
-        public const string VERSION = "0.1.113";
+        public const string VERSION = "0.1.114";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -1198,6 +1198,7 @@ namespace AsciiHero
             foreach (var l in outdoor) l.SetActive(false);
             worldLightsRoot.SetActive(false); editorRoot.SetActive(true);
             Shader.SetGlobalVector("_AsciiHeroA", new Vector4(0, -99, 0, 0)); Shader.SetGlobalVector("_AsciiHeroB", new Vector4(0, -99, 0, 0)); Shader.SetGlobalVector("_AsciiHeroVel", Vector4.zero);
+            Shader.SetGlobalFloat("_GrassActorCount", 0);
             for (int i = 0; i < 4; i++) pushPts[i] = FAR; Shader.SetGlobalVectorArray("_AsciiPush", pushPts);
             hero.go.transform.position = Vector3.zero; hero.go.transform.rotation = Quaternion.identity;
             player.speed = 0; player.heading = 0; player.ResetSim(); lockOn = false;
@@ -2118,6 +2119,37 @@ namespace AsciiHero
             return true;
         }
 
+        // Keep the four animated hero contacts shared with foliage. Grass also
+        // samples nearby actors in the current area, including LAN replicas.
+        readonly Vector4[] grassActors = new Vector4[20]; // matches AsciiGrass.shader
+
+        void UpdateGrassActors()
+        {
+            int count = 0;
+            void Add(Vector3 at, float radius)
+            {
+                if (count >= grassActors.Length || (at - pos).sqrMagnitude > 24f * 24f) return;
+                grassActors[count++] = new Vector4(at.x, at.y, at.z, radius);
+            }
+
+            if (setGrass > 0 && loc is StoryLocation area && area.outdoor)
+            {
+                if (campaignMount != null) Add(pos, .62f);
+                foreach (var resident in folk)
+                    if (resident.L == area && resident.ch.go.activeInHierarchy)
+                        Add(resident.ch.go.transform.position, .43f);
+                foreach (var foe in foes)
+                    if (foe.L == area && !foe.Dead && !foe.gone && foe.ch.go.activeInHierarchy)
+                        Add(foe.ch.go.transform.position, .46f);
+                foreach (var remote in lanAvatars.Values)
+                    if (remote.area == area && remote.hero.go.activeInHierarchy)
+                        Add(remote.mount != null ? remote.mount.rig.root.position : remote.hero.go.transform.position,
+                            remote.mount != null ? .62f : .43f);
+            }
+            if (count > 0) Shader.SetGlobalVectorArray("_GrassActors", grassActors);
+            Shader.SetGlobalFloat("_GrassActorCount", count);
+        }
+
         void WorldUpdate(float dt)
         {
             if (campaignMount != null && (hp <= 0 || HeroGrabbed || mountedLocation != loc)) ReleaseCampaignMount();
@@ -2245,7 +2277,7 @@ namespace AsciiHero
                 else { RestoreBody(); pos = loc.SpawnW; }
                 player.ResetSim();
             }
-            // grass: the hero and a point trailing behind him push the blades aside
+            // Track the hero in world coordinates.
             heroTrail = Vector3.Lerp(heroTrail, pos, Mathf.Min(1, dt * 2.2f));
             Shader.SetGlobalVector("_AsciiHeroVel", player != null ? (Vector4)player.Velocity : Vector4.zero);
             // wind: calm spells (pauses), breezes and gusts follow each other at random, each a few seconds long; the
@@ -2287,6 +2319,7 @@ namespace AsciiHero
                 Vector3 tip = hero.weapon != null ? hero.weapon.TransformPoint(0, 0.7f, 0) : Vector3.down * 99;
                 pushPts[3] = tip.y < pos.y + 0.5f ? new Vector4(tip.x, tip.y, tip.z, 0.16f) : FAR;
                 Shader.SetGlobalVectorArray("_AsciiPush", pushPts);
+                UpdateGrassActors();
             }
             labelT -= dt; if (labelT <= 0) { labelT = 0.25f; animLabel = player.label; }
             if (loc == tavern)

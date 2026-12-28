@@ -1,14 +1,6 @@
-// Grass, rebuilt after the stylised grass of Binary Lunar ("Stylized Grass with Wind Effect Shader Graph"), told in
-// characters: every blade is a rigid font-atlas character cell displaced by wind.
-//   * depth colour: near blades warmer and lighter, far ones cooler (smoothstep over the distance from the camera);
-//   * height blend: a bottom colour at the root, the top colour at the tip;
-//   * terrain colour: the root takes the colour of the ground under it (here the lit scene under the blade);
-//   * shadow: where the ground is in shadow the blade goes towards a shadow colour;
-//   * sway: a noise over the world, carried with the air, bends the upper part of the blade a little;
-//   * wind waves: a second, larger noise scrolling downwind (the lesson's wind texture), with a contrast step; it
-//     bends the upper part along the wind and lights the tips where it passes;
-//   * the hero and a point trailing behind him press the blades aside (as before).
-// Mesh: per blade 6 vertices (3 rows x 2 sides): POSITION = the root, uv0 = (side -0.5/0.5, t 0..1), uv1.x = seed.
+// Flat type, one atlas character per plant. All four vertices have the same
+// world anchor and velocity. Only the final view-plane offset depends on UV.
+// Preserve the original wind field, seasonal palette and light from the terrain.
 Shader "AsciiHero/Grass"
 {
     Properties
@@ -37,16 +29,15 @@ Shader "AsciiHero/Grass"
             TEXTURE2D(_AsciiNDTex); SAMPLER(sampler_AsciiNDTex);
             SAMPLER(ascii_point_clamp_sampler); float _AsciiDepthLit;
             float4 _GlyphInk[224];
-            float _AsciiRows, _AsciiExposure, _AsciiLinear, _AsciiDepthRef, _AsciiTime;
+            float _AsciiRows, _AsciiExposure, _AsciiLinear, _AsciiDepthRef;
             float4 _GrassA, _GrassB; float _GrassH;
             float4 _AsciiPush[4];
-            float _AsciiGrassThin;
+            float4 _GrassActors[20]; // xyz = ground position, w = contact radius
+            float _GrassActorCount, _AsciiGrassThin;
             #include "AsciiWind.hlsl"
             float4 _AsciiSeason;
 
-            // ---- the lesson's settings (fixed here) ----
             #define NEAR_FAR      float2(4.0, 20.0)     // depth colour: where the near colour ends and the far begins
-            #define HEIGHT_BLEND  0.85                  // how high the bottom colour reaches up the blade
             #define TERRAIN_K     0.3                  // how much of the ground's colour the blade takes
             #define SHADOW_COL    float3(0.42, 0.52, 0.85)
             #define SWAY_K        0.10                  // the sway's bend
@@ -65,16 +56,42 @@ Shader "AsciiHero/Grass"
                 return lerp(g, spr, _AsciiSeason.z);
             }
 
-            struct Attributes { float4 positionOS : POSITION; float2 bt : TEXCOORD0; float2 seed : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 col : TEXCOORD1; float glyph : TEXCOORD2; };
+            struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 col : TEXCOORD1; };
+
+            // Distances are relative to the plant, so a footprint also works on hills.
+            // A continuous radial falloff parts the grass and lets it spring back as the foot leaves.
+            void Press(float3 root, float h, float4 body, inout float2 lean, inout float push)
+            {
+                float2 d = root.xz - body.xz;
+                float r2 = dot(d, d);
+                if (r2 >= body.w * body.w) return;
+                float above = body.y - root.y;
+                float reach = saturate(1.0 - (above - h) / 0.35) * smoothstep(-0.65, -0.15, above);
+                float force = (1.0 - smoothstep(body.w * 0.2, body.w, sqrt(r2))) * reach;
+                lean += d * rsqrt(r2 + 0.0016) * (force * 1.2);
+                push = max(push, force);
+            }
 
             Varyings vert (Attributes i)
             {
-                Varyings o;
-                float3 a = TransformObjectToWorld(i.positionOS.xyz);
-                float s = i.seed.x, side = i.bt.x, t = i.bt.y;
-                float h = (0.18 + 0.25 * s) * _GrassH;
+                Varyings o = (Varyings)0;
+                o.positionCS = float4(2, 2, 2, 1);
+                float s = i.seed.x;
+                if (frac(s * 7.31) < _AsciiGrassThin || frac(s * 5.17) < _AsciiSeason.w * 0.7) return o;
 
+                float3 a = TransformObjectToWorld(i.positionOS.xyz);
+                float3 rVS = TransformWorldToView(a);
+                float myZ = -rVS.z;
+                if (myZ <= 0.0) return o;
+                float4 sp = ComputeScreenPos(TransformWViewToHClip(rVS));
+                float2 suv = sp.xy / sp.w;
+                if (any(suv < 0.0) || any(suv > 1.0)) return o;
+                float dz = _AsciiDepthLit > 0.5 ? abs(SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, ascii_point_clamp_sampler, suv, 0).a)
+                    : SAMPLE_TEXTURE2D_LOD(_AsciiNDTex, sampler_AsciiNDTex, suv, 0).b;
+                if (dz > 1e-4 && myZ > dz * 12.0 + 0.3) return o;
+
+                float h = (0.18 + 0.25 * s) * _GrassH;
                 // the air: both noises live in the wind's own frame and run downwind with it
                 float2 wd = _AsciiWind.xy, wp = float2(-wd.y, wd.x); float ws = _AsciiWind.z;
                 // (in the world's own axes, carried by the air; the old frame turned with the wind about the world's origin
@@ -86,41 +103,26 @@ Shader "AsciiHero/Grass"
                 float2 sw = float2(WindNoise(q * 0.5 + 21.3), WindNoise(q * 0.5 + 7.7)) - 0.5;
                 float stiff = 0.75 + 0.5 * frac(s * 7.77);
                 float2 lean = (wd * (0.06 + 0.1 * ws + WAVE_K * wave) + (sw.x * wd + sw.y * wp) * SWAY_K * 2.0) / stiff;
-                // the hero presses the blades aside
-                float push = 0;
-                for (int k = 0; k < 4; k++)
-                {
-                    float4 P = _AsciiPush[k]; if (P.w < 0.01) continue;
-                    float2 d = a.xz - P.xz; float nearK = saturate(1.0 - (P.y - h) / 0.35);
-                    float pk = smoothstep(P.w, P.w * 0.2, length(d)) * nearK;
-                    lean += normalize(d + 1e-4) * pk * 1.2; push = max(push, pk);
-                }
-                float ll = length(lean); if (ll > 1.1) lean *= 1.1 / ll;
-                // the blade bends from the root (the lesson masks the bend by height): the point at t is pushed by t^2 of
-                // the lean and drops so that the blade keeps its length
-                float b = t * t;
-                float3 p = a + float3(lean.x * b * h, h * t * rsqrt(1.0 + dot(lean, lean) * b), lean.y * b * h);
+                float push = 0.0;
+                [unroll] for (int k = 0; k < 4; k++)
+                    Press(a, h, _AsciiPush[k], lean, push);
+                [loop] for (int j = 0; j < (int)_GrassActorCount; j++)
+                    Press(a, h, _GrassActors[j], lean, push);
+                lean *= min(1.0, 1.1 * rsqrt(max(dot(lean, lean), 0.0001)));
 
-                // seen? (the scene's depth at the root: a blade behind a wall or a body is not drawn)
-                float4 rclip = TransformWorldToHClip(a);
-                float4 sp = ComputeScreenPos(rclip); float2 suv = sp.xy / sp.w;
-                float dz = _AsciiDepthLit > 0.5 ? abs(SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, ascii_point_clamp_sampler, suv, 0).a) : SAMPLE_TEXTURE2D_LOD(_AsciiNDTex, sampler_AsciiNDTex, suv, 0).b;
-                float sceneZ = dz > 1e-4 ? dz * 12.0 : 1e5;
-                float3 rVS = TransformWorldToView(a);
-                float myZ = -rVS.z;
-                bool vis = myZ <= sceneZ + 0.3 && all(suv >= 0.0) && all(suv <= 1.0) && frac(s * 7.31) >= _AsciiGrassThin && frac(s * 5.17) >= _AsciiSeason.w * 0.7;
-
-                // One rigid screen-facing font cell per root. Wind translates the cell,
-                // but never stretches or bends the printed character.
-                float3 center = a + float3(lean.x * h * 0.30, h * 0.42, lean.y * h * 0.30);
-                float3 pVS = TransformWorldToView(center);
-                float glyphH = h * 0.42 * 1.8;
-                float angle = (frac(s * 23.71) - 0.5) * 1.35 * (1.0 - saturate(ws)) + clamp(lean.x * 0.45, -0.55, 0.55);
-                float2 cell = float2(side * glyphH * 0.60, t * glyphH);
-                float sn = sin(angle), cs = cos(angle);
-                pVS.xy += float2(cs * cell.x - sn * cell.y, sn * cell.x + cs * cell.y) - float2(0, glyphH * 0.5);
-                o.uv = float2(side + 0.5, t);
-                o.glyph = abs(lean.x) < 0.22 ? 0.0 : (lean.x > 0.0 ? 2.0 : 3.0);
+                // Project the whole displacement once. No rotation, changing glyph
+                // or per-corner bending: the type stays legible in gusts and underfoot.
+                float2 offset = lean * h * (0.24 + 0.14 * push);
+                float lift = h * (0.22 - 0.20 * push - 0.04 * dot(lean, lean));
+                float3 pVS = TransformWorldToView(a + float3(offset.x, lift, offset.y));
+                int index = (int)i.seed.y;
+                float row = floor(i.seed.y / 16.0);
+                float col = i.seed.y - row * 16.0;
+                float4 ink = _GlyphInk[index];
+                float2 cell = lerp(ink.xy, ink.zw, i.corner);
+                float glyphH = (0.116 + 0.053 * s) * _GrassH;
+                pVS.xy += (cell - (ink.xy + ink.zw) * 0.5) * float2(0.60, 1.0) * glyphH;
+                o.uv = float2((col + cell.x) / 16.0, 1.0 - (row + 1.0 - cell.y) / max(_AsciiRows, 1.0));
 
                 // ---- colour ----
                 float3 lit = SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, sampler_AsciiLitTex, suv, 0).rgb;     // the ground under the root
@@ -137,26 +139,19 @@ Shader "AsciiHero/Grass"
                 float3 terr = lerp(topC, ground * 0.6 + topC * 0.4, TERRAIN_K);
                 float shadowAtt = saturate(lum * 1.8);
                 terr = lerp(terr * SHADOW_COL, terr, shadowAtt);
-                // height blend: the bottom colour (darker, of the ground) at the root
-                float3 bottomC = lerp(baseC * 0.55, ground * 0.6, 0.45);
-                float3 c = lerp(bottomC, terr, smoothstep(0.0, HEIGHT_BLEND, t));
-                // the light of the scene
-                c *= (0.5 + 1.1 * lum) * 1.3;           // (brighter than the lesson's: in characters on black the grass was hardly seen)
-                // the wind waves light the upper part of the blade
-                c += WAVE_LIGHT * wave * smoothstep(0.3, 1.0, t) * (0.35 + lum);
+                // One tint per printed character, including the moving wave of light.
+                float3 c = terr * (0.54 + 1.13 * lum);
+                c += WAVE_LIGHT * wave * (0.35 + lum);
                 float depthK = clamp(1.0 - (myZ - _AsciiDepthRef) * 0.09, 0.5, 1.2);
                 c *= depthK * (1.0 - 0.3 * push);
                 float l0 = dot(c, float3(0.3, 0.5, 0.2)); c = max(0.0, lerp(l0.xxx, c, 1.18));        // a little more colour
                 o.col = c;
-                o.positionCS = vis ? TransformWViewToHClip(pVS) : float4(2, 2, 2, 1);
+                o.positionCS = TransformWViewToHClip(pVS);
                 return o;
             }
             half4 frag (Varyings i) : SV_Target
             {
-                float2 l = clamp(i.uv, 0.03, 0.97);
-                float rows = max(_AsciiRows, 1.0);
-                float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas,
-                    float2((i.glyph + l.x) / 16.0, 1.0 - 13.0 / rows + l.y / rows), -0.6).r;
+                float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas, i.uv, -0.6).r;
                 mk = saturate((mk - 0.22) * 1.9);
                 return half4(i.col * mk, 1);
             }
