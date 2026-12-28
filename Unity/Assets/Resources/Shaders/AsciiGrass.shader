@@ -8,6 +8,7 @@ Shader "AsciiHero/Grass"
         _GrassA ("colour A", Color) = (0.16, 0.50, 0.24, 1)
         _GrassB ("colour B", Color) = (0.50, 0.78, 0.36, 1)
         _GrassH ("height", Float) = 1
+        _GrassWidth ("width", Float) = 0.6
     }
     SubShader
     {
@@ -24,13 +25,12 @@ Shader "AsciiHero/Grass"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            TEXTURE2D(_AsciiAtlas); SAMPLER(sampler_AsciiAtlas);
+            TEXTURE2D(_GrassStrokes); SAMPLER(sampler_GrassStrokes);
             TEXTURE2D(_AsciiLitTex); SAMPLER(sampler_AsciiLitTex);
             TEXTURE2D(_AsciiNDTex); SAMPLER(sampler_AsciiNDTex);
             SAMPLER(ascii_point_clamp_sampler); float _AsciiDepthLit;
-            float4 _GlyphInk[224];
-            float _AsciiRows, _AsciiExposure, _AsciiLinear, _AsciiDepthRef;
-            float4 _GrassA, _GrassB; float _GrassH;
+            float _AsciiExposure, _AsciiLinear, _AsciiDepthRef;
+            float4 _GrassA, _GrassB; float _GrassH, _GrassWidth;
             float4 _AsciiPush[4];
             float4 _GrassActors[20]; // xyz = ground position, w = contact radius
             float _GrassActorCount, _AsciiGrassThin;
@@ -58,7 +58,7 @@ Shader "AsciiHero/Grass"
 
             float _PortalDetail;
             struct Attributes { float4 positionOS : POSITION; float2 corner : TEXCOORD0; float2 seed : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 col : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 uv : TEXCOORD0; float3 col : TEXCOORD1; };
 
             // Distances are relative to the plant, so a footprint also works on hills.
             // A continuous radial falloff parts the grass and lets it spring back as the foot leaves.
@@ -70,7 +70,7 @@ Shader "AsciiHero/Grass"
                 float above = body.y - root.y;
                 float reach = saturate(1.0 - (above - h) / 0.35) * smoothstep(-0.65, -0.15, above);
                 float force = (1.0 - smoothstep(body.w * 0.2, body.w, sqrt(r2))) * reach;
-                lean += d * rsqrt(r2 + 0.0016) * (force * 1.2);
+                lean += d * rsqrt(r2 + 0.0081) * (force * 1.2);
                 push = max(push, force);
             }
 
@@ -79,7 +79,7 @@ Shader "AsciiHero/Grass"
                 Varyings o = (Varyings)0;
                 o.positionCS = float4(2, 2, 2, 1);
                 float s = i.seed.x;
-                if (frac(s * 7.31) < _AsciiGrassThin || frac(s * 5.17) < _AsciiSeason.w * 0.7) return o;
+                if (frac(i.seed.y * 7.31) < _AsciiGrassThin || frac(i.seed.y * 5.17) < _AsciiSeason.w * 0.7) return o;
 
                 float3 a = TransformObjectToWorld(i.positionOS.xyz);
                 float3 rVS = TransformWorldToView(a);
@@ -111,19 +111,20 @@ Shader "AsciiHero/Grass"
                     Press(a, h, _GrassActors[j], lean, push);
                 lean *= min(1.0, 1.1 * rsqrt(max(dot(lean, lean), 0.0001)));
 
-                // Project the whole displacement once. No rotation, changing glyph
-                // or per-corner bending: the type stays legible in gusts and underfoot.
+                // Signed lateral tilt in the current camera frame. Smooth the
+                // two intervals independently so the five poses meet continuously.
+                float lateral = mul((float3x3)UNITY_MATRIX_V, float3(lean.x, 0, lean.y)).x;
+                float bend = abs(lateral);
+                float pose = 2.0 + sign(lateral) * (smoothstep(0.035, 0.34, bend)
+                                                   + smoothstep(0.39, 0.94, bend));
                 float2 offset = lean * h * (0.24 + 0.14 * push);
                 float lift = h * (0.22 - 0.20 * push - 0.04 * dot(lean, lean));
                 float3 pVS = TransformWorldToView(a + float3(offset.x, lift, offset.y));
-                int index = (int)i.seed.y;
-                float row = floor(i.seed.y / 16.0);
-                float col = i.seed.y - row * 16.0;
-                float4 ink = _GlyphInk[index];
-                float2 cell = lerp(ink.xy, ink.zw, i.corner);
-                float glyphH = (0.116 + 0.053 * s) * _GrassH;
-                pVS.xy += (cell - (ink.xy + ink.zw) * 0.5) * float2(0.60, 1.0) * glyphH;
-                o.uv = float2((col + cell.x) / 16.0, 1.0 - (row + 1.0 - cell.y) / max(_AsciiRows, 1.0));
+                // Normalize all five strokes to the upright bar's 64/80 ink height.
+                // Double the height while keeping the previous stroke width.
+                float glyphSize = 0.116 + 0.053 * s;
+                pVS.xy += (i.corner - 0.5) * float2(_GrassWidth, 0.80 * _GrassH) * glyphSize;
+                o.uv = float3(i.corner, (pose + 0.5) / 5.0);
 
                 // ---- colour ----
                 float3 lit = SAMPLE_TEXTURE2D_LOD(_AsciiLitTex, sampler_AsciiLitTex, suv, 0).rgb;     // the ground under the root
@@ -152,8 +153,12 @@ Shader "AsciiHero/Grass"
             }
             half4 frag (Varyings i) : SV_Target
             {
-                float mk = SAMPLE_TEXTURE2D_BIAS(_AsciiAtlas, sampler_AsciiAtlas, i.uv, -0.6).r;
-                mk = saturate((mk - 0.22) * 1.9);
+                float2 span = SAMPLE_TEXTURE2D_LOD(_GrassStrokes, sampler_GrassStrokes,
+                    float2(i.uv.z, i.uv.y), 0).rg;
+                // Pixel coverage between the interpolated edges, including thin distant strokes.
+                float pixel = max(fwidth(i.uv.x), 0.0001);
+                float2 coverage = saturate((i.uv.x - span) / pixel + 0.5);
+                float mk = coverage.x - coverage.y;
                 return half4(i.col * mk, 1);
             }
             ENDHLSL

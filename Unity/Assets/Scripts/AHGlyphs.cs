@@ -355,29 +355,16 @@ namespace AsciiHero
             return go;
         }
 
-        // A plant keeps the same character as it moves. Index in glyphs.bytes (16 cells/row).
-        // Use the existing seed so changing the representation never alters world generation.
-        static int GrassGlyph(float seed)
-        {
-            float pick = Mathf.Repeat(seed * 73.37f, 1f);
-            if (pick < .24f) return 5 * 16 + 11;  // W
-            if (pick < .42f) return 12 * 16 + 5;  // ^
-            if (pick < .55f) return 12 * 16;      // |
-            if (pick < .67f) return 12 * 16 + 2;  // /
-            if (pick < .79f) return 12 * 16 + 3;  // backslash
-            if (pick < .88f) return 1 * 16 + 11;  // (
-            if (pick < .97f) return 1 * 16 + 12;  // )
-            return 2 * 16 + 8;                    // *
-        }
-
         // Batch screen-facing characters by 4 m tile for frustum culling.
         public static GameObject MakeGrass(List<Vector3> pts, List<float> seedList, Transform parent) { return MakeGrass(pts, seedList, parent, new Color(0.16f, 0.50f, 0.24f), new Color(0.50f, 0.78f, 0.36f), 1f); }
         /// (the same for a field of wheat: other colours, taller blades)
-        public static GameObject MakeGrass(List<Vector3> pts, List<float> seedList, Transform parent, Color ca, Color cb, float height)
+        public static GameObject MakeGrass(List<Vector3> pts, List<float> seedList, Transform parent, Color ca, Color cb, float height, bool wheat = false)
         {
             var sh = Shader.Find("AsciiHero/Grass"); if (sh == null) { Debug.LogError("AsciiHero/Grass shader not found"); return null; }
             var root = new GameObject("Grass"); root.layer = LAYER; root.transform.SetParent(parent, false);
-            var mat = new Material(sh); mat.SetColor("_GrassA", ca); mat.SetColor("_GrassB", cb); mat.SetFloat("_GrassH", height);
+            int bladesPerPoint = wheat ? 1 : 2;
+            var mat = new Material(sh); mat.SetColor("_GrassA", ca); mat.SetColor("_GrassB", cb); mat.SetFloat("_GrassH", wheat ? height : 2f * height);
+            mat.SetFloat("_GrassWidth", .6f * height);
             const float TILE = 4f; var tiles = new Dictionary<long, List<int>>();
             for (int i = 0; i < pts.Count; i++)
             {
@@ -390,16 +377,28 @@ namespace AsciiHero
             Vector2[] corners = { Vector2.zero, Vector2.right, Vector2.one, Vector2.up };
             foreach (var kv in tiles)
             {
-                var ix = kv.Value; int n = ix.Count;
+                var ix = kv.Value; int n = ix.Count * bladesPerPoint;
                 var verts = new Vector3[n * 4]; var uv = new Vector2[n * 4];
                 var seeds = new Vector2[n * 4]; var tris = new int[n * 6];
                 for (int j = 0; j < n; j++)
                 {
-                    int i = ix[j], v = j * 4, t = j * 6;
-                    var glyph = new Vector2(seedList[i], GrassGlyph(seedList[i]));
+                    // A pair shares its thinning key, so every density setting and
+                    // season keeps exactly twice the previous population.
+                    int i = ix[j / bladesPerPoint], v = j * 4, t = j * 6;
+                    Vector3 anchor = pts[i];
+                    float key = seedList[i], seed = key;
+                    if (!wheat && (j & 1) != 0)
+                    {
+                        float angle = key * 37.699112f;
+                        float radius = .09f + .08f * Mathf.Repeat(key * 17.3f, 1f);
+                        anchor.x += Mathf.Cos(angle) * radius;
+                        anchor.z += Mathf.Sin(angle) * radius;
+                        seed = Mathf.Repeat(key + .381966f, 1f);
+                    }
+                    var glyph = new Vector2(seed, key);
                     for (int k = 0; k < 4; k++)
                     {
-                        verts[v + k] = pts[i]; uv[v + k] = corners[k]; seeds[v + k] = glyph;
+                        verts[v + k] = anchor; uv[v + k] = corners[k]; seeds[v + k] = glyph;
                     }
                     tris[t] = v; tris[t+1] = v+1; tris[t+2] = v+2;
                     tris[t+3] = v; tris[t+4] = v+2; tris[t+5] = v+3;
@@ -408,7 +407,7 @@ namespace AsciiHero
                 if (verts.Length > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 m.vertices = verts; m.uv = uv; m.uv2 = seeds; m.triangles = tris;
                 var b = m.bounds;
-                b.Expand(Mathf.Max(1.2f, height * .92f)); // include offsets and the tallest wheat
+                b.Expand(Mathf.Max(1.2f, height * 1.84f)); // include offsets and the tallest wheat
                 m.bounds = b;
                 m.UploadMeshData(true);
                 var go = new GameObject("GrassTile"); go.layer = LAYER; go.transform.SetParent(root.transform, false);
@@ -416,7 +415,7 @@ namespace AsciiHero
                 var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
             }
-            count += pts.Count;
+            count += pts.Count * bladesPerPoint;
             return root;
         }
 

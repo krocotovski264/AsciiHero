@@ -110,7 +110,7 @@ namespace AsciiHero
             {
                 var pts = new List<Vector3>(); var seeds = new List<float>();
                 for (int i = 0; i < WHEAT.width * WHEAT.height * 150; i++) { pts.Add(new Vector3(Rr(WHEAT.xMin, WHEAT.xMax), 0, Rr(WHEAT.yMin, WHEAT.yMax))); seeds.Add(Rnd()); }
-                GlyphLayer.MakeGrass(pts, seeds, T, new Color(0.62f, 0.48f, 0.16f), new Color(0.92f, 0.76f, 0.36f), 2.7f);
+                GlyphLayer.MakeGrass(pts, seeds, T, new Color(0.62f, 0.48f, 0.16f), new Color(0.92f, 0.76f, 0.36f), 2.7f, wheat: true);
                 for (int i = 0; i < 26; i++) NatureLib.Place(Rnd() < 0.7f ? "wheat" : "wheatb", mats, T, new Vector3(Rr(WHEAT.xMin + 0.3f, WHEAT.xMax - 0.3f), 0, Rr(WHEAT.yMin + 0.3f, WHEAT.yMax - 0.3f)), Rr(0, 360), Rr(0.9f, 1.15f), null, false);
                 // fence: the north, east and west sides (the road side is open)
                 for (float x = WHEAT.xMin; x < WHEAT.xMax - 0.5f; x += 2.06f) NatureLib.Place("fence", mats, T, new Vector3(x + 1.03f, 0, WHEAT.yMin - 0.2f), 0, 1f);

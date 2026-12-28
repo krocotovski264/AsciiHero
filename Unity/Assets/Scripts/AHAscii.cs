@@ -101,6 +101,46 @@ namespace AsciiHero
             RenderPipelineManager.endContextRendering += OnEndContext;
         }
 
+        // All five glyphs have a single stroke per scanline. Store its two
+        // edges, so bilinear filtering moves one stroke between adjacent poses.
+        Texture2D grassStrokes;
+        void BuildGrassStrokes(Color32[] pixels, int width, int height)
+        {
+            int[] cells = { 28, 195, 192, 194, 27 }; // )  \  |  /  (
+            int cw = width / 16, ch = height / 14;
+            const int rows = 64;
+            var data = new Color32[cells.Length * rows];
+            for (int k = 0; k < cells.Length; k++)
+            {
+                int start = (height - (cells[k] / 16 + 1) * ch) * width + cells[k] % 16 * cw;
+                var spans = new Color32[ch];
+                int bottom = ch, top = -1;
+                for (int y = 0; y < ch; y++)
+                {
+                    int left = cw, right = -1;
+                    for (int x = 0; x < cw; x++)
+                    {
+                        if (pixels[start + y * width + x].r <= 55) continue;
+                        if (x < left) left = x;
+                        right = x;
+                    }
+                    if (right < left) continue;
+                    if (y < bottom) bottom = y;
+                    top = y;
+                    spans[y] = new Color32((byte)(left * 255 / cw), (byte)((right + 1) * 255 / cw), 0, 255);
+                }
+                for (int y = 0; y < rows; y++)
+                    data[y * cells.Length + k] = top < bottom ? new Color32(106, 149, 0, 255)
+                        : spans[bottom + (y * (top - bottom) + (rows - 1) / 2) / (rows - 1)];
+            }
+            grassStrokes = new Texture2D(cells.Length, rows, TextureFormat.RGBA32, false, true);
+            grassStrokes.wrapMode = TextureWrapMode.Clamp;
+            grassStrokes.filterMode = FilterMode.Bilinear;
+            grassStrokes.SetPixels32(data);
+            grassStrokes.Apply(false, true);
+            Shader.SetGlobalTexture("_GrassStrokes", grassStrokes);
+        }
+
         // Where the ink of every atlas glyph lies inside its cell. The glyph shaders draw only that box: the empty margins
         // of the cells were about half of all the pixels the glyph layer blended (measured on the atlas: the surface
         // glyphs fill 52 % of their cells on average with the safety margin, a '.' a tenth).
@@ -111,6 +151,7 @@ namespace AsciiHero
             try
             {
                 var px = atlas.GetPixels32(); int AW = atlas.width, AH = atlas.height, cw = AW / COLS, chh = AH / ROWS; int empty = 0; float area = 0;
+                BuildGrassStrokes(px, AW, AH);
                 for (int r = 0; r < ROWS; r++)
                     for (int c = 0; c < COLS; c++)
                     {
@@ -298,7 +339,7 @@ namespace AsciiHero
         }
         bool enabledAll = true;
 
-        public void Dispose() { if(fineAtlas)UnityEngine.Object.Destroy(fineAtlas); RenderPipelineManager.beginCameraRendering -= OnBeginCamera; RenderPipelineManager.endCameraRendering -= OnEndCamera; RenderPipelineManager.endContextRendering -= OnEndContext; }
+        public void Dispose() { if (grassStrokes) UnityEngine.Object.Destroy(grassStrokes); if(fineAtlas)UnityEngine.Object.Destroy(fineAtlas); RenderPipelineManager.beginCameraRendering -= OnBeginCamera; RenderPipelineManager.endCameraRendering -= OnEndCamera; RenderPipelineManager.endContextRendering -= OnEndContext; }
 
         static Shader Load(string n) { var s = Shader.Find(n); if (s == null) Debug.LogError("Shader not found: " + n); return s; }
 
