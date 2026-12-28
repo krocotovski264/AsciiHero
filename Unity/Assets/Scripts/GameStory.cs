@@ -1969,7 +1969,13 @@ namespace AsciiHero
             bool finishPortal = sDir == chiefScene;
             string id = sDir.s.id; sDir = null; autoAfterScene = true;
             if (finishPortal) FinishPortal();
-            if (id == "letter") PocketLetter();
+            if (id == "letter")
+            {
+                sFlags.Add("q001_letter");
+                const string item = "Записка из Крысиной пещеры";
+                if (!inventory.Contains(item)) inventory.Add(item);
+                Play("yorick_call");
+            }
             if (queue.Count > 0) { var n = queue.Dequeue(); sDone.Remove(n); Play(n); }
         }
         void Act(string a)
@@ -2114,6 +2120,13 @@ namespace AsciiHero
                     Frame(new Rect(mid-13*k, top+6*k, 26*k, 35*k),gold,k);
                     for (int i=0; i<4; i++) Fill(new Rect(mid-9*k,top+(14+i*5)*k,(i==3?10:18)*k,k),gold);
                 }
+                else if (openingTalk && skullAscii?.final != null)
+                {
+                    Color previous = GUI.color;
+                    GUI.color = previous * new Color(1f, .78f, .32f);
+                    GUI.DrawTexture(face, skullAscii.final, ScaleMode.ScaleToFit, false);
+                    GUI.color = previous;
+                }
                 else if (who == ratWho) DrawFace(face, ratAscii);
                 else if (portraitWho == who) DrawFace(face, skullAscii);
                 GUI.Label(new Rect(box.x+3*k, top+48*k, column-6*k, nh), who, sWho);
@@ -2137,10 +2150,9 @@ namespace AsciiHero
             var vr = ViewRect();
             if (openingTalk)
             {
-                float elapsed = openingTime - 17.9f;
-                const string call = "Эй, эй, ржавый. Да, ты. Помоги!";
-                DialogueBox("Ёрик", call, elapsed < .35f ? 3 : elapsed < .74f ? 7 :
-                    elapsed < 1.38f ? 15 : elapsed < 2.12f ? 23 : call.Length);
+                int beat = openingTime < 2.25f ? 0 : openingTime < 4.02f ? 1 : openingTime < 5.85f ? 2 : 3;
+                const string call = "Вставай! Вставай! Вставай! Очнись!";
+                DialogueBox("Некрок", call, beat == 3 ? call.Length : 8 + 9 * beat);
                 return;
             }
             // the black bars
