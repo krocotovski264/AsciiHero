@@ -471,6 +471,26 @@ namespace AsciiHero
             lan.Send(m.peer, packet);
         }
 
+        void PlayRatVoice(string cue, Vector3 at)
+        {
+            switch (cue)
+            {
+                case "ratAlert": Sound(cue, .9f, at); break;
+                case "ratPain": Sound(cue, .8f, at); break;
+                case "ratIdle": Sound(cue, .65f, at); break;
+            }
+        }
+
+        // Only the area owner rolls the chance and runs the idle timer.
+        void RatVoice(string cue, Vector3 at)
+        {
+            PlayRatVoice(cue, at);
+            if (lan == null || LanRegion == null) return;
+            var packet = new Packet { kind="ratVoice", region=LanRegion, text=cue, x=at.x, y=at.y, z=at.z };
+            if (lanHost) LanSendToRoom(packet.region, packet);
+            else lan.Send(1, packet);
+        }
+
         void LanSendToRoom(string region,Packet p,int except=0)
         {
             foreach (var m in lanMembers.Values)
@@ -754,6 +774,13 @@ namespace AsciiHero
             }
             if (m.pose==null || p.region!=m.pose.region) return;
             p.id=m.id;
+            if (p.kind == "ratVoice")
+            {
+                if (!IsLanOwner(p.region, m.id)) return;
+                if (p.region == LanRegion) PlayRatVoice(p.text, new Vector3(p.x, p.y, p.z));
+                LanSendToRoom(p.region, p, peer);
+                return;
+            }
             if (lanWorld.ratMountain && p.kind=="ratHit" && p.region==RatMaze.Id)
             {
                 if (m.pose.number<=0 || Time.unscaledTime<m.ratHitAt) return;
@@ -878,6 +905,9 @@ namespace AsciiHero
                 case "pose": if (!string.IsNullOrEmpty(p.id)) lanPoses[p.id]=p; break;
                 case "depart": if (p.id!=null) lanPoses.Remove(p.id); break;
                 case "authority": LanAuthority(p); break;
+                case "ratVoice":
+                    if (p.region == LanRegion) PlayRatVoice(p.text, new Vector3(p.x, p.y, p.z));
+                    break;
                 case "ratMaze": if (ratMaze != null) ratMaze.Receive(p.text); break;
                 case "armor_test_state": ArmorTestReceive(p); break;
                 case "caption": lanCaption=p.text; lanCaptionRoom=p.region; break;

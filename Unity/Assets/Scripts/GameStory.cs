@@ -541,6 +541,8 @@ namespace AsciiHero
         }
 
         // ================= the people and the creatures =================
+        const float RatPainChance = 0.25f;
+
         class Foe
         {
             public SpellAffliction effects;
@@ -554,6 +556,8 @@ namespace AsciiHero
             public Transform[] tailB; public Vector3[] tailP, tailQ, tailRest; public Transform tailRoot; public Vector3 tailOff; public float tailSeg;
             public bool Dead => hp <= 0;
             public bool Boss => kind == "boss";
+            public bool IsHostileRat => kind == "rat" || Boss;
+            public float idleSqueakTimer;
         }
         class Folk { public string id, name, scene; public Character ch; public MotionActor act; public StoryLocation L; public Vector3 p; public float yaw, barkT, faceT, pause; public Vector3 home, destination; public bool drunk, patrol; }
         class Chest { public string id, name, note; public GameObject go, lid; public StoryLocation L; public Vector3 p; public bool open; public float openT; }
@@ -842,7 +846,11 @@ namespace AsciiHero
             if (tB != null) { f.tailB = tB; f.tailRest = tRest; f.tailRoot = tRoot; f.tailOff = tOff; f.tailSeg = tSeg; } f.act.maxSpeed = boss ? player.maxSpeed * 1.05f : zombie ? 1.3f : player.maxSpeed;       // (as fast as the hero runs)
             f.maxHp = f.hp = boss ? 70 : zombie ? 40 : 30;
             f.think = Random.value * 2; f.cd = 1;
-            if (kind == "drunk") { f.act.PlayCut("talk", false, true, 0.7f + 0.3f * Random.value); }
+            if (kind == "drunk")
+            {
+                f.idleSqueakTimer = Random.Range(10f, 20f);
+                f.act.PlayCut("talk", false, true, 0.7f + 0.3f * Random.value);
+            }
             return f;
         }
         GameObject RatHeadObj(bool boss, Transform parent)
@@ -930,6 +938,12 @@ namespace AsciiHero
                 else if (f.kind == "drunk")
                 {   // they sway, mutter, turn to the hero when he stands near; never fight
                     if (dist < 3.5f) { f.act.heading = Mathf.LerpAngle(f.act.heading * Mathf.Rad2Deg, Mathf.Atan2(toH.x, toH.y) * Mathf.Rad2Deg, dt * 2) * Mathf.Deg2Rad; }
+                    f.idleSqueakTimer -= dt;
+                    if (f.idleSqueakTimer <= 0f)
+                    {
+                        RatVoice("ratIdle", f.p);
+                        f.idleSqueakTimer = Random.Range(10f, 20f);
+                    }
                     if (dist < 4f) BestMark("drunk", false);
                 }
                 else
@@ -986,10 +1000,11 @@ namespace AsciiHero
             }
             return q;
         }
-        void Notice(Foe f)
+        void Notice(Foe f, bool hit = false)
         {
             if (AwakeningCave && System.Array.IndexOf(AwakeningGuards, f.id) >= 0)
                 sFlags.Add("q001_fighting");
+            if (f.IsHostileRat && !hit) RatVoice("ratAlert", f.p);
             BestMark(f.kind, false);
             f.noticed = true; f.cd = Mathf.Max(f.cd, 0.25f);
             if (f.Boss)
@@ -1618,7 +1633,9 @@ namespace AsciiHero
             }
 
             f.hp -= dmg; f.stagger = f.Boss ? 0.12f : 0.35f; Sound("hit_flesh", 0.7f, f.p);
-            if (!f.noticed) Notice(f);
+            if (dmg > 0 && f.IsHostileRat && Random.value < RatPainChance)
+                RatVoice("ratPain", f.p);
+            if (!f.noticed) Notice(f, hit: true);
             if (f.Boss) mind.Hit();
             f.lastSeen = attacker; f.seenT = 0;
             CheckFoeDeath(f);

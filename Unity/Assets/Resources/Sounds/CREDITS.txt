@@ -54,3 +54,7 @@ Public domain — field recordings by stephan (pdsounds.org), via Wikimedia Comm
   stormRoll_0/1   Thunderstorm after hot summer day 17 minutes 03 of 04 (192.92 s and 112.70 s)
   https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_03_of_04.ogg
   Excerpted, filtered, faded, normalized and converted to mono Ogg Vorbis.
+
+Ratfolk (CC0, edited from Freesound previews)
+  ratIdle_0/1: Zabuhailo, ratSqueak.wav, https://freesound.org/people/Zabuhailo/sounds/143125/
+  ratAlert, ratPain: toefur, rat-squeak.wav, https://freesound.org/people/toefur/sounds/288941/

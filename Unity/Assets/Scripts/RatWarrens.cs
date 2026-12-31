@@ -172,6 +172,8 @@ namespace AsciiHero
                     maze.area.Sight(me,h.at),direct || maze.area.Sight(impact,h.at));
                 if(damage==0) continue;
                 damage=remotePower>0?Mathf.RoundToInt(damage*remotePower*.1f):StrongHit(damage);
+                if (h.id < RatMaze.Rats && damage > 0 && Random.value < RatPainChance)
+                    RatVoice("ratPain", maze.area.ToWorld(h.at, .55f));
                 h.life=Mathf.Max(0,h.life-damage);
                 h.Interrupt(now);
                 maze.warrens[h.id].ready=now+.52f;
@@ -275,6 +277,8 @@ namespace AsciiHero
             if(hp>0 && respawnT<=0 && maze.drop<=0) Observe(pos,null);
             if(lanHost) foreach(var p in lanPoses.Values)
                 if(p.id!=lanId && p.region==RatMaze.Id && p.number>0) Observe(new Vector3(p.x,0,p.z),p);
+            if (!guard && seen && now >= w.memory)
+                RatVoice("ratAlert", maze.area.ToWorld(h.at, .55f));
             float age=now-h.born;
             if(!guard && age<.68f && h.hurt<0)
             {
